@@ -522,8 +522,12 @@ func runTUI(path string, content string) error {
 // shellInvocation reports whether this process was invoked
 // as a login shell (argv0 "-zogg", as sshd execs a login
 // shell) or with --shell (ForceCommand / authorized_keys),
-// and whether sshd asked it to run a command (-c), which
-// shell mode refuses (design B17).
+// and whether it was asked to run a command (-c), which is
+// always refused (design B17): sshd runs commands for a
+// login-shell account as "<shell path> -c <command>" with
+// argv0 set to the shell path, not "-zogg", so the refusal
+// must not depend on shell-mode detection. The normal CLI
+// has no -c flag, so no legitimate invocation carries one.
 func shellInvocation() (shell, command bool) {
 	if strings.HasPrefix(filepath.Base(os.Args[0]), "-") {
 		shell = true
@@ -540,12 +544,11 @@ func shellInvocation() (shell, command bool) {
 }
 
 func main() {
-	if shell, command := shellInvocation(); shell {
+	if shell, command := shellInvocation(); command {
+		fmt.Fprintln(os.Stderr, "zogg: this account is browse-only; command execution is not available")
+		os.Exit(1)
+	} else if shell {
 		shellMode = true
-		if command {
-			fmt.Fprintln(os.Stderr, "zogg: this account is browse-only; command execution is not available")
-			os.Exit(1)
-		}
 	}
 	closer, err := setupLog()
 	if err != nil {
