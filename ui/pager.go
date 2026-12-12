@@ -210,6 +210,12 @@ type pagerModel struct {
 	// while the bottom input line is open.
 	saveAs *saveAsState
 
+	// In-page search (design B15; ui/search.go): the active
+	// search, nil when none; searchQuery is the session's
+	// remembered string, pre-filling the next `/`.
+	search      *searchState
+	searchQuery string
+
 	watcher *fsnotify.Watcher
 }
 
@@ -330,6 +336,7 @@ func (m *pagerModel) unload() {
 	m.sourceContent = ""
 	m.savedView = nil
 	m.saveAs = nil
+	m.search = nil // leaving clears it; the string is kept (B15)
 	m.unwatchFile()
 }
 
@@ -402,6 +409,14 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 		}
 	}
 	m.cleanContent = msg.content
+	// Leaving the document clears the active search (design
+	// B15); a same-document re-render (reload, resize)
+	// recomputes its occurrences against the fresh text.
+	if navigated {
+		m.search = nil
+	} else if m.search != nil && !m.search.source {
+		m.recomputeSearch()
+	}
 	if !m.sourceView {
 		m.tsel = textSel{} // a fresh page drops any text selection
 	}
@@ -553,9 +568,14 @@ func (m *pagerModel) refreshContent() {
 		// View source (design B19): plain verbatim lines
 		// through the same pan transform, so long lines stay
 		// reachable. No link or selection styling — those
-		// describe the rendering.
+		// describe the rendering. Search highlights (design
+		// B15) do apply: they describe the text as shown.
+		s := m.sourceContent
+		if styled := m.searchFragStyles(buildPlainMap(s)); len(styled) > 0 {
+			s = applyFragStyles(s, styled)
+		}
 		y := m.viewport.YOffset()
-		m.viewport.SetContent(m.applyPan(m.sourceContent))
+		m.viewport.SetContent(m.applyPan(s))
 		m.viewport.SetYOffset(y)
 		return
 	}
@@ -563,6 +583,12 @@ func (m *pagerModel) refreshContent() {
 	var styled []fragStyle
 	if len(m.links) > 0 {
 		styled = append(styled, linkFragStyles(m.links, m.selIdx)...)
+	}
+	// Search occurrences (design B15) paint under the text
+	// selection, which is appended after them and wins
+	// visually where they overlap.
+	if m.search != nil {
+		styled = append(styled, m.searchFragStyles(buildPlainMap(m.cleanContent))...)
 	}
 	if m.tsel.active {
 		styled = append(styled, m.selectionFragStyles(buildPlainMap(m.cleanContent))...)
@@ -1247,6 +1273,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				return m, cmd
 			}
 		}
+		// The search input (design B15) is modal while open;
+		// Esc precedence puts load-cancel above it, handled
+		// just above, and input-cancel next.
+		if m.search != nil && m.search.editing {
+			return m, m.searchKey(msg)
+		}
 		if m.sourceView {
 			// View source (design B19): its own key set. A
 			// status message still dismisses first.
@@ -1273,6 +1305,13 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				return m, nil
 			}
 			if msg.String() == keyEsc {
+				// An active search clears before Esc can mean
+				// anything else (design B15): load-cancel and
+				// input-cancel already had their turn above.
+				if m.search != nil {
+					m.clearSearch()
+					return m, nil
+				}
 				// In overlay mode Esc first collapses the
 				// table-of-contents panel (design B1) —
 				// dismiss-first, the standing pattern, before
@@ -1358,6 +1397,21 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// source Markdown or rendered text.
 			m.openSaveAs()
 			return m, nil
+
+		case "/":
+			// In-page search (design B15).
+			m.openSearch()
+			return m, nil
+
+		case "n":
+			if m.search != nil {
+				return m, m.stepSearch(1)
+			}
+
+		case "N":
+			if m.search != nil {
+				return m, m.stepSearch(-1)
+			}
 
 		case "v":
 			// View source (design B19): toggle to the
@@ -1487,8 +1541,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// the prune below then clears a selection whose link left the
 	// page.
 	case tea.MouseClickMsg:
-		if m.saveAs != nil {
-			return m, nil // the Save As dialog is modal (design B16)
+		if m.saveAs != nil || (m.search != nil && m.search.editing) {
+			return m, nil // modal bottom input (designs B16, B15)
 		}
 		if m.sourceView {
 			// No links to follow in the source (design B19).
@@ -1507,8 +1561,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 
 	case tea.MouseMotionMsg:
-		if m.saveAs != nil {
-			return m, nil // the Save As dialog is modal (design B16)
+		if m.saveAs != nil || (m.search != nil && m.search.editing) {
+			return m, nil // modal bottom input (designs B16, B15)
 		}
 		if m.sourceView {
 			return m, nil
@@ -1547,8 +1601,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 
 	case tea.MouseReleaseMsg:
-		if m.saveAs != nil {
-			return m, nil // the Save As dialog is modal (design B16)
+		if m.saveAs != nil || (m.search != nil && m.search.editing) {
+			return m, nil // modal bottom input (designs B16, B15)
 		}
 		if m.sourceView {
 			return m, nil
@@ -1737,9 +1791,13 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	)
 
 	// The Save As dialog (design B16) owns the bottom line
-	// while it is open.
+	// while it is open; so does the search input (design B15).
 	if m.saveAs != nil {
 		fmt.Fprint(b, m.saveAsView())
+		return
+	}
+	if m.search != nil && m.search.editing {
+		fmt.Fprint(b, m.searchView())
 		return
 	}
 
@@ -1808,6 +1866,10 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	var note string
 	if showStatusMessage {
 		note = m.statusMessage
+	} else if m.search != nil {
+		// An active search shows its position and string
+		// (design B15).
+		note = m.searchNote()
 	} else if m.tocSel >= 0 && m.tocSel < len(m.toc) {
 		// zogg: show the table-of-contents entry the walk is
 		// on (design B1), as the link note shows a selected link.

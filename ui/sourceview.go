@@ -64,6 +64,9 @@ func (m *pagerModel) enterSourceView() {
 	if m.sourceView || m.isCodeDocument() {
 		return
 	}
+	// The rendered search describes different text (design
+	// B15); it does not carry into the source.
+	m.search = nil
 	m.savedView = &savedRenderedView{
 		yoff:         m.viewport.YOffset(),
 		selIdx:       m.selIdx,
@@ -90,6 +93,8 @@ func (m *pagerModel) exitSourceView() {
 	if !m.sourceView {
 		return
 	}
+	// Toggling back clears a source search (design B15).
+	m.search = nil
 	m.sourceView = false
 	m.sourceContent = ""
 	// The breadcrumb bar returns with the rendering and
@@ -117,8 +122,27 @@ func (m *pagerModel) exitSourceView() {
 // so the stop they capture is the rendered view's.
 func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
-	case "v", keyEsc:
+	case keyEsc:
+		// Esc precedence (design B15): an active search
+		// clears before Esc exits the source view.
+		if m.search != nil {
+			m.clearSearch()
+			return nil
+		}
 		m.exitSourceView()
+	case "v":
+		m.exitSourceView()
+	case "/":
+		// Search over the source text as shown (design B15).
+		m.openSearch()
+	case "n":
+		if m.search != nil {
+			return m.stepSearch(1)
+		}
+	case "N":
+		if m.search != nil {
+			return m.stepSearch(-1)
+		}
 	case "pgdown", "f", " ":
 		m.viewport.PageDown()
 	case "pgup", "b":
