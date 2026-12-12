@@ -72,7 +72,8 @@ variables are honoured as a fallback for their `ZOGG_` spellings in
 
 zogg can be a user's login shell under the system sshd: logging in
 lands directly in the browser over a confined root — browse and read,
-nothing else — and quitting asks `Log off? y/N`. There is no built-in
+nothing else — and quitting asks `Quit (Log Off)?` with
+`< QUIT > < STAY >` buttons, STAY the default. There is no built-in
 SSH server and no anonymous access; sshd does transport and
 authentication.
 

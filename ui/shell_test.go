@@ -174,17 +174,17 @@ func TestShellQuitConfirm(t *testing.T) {
 	// q asks first.
 	m2, cmd := m.Update(key('q'))
 	m = m2.(model)
-	if !m.shellQuit || cmd != nil {
-		t.Fatalf("q did not ask (shellQuit=%v cmd=%v)", m.shellQuit, cmd)
+	if m.quitDlg == nil || cmd != nil {
+		t.Fatalf("q did not ask (quitDlg=%v cmd=%v)", m.quitDlg, cmd)
 	}
-	if view := plainOf(m.View().Content); !strings.Contains(view, "│ Log off?") ||
-		!strings.Contains(view, "y: log off · N: stay") {
-		t.Errorf("logoff modal missing: %q", view)
+	if view := plainOf(m.View().Content); !strings.Contains(view, "│ Quit (Log Off)?") ||
+		!strings.Contains(view, "< QUIT >") || !strings.Contains(view, "< STAY >") {
+		t.Errorf("quit modal missing: %q", view)
 	}
 	// n stays.
 	m2, _ = m.Update(key('n'))
 	m = m2.(model)
-	if m.shellQuit {
+	if m.quitDlg != nil {
 		t.Error("n did not cancel logoff")
 	}
 	// q then y quits.

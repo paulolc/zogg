@@ -2137,3 +2137,50 @@ step.
 5. **Version template (V1).** The source default is `"1.2.1"`; the
    template and the `unknown (built from source)` fallback are
    unchanged from v1.2.0. No git tag, per the brief.
+
+## v2.4.1 — Dialog buttons, quit dialog, search dropdown, breadcrumb underline
+
+Paulo, Dec 12, 2026, three items. The TUI framework
+provides no dialog widget (bubbletea/bubbles/lipgloss have
+textinput/list/help; huh is not a dependency and was not
+added), so `ui/modal.go` grows a reusable button row:
+`< ACTION > < CANCEL >`, the selected button inverse and
+bright, the rest dimmed, centred in the box, hit-tested by
+`modalButtonAt` against the same centred geometry
+`overlayModal` paints (`modalOrigin`).
+
+The quit confirmation is now a proper dialog in both modes
+on every quit path — q, Ctrl+C, and Esc from the start file
+browser (a filter being typed or applied still clears
+first; in the pager Esc remains history Previous). Title
+`Quit (Log Off)?` in shell mode, `Quit?` otherwise;
+`< QUIT > < STAY >` with STAY selected by default so Enter
+is the safe answer; Left/Right and Tab/Shift+Tab move the
+selection, Enter activates, clicks activate, y/n remain
+shortcuts, Esc stays, other keys are ignored. It composites
+last at the root model, above a Save As/Open modal Ctrl+C
+interrupted, and staying returns to that modal. Save As
+gains `< SAVE > < CANCEL >` (overwrite state
+`< OVERWRITE > < CANCEL >`, CANCEL selected, clicking it
+returning to editing as n/Enter do) and Open
+`< OPEN > < CANCEL >`; those buttons are mouse-clickable
+only — keyboard focus stays in the input, where Tab toggles
+the Save As form resp. completes the Open path, so Enter/Esc
+keep their meanings.
+
+Search (B15) gains an autocomplete dropdown above the
+bottom bar while typing: up to 6 distinct words of the
+document containing the typed string (smart-case), ranked
+by occurrence count then first appearance, each row the
+word and its count, updated as you type; a word equal to
+the query is excluded. Tab completes to the first
+suggestion, clicking a row to that row — completion only on
+that explicit act, never automatically. Esc is unchanged:
+it cancels the search outright. Words are letter/digit/
+underscore runs with internal hyphen/apostrophe kept.
+
+Breadcrumb (B12) bug: the ` > ` separator between ancestor
+segments was styled with the ancestors' dim+underline, so
+the non-link text was underlined too. The separator is now
+dim only; the underline covers the hyperlinked segment text
+alone, hover included. Tests in `ui/v241_test.go`.

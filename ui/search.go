@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -55,11 +56,27 @@ type searchState struct {
 	editing bool
 	query   string
 	occ     []searchOcc
-	cur     int // current occurrence index; -1 when none
+	cur     int  // current occurrence index; -1 when none
 	source  bool // searching the source view's text
+	// suggestions are the autocomplete dropdown's rows
+	// (v2.4.1), refreshed as the query changes while
+	// editing; Tab completes to the first.
+	suggestions []searchSuggestion
 	// Pre-search position, restored when Esc cancels the input.
 	preYoff, preHoff int
 }
+
+// searchSuggestion is one autocomplete row: a distinct word
+// of the document containing the typed string, and how many
+// times that word occurs.
+type searchSuggestion struct {
+	word  string
+	count int
+}
+
+// searchSuggestionRows bounds the dropdown (Paulo: up to 5
+// or 6 best occurrences).
+const searchSuggestionRows = 6
 
 // smartCaseFold reports whether query matches case-insensitively:
 // smart-case is insensitive unless the string contains an
@@ -160,7 +177,13 @@ func (m *pagerModel) recomputeSearch() {
 	if st == nil {
 		return
 	}
-	st.occ = findOccurrences(m.searchPlainText(), st.query)
+	plain := m.searchPlainText()
+	st.occ = findOccurrences(plain, st.query)
+	if st.editing {
+		st.suggestions = searchSuggestions(plain, st.query)
+	} else {
+		st.suggestions = nil
+	}
 	if len(st.occ) == 0 {
 		st.cur = -1
 		return
@@ -168,6 +191,116 @@ func (m *pagerModel) recomputeSearch() {
 	if st.cur < 0 || st.cur >= len(st.occ) {
 		st.cur = m.nearestOccurrence()
 	}
+}
+
+// searchSuggestions computes the autocomplete dropdown
+// (v2.4.1): the distinct words of the text containing the
+// query (smart-case, as the search itself), ranked by
+// occurrence count then first appearance, at most
+// searchSuggestionRows. A word equal to the query is left
+// out — completing to it would change nothing. Words are
+// runs of letters, digits and underscore, with an internal
+// hyphen or apostrophe kept when it sits between word
+// characters.
+func searchSuggestions(plain, query string) []searchSuggestion {
+	if query == "" {
+		return nil
+	}
+	fold := smartCaseFold(query)
+	needle := query
+	if fold {
+		needle = strings.ToLower(query)
+	}
+	type agg struct {
+		word  string
+		count int
+		first int
+	}
+	byKey := map[string]*agg{}
+	var order []*agg
+	pos := 0
+	for _, word := range searchWords(plain) {
+		key := word
+		if fold {
+			key = strings.ToLower(word)
+		}
+		a := byKey[key]
+		if a == nil {
+			a = &agg{word: word, first: pos}
+			byKey[key] = a
+			order = append(order, a)
+		}
+		a.count++
+		pos++
+	}
+	var out []searchSuggestion
+	for _, a := range order {
+		key := a.word
+		if fold {
+			key = strings.ToLower(key)
+		}
+		if key == needle || !strings.Contains(key, needle) {
+			continue
+		}
+		out = append(out, searchSuggestion{word: a.word, count: a.count})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].count > out[j].count
+	})
+	if len(out) > searchSuggestionRows {
+		out = out[:searchSuggestionRows]
+	}
+	return out
+}
+
+// searchWords splits plain into its words, in order.
+func searchWords(plain string) []string {
+	runes := []rune(plain)
+	isWord := func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+	}
+	var words []string
+	for i := 0; i < len(runes); {
+		if !isWord(runes[i]) {
+			i++
+			continue
+		}
+		start := i
+		for i < len(runes) {
+			if isWord(runes[i]) {
+				i++
+				continue
+			}
+			// An internal hyphen or apostrophe joins.
+			if (runes[i] == '-' || runes[i] == '\'') &&
+				i+1 < len(runes) && isWord(runes[i+1]) {
+				i++
+				continue
+			}
+			break
+		}
+		words = append(words, string(runes[start:i]))
+	}
+	return words
+}
+
+// completeSearchTo completes the search input to the
+// suggestion at idx (Tab takes the first, a click takes the
+// row clicked), re-highlighting as typing would. Completion
+// happens only on that explicit act, never automatically
+// (v2.4.1).
+func (m *pagerModel) completeSearchTo(idx int) {
+	st := m.search
+	if st == nil || !st.editing || idx < 0 || idx >= len(st.suggestions) {
+		return
+	}
+	word := st.suggestions[idx].word
+	st.input.SetValue(word)
+	st.input.CursorEnd()
+	st.query = word
+	st.cur = -1
+	m.recomputeSearch()
+	m.refreshContent()
 }
 
 // nearestOccurrence is the first occurrence at or after the
@@ -230,6 +363,13 @@ func (m *pagerModel) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "enter":
 		return m.confirmSearch()
+	case "tab":
+		// Complete to the best suggestion (v2.4.1) —
+		// only on Tab, never automatically. Esc is
+		// unchanged: it cancels the search outright,
+		// dropdown and all.
+		m.completeSearchTo(0)
+		return nil
 	}
 	var cmd tea.Cmd
 	st.input, cmd = st.input.Update(msg)
@@ -381,11 +521,91 @@ func (m pagerModel) searchView() string {
 	if len(st.occ) > 0 {
 		count = fmt.Sprintf("%d/%d", st.cur+1, len(st.occ))
 	}
-	line := fmt.Sprintf(" /%s  %s  [enter: confirm, esc: cancel]",
+	line := fmt.Sprintf(" /%s  %s  [tab: complete, enter: confirm, esc: cancel]",
 		st.input.View(), count)
 	line = truncate.StringWithTail(line, uint(max(0, m.common.width)), ellipsis) //nolint:gosec
 	if pad := m.common.width - ansi.PrintableRuneWidth(line); pad > 0 {
 		line += strings.Repeat(" ", pad)
 	}
 	return m.common.styles.statusBarNoteStyle(line)
+}
+
+// searchDropdownRows renders the autocomplete dropdown
+// (v2.4.1) as styled rows of equal width: the word and its
+// occurrence count, the first (Tab's target) highlighted.
+// It returns nil when there is nothing to suggest. The
+// panel is always searchSuggestionRows tall, blank rows
+// under the suggestions: a dropdown that grows and shrinks
+// as the query narrows makes the renderer's scroll-region
+// optimisation shift rows and leave stale suggestions on
+// screen (found by PTY, Dec 12, 2026).
+func (m pagerModel) searchDropdownRows() []string {
+	st := m.search
+	if st == nil || !st.editing || len(st.suggestions) == 0 {
+		return nil
+	}
+	texts := make([]string, len(st.suggestions))
+	width := 0
+	for i, s := range st.suggestions {
+		texts[i] = fmt.Sprintf(" %s  %d ", s.word, s.count)
+		width = max(width, runewidth.StringWidth(texts[i]))
+	}
+	styles := m.common.styles
+	rows := make([]string, 0, searchSuggestionRows)
+	for i, text := range texts {
+		pad := width - runewidth.StringWidth(text)
+		style := styles.modalOn
+		if i == 0 {
+			style = styles.modalButtonSelOn
+		}
+		rows = append(rows, "\x1b[0m"+style+text+
+			style+strings.Repeat(" ", pad)+"\x1b[0m")
+	}
+	for len(rows) < searchSuggestionRows {
+		rows = append(rows, "\x1b[0m"+styles.modalOn+
+			strings.Repeat(" ", width)+"\x1b[0m")
+	}
+	return rows
+}
+
+// searchDropdownOrigin is where the dropdown's top-left
+// corner sits: just above the bottom search bar, aligned
+// with the input. ok is false when no dropdown shows.
+func (m pagerModel) searchDropdownOrigin() (x, y, w, n int, ok bool) {
+	rows := m.searchDropdownRows()
+	if len(rows) == 0 || m.common.height <= len(rows) {
+		return 0, 0, 0, 0, false
+	}
+	// n is the suggestion count, not the panel height:
+	// blank filler rows are not clickable.
+	return 1, m.common.height - 1 - len(rows),
+		ansi.PrintableRuneWidth(rows[0]), len(m.search.suggestions), true
+}
+
+// overlaySearchDropdown composites the dropdown over the
+// painted frame, above the search bar.
+func (m pagerModel) overlaySearchDropdown(content string) string {
+	rows := m.searchDropdownRows()
+	x, y, w, _, ok := m.searchDropdownOrigin()
+	if !ok {
+		return content
+	}
+	lines := strings.Split(content, "\n")
+	for len(lines) < y+len(rows) {
+		lines = append(lines, "")
+	}
+	for i, row := range rows {
+		lines[y+i] = spliceCells(lines[y+i], x, x+w, row)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// searchDropdownAt returns the suggestion index at screen
+// position (x, y), or -1.
+func (m pagerModel) searchDropdownAt(x, y int) int {
+	ox, oy, w, n, ok := m.searchDropdownOrigin()
+	if !ok || x < ox || x >= ox+w || y < oy || y >= oy+n {
+		return -1
+	}
+	return y - oy
 }

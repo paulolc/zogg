@@ -60,6 +60,10 @@ type Styles struct {
 	modalOn      string
 	modalTitleOn string
 	modalHintOn  string
+	// Dialog buttons (v2.4.1): the selected button is inverse
+	// and bright, the rest dimmed on the modal ground.
+	modalButtonOn    string
+	modalButtonSelOn string
 }
 
 // newStyles builds all styles for the given terminal background.
@@ -181,10 +185,14 @@ func newStyles(isDark bool) Styles {
 		s.modalOn = "\x1b[48;5;236m\x1b[38;5;252m"
 		s.modalTitleOn = "\x1b[48;5;236m\x1b[38;5;255m\x1b[1m"
 		s.modalHintOn = "\x1b[48;5;236m\x1b[38;5;245m"
+		s.modalButtonOn = "\x1b[48;5;236m\x1b[38;5;245m"
+		s.modalButtonSelOn = "\x1b[48;5;255m\x1b[38;5;236m\x1b[1m"
 	} else {
 		s.modalOn = "\x1b[48;5;254m\x1b[38;5;238m"
 		s.modalTitleOn = "\x1b[48;5;254m\x1b[38;5;232m\x1b[1m"
 		s.modalHintOn = "\x1b[48;5;254m\x1b[38;5;244m"
+		s.modalButtonOn = "\x1b[48;5;254m\x1b[38;5;244m"
+		s.modalButtonSelOn = "\x1b[48;5;232m\x1b[38;5;254m\x1b[1m"
 	}
 
 	return s

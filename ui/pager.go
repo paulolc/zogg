@@ -1594,8 +1594,28 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// the prune below then clears a selection whose link left the
 	// page.
 	case tea.MouseClickMsg:
-		if m.saveAs != nil || (m.search != nil && m.search.editing) {
-			return m, nil // modal input (designs B16, B15)
+		if m.saveAs != nil {
+			// Modal input (design B16); its buttons are
+			// clickable (v2.4.1), nothing else is.
+			if msg.Button == tea.MouseLeft {
+				box, inner, buttons := m.saveAsModal()
+				if idx := modalButtonAt(m.common.width, m.common.height,
+					box, inner, buttons, msg.X, msg.Y); idx >= 0 {
+					return m, m.saveAsButton(idx)
+				}
+			}
+			return m, nil
+		}
+		if m.search != nil && m.search.editing {
+			// Modal input (design B15); a click on a
+			// dropdown suggestion completes to it
+			// (v2.4.1), as Tab completes to the first.
+			if msg.Button == tea.MouseLeft {
+				if idx := m.searchDropdownAt(msg.X, msg.Y); idx >= 0 {
+					m.completeSearchTo(idx)
+				}
+			}
+			return m, nil
 		}
 		if m.sourceView {
 			// No links to follow in the source (design B19).
@@ -1800,11 +1820,17 @@ func (m pagerModel) View() string {
 	}
 
 	content := b.String()
+	if m.search != nil && m.search.editing {
+		// The search autocomplete dropdown (v2.4.1)
+		// floats above the bottom search bar.
+		content = m.overlaySearchDropdown(content)
+	}
 	if m.saveAs != nil {
 		// Save As is a centred modal over the page
 		// (v2.3.3); the status bar stays underneath it.
+		box, _, _ := m.saveAsModal()
 		content = overlayModal(content, m.common.width,
-			m.common.height, m.saveAsModal())
+			m.common.height, box)
 	}
 	return content
 }

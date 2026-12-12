@@ -29,12 +29,110 @@ import (
 // box's inner width. A blank row is the empty string.
 type modalRow string
 
+// modalButton is one dialog button (v2.4.1, Paulo: proper
+// <ACTION> <CANCEL> buttons — bubbletea/bubbles provide no
+// dialog widget, so the row is built here and shared by
+// every modal). The selected button is inverse and bright,
+// the rest dimmed.
+type modalButton struct {
+	label    string
+	selected bool
+}
+
+// buttonText is a button as drawn: < LABEL >.
+func (b modalButton) text() string { return "< " + b.label + " >" }
+
+func (b modalButton) width() int { return runewidth.StringWidth(b.text()) }
+
+// modalButtonsWidth is the row width the buttons need,
+// two cells between neighbours.
+func modalButtonsWidth(buttons []modalButton) int {
+	w := 0
+	for i, b := range buttons {
+		if i > 0 {
+			w += 2
+		}
+		w += b.width()
+	}
+	return w
+}
+
+// modalButtonsRow renders the centred button row within
+// inner cells and returns it with each button's span
+// [start, end) relative to the inner content's left edge,
+// for mouse hit-testing.
+func modalButtonsRow(styles Styles, inner int, buttons []modalButton) (string, [][2]int) {
+	total := modalButtonsWidth(buttons)
+	start := max(0, (inner-total)/2)
+	var b strings.Builder
+	b.WriteString(strings.Repeat(" ", start))
+	spans := make([][2]int, len(buttons))
+	col := start
+	for i, btn := range buttons {
+		if i > 0 {
+			b.WriteString(styles.modalOn + "  ")
+			col += 2
+		}
+		style := styles.modalButtonOn
+		if btn.selected {
+			style = styles.modalButtonSelOn
+		}
+		b.WriteString(style + btn.text() + styles.modalOn)
+		spans[i] = [2]int{col, col + btn.width()}
+		col += btn.width()
+	}
+	return b.String(), spans
+}
+
+// modalButtonAt hit-tests a mouse position against the
+// button row of a box overlaid centred on a width×height
+// screen, returning the button index or -1. inner is the
+// box's content width, as passed to modalBoxButtons.
+func modalButtonAt(width, height int, box []string, inner int, buttons []modalButton, x, y int) int {
+	if len(box) == 0 || len(buttons) == 0 {
+		return -1
+	}
+	ox, oy := modalOrigin(width, height, box)
+	// The button row sits four rows from the box's foot:
+	// buttons, blank, hint, bottom border.
+	if y != oy+len(box)-4 {
+		return -1
+	}
+	_, spans := modalButtonsRow(Styles{}, inner, buttons)
+	for i, s := range spans {
+		if x >= ox+2+s[0] && x < ox+2+s[1] {
+			return i
+		}
+	}
+	return -1
+}
+
+// modalOrigin is where overlayModal places box's top-left
+// corner on a width×height screen.
+func modalOrigin(width, height int, box []string) (int, int) {
+	boxW := ansi.PrintableRuneWidth(box[0])
+	x := max(0, (width-boxW)/2)
+	y := max(0, (height-len(box))/2)
+	if y+len(box) > height {
+		y = max(0, height-len(box))
+	}
+	return x, y
+}
+
 // modalBox renders a bordered box around rows: a title row,
 // a blank row, the body rows, a blank row and a keys-hint
 // row, with one cell of padding inside each border. inner is
 // the content width; every returned line is exactly inner+4
 // cells wide. Title and hint are truncated to fit.
 func modalBox(styles Styles, inner int, title string, body []modalRow, hint string) []string {
+	return modalBoxButtons(styles, inner, title, body, nil, hint)
+}
+
+// modalBoxButtons is modalBox with a button row (v2.4.1)
+// between the body and the hint: body, blank, buttons,
+// blank, hint. With no body the first blank remains, so the
+// button row is always four rows from the foot.
+func modalBoxButtons(styles Styles, inner int, title string, body []modalRow, buttons []modalButton, hint string) []string {
 	if inner < 1 {
 		inner = 1
 	}
@@ -62,6 +160,10 @@ func modalBox(styles Styles, inner int, title string, body []modalRow, hint stri
 	}
 	if len(body) > 0 {
 		lines = append(lines, blank)
+	}
+	if len(buttons) > 0 {
+		btnRow, _ := modalButtonsRow(styles, inner, buttons)
+		lines = append(lines, row(btnRow), blank)
 	}
 	lines = append(lines,
 		row(styles.modalHintOn+fitModalText(hint, inner)+styles.modalOn),
@@ -112,11 +214,7 @@ func overlayModal(content string, width, height int, box []string) string {
 		return content
 	}
 	boxW := ansi.PrintableRuneWidth(box[0])
-	x := max(0, (width-boxW)/2)
-	y := max(0, (height-len(box))/2)
-	if y+len(box) > height {
-		y = max(0, height-len(box))
-	}
+	x, y := modalOrigin(width, height, box)
 	lines := strings.Split(content, "\n")
 	for len(lines) < y+len(box) {
 		lines = append(lines, "")
@@ -151,12 +249,43 @@ func spliceCells(line string, start, end int, text string) string {
 	return line[:lo] + text + escapesBefore(line, lo) + line[hi:]
 }
 
-// logoffModal is the shell-mode logoff confirmation (design
-// B17) as a centred modal (v2.3.3): y logs off, anything
-// else stays — the key semantics are unchanged.
-func logoffModal(styles Styles, width int) []string {
-	const title = "Log off?"
-	const hint = "y: log off · N: stay"
-	inner := modalInnerWidth(width, 0, title, hint)
-	return modalBox(styles, inner, title, nil, hint)
+// quitDialogState is the quit confirmation (v2.4.1): a
+// centred modal with < QUIT > < STAY > buttons, STAY
+// selected by default so Enter is the safe answer.
+// Left/Right and Tab/Shift+Tab move the selection, Enter
+// activates it, a click activates the button clicked, and
+// y/n remain as shortcuts; Esc stays. It appears on every
+// quit path — q, Ctrl+C, Esc from the file listing — in
+// both modes; in shell mode quitting is logging off
+// (design B17), which the title says.
+type quitDialogState struct {
+	selected int // 0 = QUIT, 1 = STAY
+}
+
+func newQuitDialog() *quitDialogState {
+	return &quitDialogState{selected: 1}
+}
+
+func (q *quitDialogState) buttons() []modalButton {
+	return []modalButton{
+		{label: "QUIT", selected: q.selected == 0},
+		{label: "STAY", selected: q.selected == 1},
+	}
+}
+
+func quitTitle(shellMode bool) string {
+	if shellMode {
+		return "Quit (Log Off)?"
+	}
+	return "Quit?"
+}
+
+// quitModal renders the dialog and returns the box with its
+// inner width, for button hit-testing.
+func quitModal(styles Styles, width int, shellMode bool, q *quitDialogState) ([]string, int) {
+	title := quitTitle(shellMode)
+	const hint = "←/→: choose · enter: confirm · esc: stay"
+	buttons := q.buttons()
+	inner := modalInnerWidth(width, modalButtonsWidth(buttons), title, hint)
+	return modalBoxButtons(styles, inner, title, nil, buttons, hint), inner
 }

@@ -47,7 +47,11 @@ const (
 	crumbNearestStyleOn  = "\x1b[38;5;255m\x1b[1m"
 	crumbAncestorStyleOn = "\x1b[2m\x1b[4m"
 	crumbHoverStyleOn    = "\x1b[38;5;255m\x1b[1m\x1b[4m"
-	crumbStyleOff        = "\x1b[0m"
+	// The separator is not a link (v2.4.1): dimmed like the
+	// ancestors it sits between, but never underlined — the
+	// underline covers the hyperlinked segment text only.
+	crumbSepStyleOn = "\x1b[2m"
+	crumbStyleOff   = "\x1b[0m"
 )
 
 // breadcrumbVisible reports whether the bar currently takes its
@@ -292,7 +296,7 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 	col := offset
 	for i, p := range pieces {
 		if i > 0 {
-			b.WriteString(crumbAncestorStyleOn + crumbSep + crumbStyleOff)
+			b.WriteString(crumbSepStyleOn + crumbSep + crumbStyleOff)
 			col += len(crumbSep)
 		}
 		w := runewidth.StringWidth(p.text)

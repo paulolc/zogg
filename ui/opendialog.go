@@ -461,13 +461,22 @@ func (c *commonModel) recordOpenHistory(entry string) {
 
 // openDialogModal renders the dialog as a centred modal box:
 // title, the input with its cursor, the rejection reason or
-// the ambiguous candidates under it, and the keys hint.
-func (m model) openDialogModal() []string {
+// the ambiguous candidates under it, < OPEN > < CANCEL >
+// buttons (v2.4.1; mouse-clickable, keyboard focus stays in
+// the input where Tab completes), and the keys hint. It
+// returns the box with its inner width and buttons, for
+// button hit-testing.
+func (m model) openDialogModal() ([]string, int, []modalButton) {
 	st := m.openDlg
 	const title = "Open"
 	const hint = "tab: complete · ↑/↓: history · enter: open · esc: cancel"
+	buttons := []modalButton{
+		{label: "OPEN", selected: true},
+		{label: "CANCEL"},
+	}
 	inner := modalInnerWidth(m.common.width,
-		min(max(runewidth.StringWidth(st.input.Value())+1, 48), 64),
+		max(min(max(runewidth.StringWidth(st.input.Value())+1, 48), 64),
+			modalButtonsWidth(buttons)),
 		title, hint)
 	st.input.SetWidth(max(inner-1, 1))
 	body := []modalRow{modalRow(st.input.View())}
@@ -487,5 +496,5 @@ func (m model) openDialogModal() []string {
 				modalRow(fmt.Sprintf("… %d more", rest)))
 		}
 	}
-	return modalBox(m.common.styles, inner, title, body, hint)
+	return modalBoxButtons(m.common.styles, inner, title, body, buttons, hint), inner, buttons
 }
