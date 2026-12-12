@@ -21,8 +21,11 @@ import (
 // are inert, external renderers are off unless shell_renderers
 // enables them, and web fetching is configurable (shell_web,
 // default off). Print-location-on-exit is suppressed: there
-// is no shell prompt for the path to land at. Resume and
-// history persist in the user's own ~/.config/zogg as local.
+// is no shell prompt for the path to land at. History is
+// ephemeral by default in shell mode (design B21,
+// session_persistence): concurrent ssh users share the one
+// account, so each session's stack lives in RAM unless the
+// account config explicitly selects disk.
 
 // shellRoot resolves the confinement root: shell_root from
 // the configuration, defaulting to the user's home directory.

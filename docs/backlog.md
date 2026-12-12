@@ -76,6 +76,12 @@ Already implemented:
   smart-case, `n`/`N`, source-view search (v2.3.0).
 - **B17 — SSH login shell:** browse-only login shell under
   system sshd, confined root, logoff confirmation (v2.3.0).
+- **B21 — Ephemeral session history:** `session_persistence:
+  memory` keeps the history stack in RAM only; the shell-mode
+  default, since concurrent ssh users share one account
+  (v2.3.2). A directory browser was considered alongside and
+  deferred by Paulo, Dec 12, 2026 — the listing remains the
+  flat recursive one.
 
 ## Still to be implemented
 
@@ -1508,4 +1514,38 @@ follow and history-restore; editor, Save As and OS-opener
 inert; quit (and Ctrl+C) confirm `Log off? y/N`;
 print-on-exit suppressed; README documents the three sshd
 setups. Account creation is Ada's step after delivery.
+Amended v2.3.2 (B21): history ephemeral by default in shell
+mode, since concurrent ssh users share the account.
 
+
+### B21 — Ephemeral session history
+
+Status: done (v2.3.2, Dec 12, 2026). Raised by Paulo Dec 12,
+2026 alongside an empty-listing bug: multiple people sshing
+into the shared `zogg` account (B17) would share one state
+file and clobber each other's browsing history.
+
+Settled (Paulo, Dec 12, 2026): an option to keep histories
+ephemeral, in memory only, discarded at the end of every
+session. As built: `session_persistence: disk | memory`,
+default disk; `memory` reads and writes no state file and
+does not resume — the stack lives in RAM. In shell mode the
+default flips to memory; an explicit `disk` in the account
+config overrides, and explicit `memory` works outside shell
+mode. Invalid values fall back to the mode default. Web and
+mermaid caches are unchanged (content-addressed, no per-user
+state). The default config documents the key commented out,
+so a generated config does not silently pin disk and defeat
+the shell default.
+
+Same release, the empty-listing bug Paulo reported with it:
+the file search only ran when zogg started in the listing,
+so a session resuming into a document (or opening a file
+directly) returned via Esc to an empty listing. The search
+now runs at startup unconditionally; a file argument roots
+the listing at the file's directory, a URL or piped start at
+the working directory, shell mode at the root as before.
+
+Not built: a directory browser (one level at a time instead
+of the flat recursive listing) — Paulo deferred it Dec 12,
+2026 ("file browser not yet").

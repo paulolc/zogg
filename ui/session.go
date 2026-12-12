@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/charmbracelet/log"
 )
@@ -12,7 +13,26 @@ import (
 // written to a state file on every navigation, so a later start
 // with no file argument can reopen the session where it left off —
 // the full stack, not just the last document — when the resume
-// config switch is on.
+// config switch is on. With session_persistence: memory
+// (design B21; the shell-mode default) nothing is read or
+// written: the stack lives in RAM and dies with the session.
+
+// sessionPersistence resolves the configured persistence:
+// an explicit "disk" or "memory" wins in either mode; empty
+// or invalid values select disk normally and memory in shell
+// mode.
+func (c Config) sessionPersistence() string {
+	switch strings.ToLower(strings.TrimSpace(c.SessionPersistence)) {
+	case "disk":
+		return "disk"
+	case "memory":
+		return "memory"
+	}
+	if c.ShellMode {
+		return "memory"
+	}
+	return "disk"
+}
 
 type sessionStop struct {
 	Path   string `json:"path"`
@@ -90,6 +110,9 @@ func loadSession(path string) *sessionState {
 // next start opens the file browser. The current stop is captured
 // first, so the saved offset and selection are the live ones.
 func (m *pagerModel) saveSession() {
+	if m.common.cfg.sessionPersistence() == "memory" {
+		return // ephemeral history (design B21): never written
+	}
 	path := m.common.cfg.StateFile
 	if path == "" || m.histIdx < 0 || len(m.hist) == 0 {
 		return

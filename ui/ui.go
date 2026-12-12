@@ -254,7 +254,7 @@ func newModel(cfg Config, content string) tea.Model {
 	// resume switch on, reopen the saved session where it left
 	// off instead of the file browser. The pager adopts the saved
 	// history stack on its first render.
-	if path == "" && cfg.Resume && cfg.StateFile != "" {
+	if path == "" && cfg.Resume && cfg.StateFile != "" && cfg.sessionPersistence() != "memory" {
 		if sess := loadSession(cfg.StateFile); sess != nil {
 			cur := sess.Stops[sess.Index]
 			if cfg.ShellMode && !isRemoteURL(cur.Path) && !cfg.servedPath(cur.Path) {
@@ -329,11 +329,14 @@ func newModel(cfg Config, content string) tea.Model {
 }
 
 func (m model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.stash.spinner.Tick, tea.RequestBackgroundColor}
+	// The file listing is populated whatever the initial state
+	// (v2.3.2): a session that resumes into a document, or
+	// opens a file or URL directly, must still find the
+	// listing full when Esc returns to it. The search is
+	// async and runs once here; 'r' in the listing re-runs it.
+	cmds := []tea.Cmd{m.stash.spinner.Tick, tea.RequestBackgroundColor, findLocalFiles(*m.common)}
 
 	switch m.state {
-	case stateShowStash:
-		cmds = append(cmds, findLocalFiles(*m.common))
 	case stateShowDocument:
 		if url := m.pager.pendingRemoteResume; url != "" {
 			// A resume whose current stop is remote loads it
@@ -597,10 +600,23 @@ func findLocalFiles(m commonModel) tea.Cmd {
 		if cwd == "" {
 			cwd, err = os.Getwd()
 		} else {
+			// cfg.Path may name a document (file or URL
+			// argument, shell_start) rather than the listing
+			// root, now that the search also runs on a
+			// document start (v2.3.2): a file roots the
+			// listing at its directory; anything else that
+			// is not a directory (a URL, piped input's
+			// empty path handled above) roots it at the
+			// working directory.
 			var info os.FileInfo
 			info, err = os.Stat(cwd)
-			if err == nil && info.IsDir() {
+			switch {
+			case err == nil && info.IsDir():
 				cwd, err = filepath.Abs(cwd)
+			case err == nil:
+				cwd, err = filepath.Abs(filepath.Dir(cwd))
+			default:
+				cwd, err = os.Getwd()
 			}
 		}
 

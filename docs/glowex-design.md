@@ -1731,6 +1731,37 @@ parsing with the browse-only line, regardless of argv0 or
 `--shell` — the normal CLI has no `-c`, so nothing
 legitimate is refused. Tests in `shell_test.go`.
 
+## v2.3.2 — Ephemeral session history (B21) and the empty listing
+
+Paulo, Dec 12, 2026, after logging into the zogg account:
+returning from a page to the starting file list showed it
+empty, and concurrent ssh users of the shared account need
+per-session histories discarded at logoff. (He ordered it
+"as 2.3.1"; that number had shipped the -c fix, so this is
+2.3.2.) A directory browser was raised and deferred by
+Paulo — the listing stays flat and recursive.
+
+Empty listing: `Init` only ran `findLocalFiles` when
+starting in the stash, so a resume-into-document (or direct
+file/URL) start never populated it. The search now runs at
+startup unconditionally, async alongside the render/load;
+root resolution in `findLocalFiles` handles a document
+path: a file roots the listing at its directory, a URL or
+piped start at the working directory, shell mode at the
+root as before. 'r' refresh in the listing is unchanged.
+
+Ephemeral history: `session_persistence: disk | memory`
+(`ui/session.go` resolver, enforced at the resume gate in
+`newModel` and in `saveSession`, so no caller can bypass
+it). Explicit values win in either mode; unset or invalid
+selects disk normally and memory in shell mode — viper
+therefore gets no default for the key, since unset must
+stay distinguishable from explicit disk, and the generated
+default config carries the key commented out for the same
+reason. Memory mode reads/writes no state file and does
+not resume; web/mermaid caches unchanged. Tests in
+`ui/session232_test.go`.
+
 ## Commands
 
 ```

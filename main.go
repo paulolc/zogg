@@ -46,6 +46,7 @@ var (
 	implicitLinks    bool
 	historySize      int
 	resume           bool
+	sessionPersist   string
 	mermaidRenderer  string
 	mermaidTimeout   int
 	htmlConverter    string
@@ -195,6 +196,7 @@ func validateOptions(cmd *cobra.Command) error {
 	implicitLinks = viper.GetBool("implicit_links")
 	historySize = viper.GetInt("history_size")
 	resume = viper.GetBool("resume")
+	sessionPersist = viper.GetString("session_persistence")
 	mermaidRenderer = viper.GetString("mermaid_renderer")
 	mermaidTimeout = viper.GetInt("mermaid_renderer_timeout")
 	htmlConverter = viper.GetString("html_converter")
@@ -457,6 +459,7 @@ func runTUI(path string, content string) error {
 	cfg.ImplicitLinks = implicitLinks
 	cfg.HistorySize = historySize
 	cfg.Resume = resume
+	cfg.SessionPersistence = sessionPersist
 	// The session state lives beside the config file (design B11).
 	if scope := gap.NewScope(gap.User, "zogg"); scope != nil {
 		if dirs, err := scope.ConfigDirs(); err == nil && len(dirs) > 0 {
@@ -612,6 +615,9 @@ func init() {
 	viper.SetDefault("implicit_links", true)
 	viper.SetDefault("history_size", 100)
 	viper.SetDefault("resume", true)
+	// No default for session_persistence (design B21): unset
+	// must stay distinguishable from an explicit "disk", which
+	// overrides the shell-mode memory default.
 	viper.SetDefault("mermaid_renderer", "figurehead")
 	viper.SetDefault("mermaid_renderer_timeout", 15)
 	viper.SetDefault("html_converter_timeout", 15)

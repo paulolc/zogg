@@ -31,6 +31,16 @@ type Config struct {
 	// user.
 	StateFile string
 
+	// SessionPersistence selects where the history stack lives
+	// (design B21): "disk" persists it in StateFile and resumes
+	// it (B11); "memory" keeps it in RAM only — no state file
+	// read or written, no resume, discarded at exit. Empty (or
+	// any other value) selects the default: disk normally,
+	// memory in shell mode, where concurrent ssh users share
+	// one account and would otherwise clobber each other's
+	// history. An explicit "disk" overrides the shell default.
+	SessionPersistence string
+
 	// MermaidRenderer is the external mermaid-to-text command
 	// (design B14): a full command line or a script path
 	// (v1.10.0). A bare program (one word) keeps the legacy

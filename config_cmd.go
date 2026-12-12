@@ -29,6 +29,11 @@ implicit_links: true
 history_size: 100
 # resume the previous session (full history) when starting without a file argument
 resume: true
+# where the history stack lives: "disk" persists and resumes it, "memory"
+# keeps it in RAM only, discarded at exit. Unset means disk normally and
+# memory in login-shell mode (concurrent ssh users share one account);
+# an explicit "disk" overrides that shell default
+#session_persistence: disk
 # external mermaid-to-text renderer for mermaid blocks: a full command line
 # or a script path (a bare program keeps the legacy "convert --color never"
 # arguments; empty disables)

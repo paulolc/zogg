@@ -52,6 +52,10 @@ go build -o zogg .
 Configuration lives in `~/.config/zogg/zogg.yml`; run `zogg config` to
 edit it (created with defaults on first use). Session state is kept
 beside it in `zogg-state.json`; caches live under `~/.cache/zogg/`.
+`session_persistence: memory` keeps the history stack in RAM only —
+no state file read or written, no resume, discarded at exit; unset
+means `disk` normally and `memory` in login-shell mode (below), and
+an explicit `disk` overrides that shell default.
 
 Upgrading from glowex (pre-2.0.0): on first run, if `~/.config/zogg/`
 does not exist and `~/.config/glow/` does, zogg copies `glow.yml` to
@@ -90,7 +94,11 @@ disabled, OS-opener hand-offs are inert, external renderers are off
 unless `shell_renderers: true`, and web fetching is off unless
 `shell_web: true`. `shell_start` names a document to open on login
 instead of the file listing. A command request (`ssh reader@host
-<command>`, scp) is refused: the account is browse-only.
+<command>`, scp) is refused: the account is browse-only. History is
+ephemeral by default in shell mode (`session_persistence` above):
+concurrent ssh users share the one account, so each session's stack
+lives in RAM and is discarded at logoff unless the account config
+explicitly selects `disk`.
 
 ## Licence
 
