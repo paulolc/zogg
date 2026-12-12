@@ -34,6 +34,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
 - Text selection with copy on mouse-up, view-source on `v`, and the
   current path or URL printed on exit for copy-paste.
 - Loading spinner with Esc-to-cancel for web fetches and conversions.
+- `o` opens a dialog for a file path or URL, with Tab completion
+  and history recall; URLs are sanitised to browser limits
+  (2048 characters, URL characters only) before anything is fetched.
 
 The design record is [docs/glowex-design.md](docs/glowex-design.md)
 (historical sections keep the old name); planned work is in

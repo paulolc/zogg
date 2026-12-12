@@ -2011,6 +2011,7 @@ func (m pagerModel) helpView() (s string) {
 	s += "v        view source         " + "esc      cancel loading" + "\n"
 	s += "s        save as             " + "tab      toggle save form" + "\n"
 	s += "/        search              " + "n/N      next/previous match" + "\n"
+	s += "o        open path or URL    " + "tab      complete (in dialog)" + "\n"
 	s += "Y        copy source         " + "shift+drag-release copy source" + "\n"
 
 	s = indent(s, 2)

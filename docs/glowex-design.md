@@ -1789,6 +1789,45 @@ as it claims the keyboard. All key semantics are unchanged;
 search (B15) stays a bottom bar, Paulo having named save
 and quit only. Tests in `ui/modal_test.go`.
 
+## v2.4.0 — Open dialog (backlog B22)
+
+Paulo, Dec 12, 2026: an input dialog with history and
+autocomplete for a file path or URL, the URL sanitised to
+browser limits. `o` in pager or listing opens a centred
+modal (`ui/opendialog.go`, on the v2.3.3 machinery) at the
+root model, since it serves both views; it owns keyboard and
+mouse, Esc cancels, Ctrl+C behaves as with Save As. Kind
+inferred: `#anchor` jumps in the current document (pager
+only), a scheme makes a URL loaded through the B3 pipeline
+(fragment through the pending-anchor machinery), anything
+else is a path — absolute, `~/…`, or relative to the current
+document's directory resp. the listing root — opened as a
+history stop. Rejections (directory, missing, non-Markdown,
+bad anchor, invalid URL, outside the shell root, web off in
+shell mode) keep the dialog open with the reason; confinement
+is checked before stat so the dialog cannot confirm what
+exists outside the root.
+
+URL sanitising is dialog-only: 2048 characters maximum, RFC
+3986 characters with well-formed percent-escapes, http/https,
+host present; rejected, never encoded. Tab completes paths
+(common prefix, trailing `/` for directories, ambiguous sets
+listed in the modal; a directory outside the shell root is
+not listed at all; hidden names only for a dot prefix or
+`all`) and URL input from history. Recorded opens are
+most-recent-first, deduplicated, capped at 100, Up/Down
+recall; they persist as `openHistory` in the session state
+file — recording merges with the saved stack, `saveSession`
+carries the history back — and are RAM-only under
+`session_persistence: memory` (B21). Recording happens when
+the open lands (`openDocMsg` at the root model, which also
+routes dialog opens from the listing into the pager), under
+the final identity (final URL, absolute path); failures
+record nothing, and a failed URL load from the listing
+reopens the dialog with the reason since the pager's status
+bar is not showing there. Anchor jumps are not recorded.
+Tests in `ui/opendialog_test.go`.
+
 ## Commands
 
 ```

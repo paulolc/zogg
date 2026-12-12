@@ -182,6 +182,12 @@ type commonModel struct {
 	// B3); it lives here so it outlives any one document.
 	// Created lazily by the pager's remoteCache accessor.
 	webCache *webCache
+
+	// openHistory is the Open dialog's recorded opens
+	// (design B22), most-recent-first; loaded from and
+	// persisted with the session state, RAM-only under
+	// session_persistence: memory (design B21).
+	openHistory []string
 }
 
 type model struct {
@@ -192,6 +198,12 @@ type model struct {
 	// shellQuit is the logoff confirmation showing (design
 	// B17): quitting a login shell is logging off, so it asks.
 	shellQuit bool
+
+	// openDlg is the Open dialog (design B22), non-nil while
+	// it shows over the pager or the listing; pendingOpen is
+	// a submitted open whose load is still in flight.
+	openDlg     *openDialogState
+	pendingOpen *pendingOpen
 
 	// Sub-models
 	stash stashModel
@@ -219,8 +231,9 @@ func (m *model) unloadDocument() []tea.Cmd {
 
 func newModel(cfg Config, content string) tea.Model {
 	common := commonModel{
-		cfg:    cfg,
-		styles: newStyles(true),
+		cfg:         cfg,
+		styles:      newStyles(true),
+		openHistory: loadOpenHistory(cfg),
 	}
 
 	m := model{
@@ -381,6 +394,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.openDlg != nil && msg.String() != "ctrl+c" {
+			// The Open dialog (design B22) is modal over
+			// pager or listing: it owns the keyboard,
+			// Ctrl+C still quits (or confirms logoff)
+			// below, as with Save As.
+			return m, m.openDialogKey(msg)
+		}
 		if m.state == stateShowDocument && (m.pager.saveAs != nil || (m.pager.search != nil && m.pager.search.editing)) &&
 			msg.String() != "ctrl+c" {
 			// A modal input (Save As B16, search B15)
@@ -437,6 +457,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(cmds...)
 			}
 
+		case "o":
+			// Open dialog (design B22), from pager or
+			// listing. While filtering the listing the
+			// key is filter text; the pager's modal
+			// inputs already claimed it above.
+			if m.state == stateShowStash && m.stash.filterState == filtering {
+				var cmd tea.Cmd
+				m.stash, cmd = m.stash.update(msg)
+				return m, cmd
+			}
+			if m.state == stateShowStash &&
+				m.stash.viewState == stashStateShowingError {
+				break // any key leaves the error view
+			}
+			m.openOpenDialog()
+			return m, nil
+
 		case "ctrl+z":
 			return m, tea.Suspend
 
@@ -451,6 +488,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.MouseMsg:
+		if m.openDlg != nil {
+			// The Open dialog claims the mouse as it
+			// claims the keyboard (design B22).
+			return m, nil
+		}
 		if m.shellQuit {
 			// The logoff modal claims the mouse as it
 			// claims the keyboard (v2.3.3): no click
@@ -469,6 +511,60 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.localFileFinder = msg.ch
 		m.common.cwd = msg.cwd
 		cmds = append(cmds, findNextLocalFile(m))
+
+	case openDocMsg:
+		// A document the pager opened. Routed here so an
+		// Open-dialog submit from the listing (design B22)
+		// reaches the pager while the listing still shows;
+		// contentRenderedMsg flips the state. A dialog open
+		// that lands is recorded in its history under the
+		// document's final identity — the final URL after
+		// redirects, the absolute file path.
+		if m.pendingOpen != nil {
+			m.common.recordOpenHistory(msg.md.localPath)
+			m.pendingOpen = nil
+		}
+		var cmd tea.Cmd
+		m.pager, cmd = m.pager.update(msg)
+		return m, cmd
+
+	case webLoadFailedMsg:
+		if m.pendingOpen != nil && m.pendingOpen.fromStash &&
+			m.state == stateShowStash &&
+			!m.pager.loads().isCancelled(msg.loadID) {
+			// The dialog's URL failed from the listing,
+			// where the pager's status bar cannot show
+			// it: reopen the dialog with the reason, the
+			// input intact, nothing recorded (B22).
+			m.pager.loads().end(msg.loadID)
+			input := m.pendingOpen.input
+			m.pendingOpen = nil
+			m.openOpenDialog()
+			m.openDlg.input.SetValue(input)
+			m.openDlg.input.CursorEnd()
+			m.openDlg.err = "Cannot load " + msg.url + ": " + msg.err.Error()
+			return m, nil
+		}
+		m.pendingOpen = nil
+		// Fall through to the child routing below.
+
+	case webExternalMsg:
+		if m.pendingOpen != nil && m.pendingOpen.fromStash &&
+			m.state == stateShowStash && m.common.cfg.ShellMode {
+			// HTML with no converter, in shell mode the
+			// OS-opener hand-off is inert: the dialog
+			// says so instead of failing silently (B22).
+			m.pager.loads().end(msg.loadID)
+			input := m.pendingOpen.input
+			m.pendingOpen = nil
+			m.openOpenDialog()
+			m.openDlg.input.SetValue(input)
+			m.openDlg.input.CursorEnd()
+			m.openDlg.err = "HTML page and no converter configured: " + msg.url
+			return m, nil
+		}
+		m.pendingOpen = nil
+		// Fall through to the child routing below.
 
 	case fetchedMarkdownMsg:
 		// We've loaded a markdown file's contents for rendering.
@@ -556,6 +652,13 @@ func (m model) View() tea.View {
 		content = m.pager.View()
 	default:
 		content = m.stash.view()
+	}
+
+	if m.openDlg != nil {
+		// The Open dialog is a centred modal over pager
+		// or listing (design B22).
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.openDialogModal())
 	}
 
 	if m.shellQuit {

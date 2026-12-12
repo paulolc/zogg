@@ -50,6 +50,11 @@ type sessionState struct {
 	Version int           `json:"version"`
 	Stops   []sessionStop `json:"stops"`
 	Index   int           `json:"index"`
+	// OpenHistory is the Open dialog's recorded opens
+	// (design B22), most-recent-first. It rides in the
+	// session state file, so session_persistence: memory
+	// (B21) keeps it in RAM only with the rest.
+	OpenHistory []string `json:"openHistory,omitempty"`
 }
 
 const sessionVersion = 1
@@ -118,7 +123,8 @@ func (m *pagerModel) saveSession() {
 		return
 	}
 	m.captureCurrentEntry()
-	s := sessionState{Version: sessionVersion, Index: m.histIdx}
+	s := sessionState{Version: sessionVersion, Index: m.histIdx,
+		OpenHistory: m.common.openHistory}
 	for _, e := range m.hist {
 		s.Stops = append(s.Stops, sessionStop{
 			Path: e.path, Note: e.note, Yoff: e.yoff, Sel: e.sel, Hoff: e.hoff, Anchor: e.anchor, AnchorSlug: e.anchorSlug,
@@ -137,5 +143,65 @@ func (m *pagerModel) saveSession() {
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		log.Debug("could not save session state", "err", err)
+	}
+}
+
+// loadOpenHistory reads the Open dialog's recorded opens
+// (design B22) from the session state file. Memory
+// persistence (design B21) reads nothing: the history starts
+// empty and lives in RAM.
+func loadOpenHistory(cfg Config) []string {
+	if cfg.sessionPersistence() == "memory" || cfg.StateFile == "" {
+		return nil
+	}
+	data, err := os.ReadFile(cfg.StateFile)
+	if err != nil {
+		return nil
+	}
+	var s sessionState
+	if err := json.Unmarshal(data, &s); err != nil {
+		return nil
+	}
+	// Defensive: deduplicate and cap whatever was on disk.
+	seen := map[string]bool{}
+	hist := s.OpenHistory[:0]
+	for _, h := range s.OpenHistory {
+		if h == "" || seen[h] || len(hist) >= openHistoryCap {
+			continue
+		}
+		seen[h] = true
+		hist = append(hist, h)
+	}
+	return hist
+}
+
+// persistOpenHistory writes the Open dialog's history into
+// the session state file, preserving the saved history stack
+// beside it — recording an open from the listing must not
+// clobber a resumable session, and saveSession carries the
+// history the other way. Memory persistence writes nothing.
+func persistOpenHistory(cfg Config, hist []string) {
+	if cfg.sessionPersistence() == "memory" || cfg.StateFile == "" {
+		return
+	}
+	var s sessionState
+	if data, err := os.ReadFile(cfg.StateFile); err == nil {
+		_ = json.Unmarshal(data, &s)
+	}
+	s.Version = sessionVersion
+	s.OpenHistory = hist
+	data, err := json.Marshal(s)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(cfg.StateFile), 0o755); err != nil { //nolint:gosec
+		return
+	}
+	tmp := cfg.StateFile + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil { //nolint:gosec // state file, not a secret
+		return
+	}
+	if err := os.Rename(tmp, cfg.StateFile); err != nil {
+		log.Debug("could not save open history", "err", err)
 	}
 }

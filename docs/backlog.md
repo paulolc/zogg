@@ -84,6 +84,10 @@ Already implemented:
   (v2.3.2). A directory browser was considered alongside and
   deferred by Paulo, Dec 12, 2026 — the listing remains the
   flat recursive one.
+- **B22 — Open dialog:** `o` opens a centred modal taking a
+  file path or a URL, Tab completion, Up/Down history recall;
+  URLs sanitised to browser limits (2048 characters, RFC 3986
+  characters, http/https, host required) (v2.4.0).
 
 ## Still to be implemented
 
@@ -1560,3 +1564,46 @@ the working directory, shell mode at the root as before.
 Not built: a directory browser (one level at a time instead
 of the flat recursive listing) — Paulo deferred it Dec 12,
 2026 ("file browser not yet").
+
+### B22 — Open dialog: path or URL, with history and completion
+
+Status: done (v2.4.0, Dec 12, 2026). Paulo: "add an input
+dialog with history and auto complete to provide a file path
+url with the url sanitized: same max length as a browser and
+allowing only url characters and format", then "add an entry
+to the backlog with it and implement it".
+
+As built: `o` in the pager or the file listing opens a
+centred modal (the v2.3.3 machinery) owning keyboard and
+mouse; Esc cancels, Ctrl+C quits (or confirms logoff) as
+with Save As. Input kind inferred: `#anchor` jumps in the
+current document (pager only), an http(s) URL loads through
+the B3 pipeline, anything else is a filesystem path —
+absolute, `~/…`, or relative to the current document's
+directory resp. the listing root — opened as a history stop.
+A directory (no directory browser yet — deferred, B21), a
+missing or non-Markdown file, a bad anchor and an invalid
+URL keep the dialog open with the reason; nothing is fetched
+on a rejected input.
+
+URL sanitising, Paulo's requirement: at most 2048
+characters, RFC 3986 characters only with well-formed
+percent-escapes, http/https scheme, host present; spaces,
+controls and non-URL characters are rejected, never silently
+encoded. Dialog input only — link following is unchanged.
+
+Tab completes filesystem paths (longest common prefix filled
+in, directory completions get a trailing `/`, ambiguous sets
+listed in the modal) and URL input from history entries.
+Completion respects shell confinement — a directory outside
+the root is not even listed — and hidden names complete only
+when the typed prefix starts with a dot or `all` is set.
+Successful opens are recorded most-recent-first,
+deduplicated, capped at 100, Up/Down recall in the dialog;
+the history persists in the session state file and is
+RAM-only under `session_persistence: memory` (B21), so ssh
+users share nothing. Failed opens are not recorded; a failed
+URL load from the listing reopens the dialog with the reason.
+Anchor jumps are not recorded (a bare `#slug` recalled in
+another document would name the wrong heading). In shell
+mode paths stay inside the root and URLs need `shell_web`.
