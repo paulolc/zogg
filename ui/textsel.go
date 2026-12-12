@@ -142,7 +142,10 @@ func (m *pagerModel) dragTo(x, panelY, textY int) {
 // v1.3.0 — only the timing moved, from press to release. A release
 // on a different cell with no motion events in between completes
 // as a selection spanning the two cells, and likewise copies.
-func (m *pagerModel) releaseAt(x, panelY, textY int) (tea.Cmd, bool) {
+// shiftHeld (design B10) chooses the copy form at release:
+// Shift held copies the Markdown source, without it the
+// rendered text, as before. Gesture and visuals are identical.
+func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, bool) {
 	y := textY
 	// A press the table-of-contents panel claimed completes
 	// there (design B1): the strip expands, an entry follows,
@@ -160,6 +163,9 @@ func (m *pagerModel) releaseAt(x, panelY, textY int) (tea.Cmd, bool) {
 	case wasDragging:
 		m.tsel.end = m.screenToContent(x, y)
 		m.refreshContent()
+		if shiftHeld {
+			return m.copySelectionSource(), true
+		}
 		return m.copySelection(), true
 	case x == m.tsel.pressX && y == m.tsel.pressY:
 		return m.handleLinkClick(x, y)
@@ -171,6 +177,9 @@ func (m *pagerModel) releaseAt(x, panelY, textY int) (tea.Cmd, bool) {
 		m.tocSel = -1
 		m.tsel.end = m.screenToContent(x, y)
 		m.refreshContent()
+		if shiftHeld {
+			return m.copySelectionSource(), true
+		}
 		return m.copySelection(), true
 	}
 }

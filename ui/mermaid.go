@@ -25,26 +25,43 @@ import (
 // document with its rendered diagram. It is a no-op when no
 // renderer is configured or the document mentions no mermaid
 // block. The line ranges of the substituted diagrams, in the
-// returned document, are recorded in m.mermaidArt.
-func (m *pagerModel) substituteMermaidDiagrams(markdown string) string {
+// returned document, are recorded in m.mermaidArt. The second
+// result maps every line of the returned document to the
+// original source line range it came from (design B10): an art
+// line maps to the whole mermaid fence, every other line to
+// itself.
+func (m *pagerModel) substituteMermaidDiagrams(markdown string) (string, []srcRange) {
 	m.mermaidArt = nil
+	identity := func() []srcRange {
+		lines := strings.Split(markdown, "\n")
+		ranges := make([]srcRange, len(lines))
+		for i := range ranges {
+			ranges[i] = srcRange{i, i}
+		}
+		return ranges
+	}
 	if strings.TrimSpace(m.common.cfg.MermaidRenderer) == "" {
-		return markdown
+		return markdown, identity()
 	}
 	if !strings.Contains(strings.ToLower(markdown), "mermaid") {
-		return markdown
+		return markdown, identity()
 	}
 	lines := strings.Split(markdown, "\n")
 	var out []string
+	var ranges []srcRange
 	outLines := 0 // lines emitted so far (an art string spans several)
-	appendLine := func(s string) {
+	appendLine := func(s string, r srcRange) {
 		out = append(out, s)
-		outLines += strings.Count(s, "\n") + 1
+		n := strings.Count(s, "\n") + 1
+		for k := 0; k < n; k++ {
+			ranges = append(ranges, r)
+		}
+		outLines += n
 	}
 	for i := 0; i < len(lines); {
 		fence, info, ok := parseFenceOpen(lines[i])
 		if !ok {
-			appendLine(lines[i])
+			appendLine(lines[i], srcRange{i, i})
 			i++
 			continue
 		}
@@ -56,8 +73,8 @@ func (m *pagerModel) substituteMermaidDiagrams(markdown string) string {
 		}
 		if j >= len(lines) {
 			// Unterminated block: copy the rest verbatim.
-			for _, ln := range lines[i:] {
-				appendLine(ln)
+			for k, ln := range lines[i:] {
+				appendLine(ln, srcRange{i + k, i + k})
 			}
 			break
 		}
@@ -66,20 +83,20 @@ func (m *pagerModel) substituteMermaidDiagrams(markdown string) string {
 			if art, ok := m.renderMermaidDiagram(src); ok {
 				start := outLines
 				f := fenceFor(art)
-				appendLine(f)
-				appendLine(art)
-				appendLine(f)
+				appendLine(f, srcRange{i, j})
+				appendLine(art, srcRange{i, j})
+				appendLine(f, srcRange{i, j})
 				m.mermaidArt = append(m.mermaidArt, [2]int{start, outLines - 1})
 				i = j + 1
 				continue
 			}
 		}
-		for _, ln := range lines[i : j+1] {
-			appendLine(ln)
+		for k, ln := range lines[i : j+1] {
+			appendLine(ln, srcRange{i + k, i + k})
 		}
 		i = j + 1
 	}
-	return strings.Join(out, "\n")
+	return strings.Join(out, "\n"), ranges
 }
 
 // parseFenceOpen reports whether a line opens a fenced code block,

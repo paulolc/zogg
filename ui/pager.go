@@ -45,6 +45,9 @@ type (
 		// coordinates and the margin it was rendered with.
 		headings []tocEntry
 		margin   int
+		// srcMap/srcLines feed source copy (design B10).
+		srcMap   []srcRange
+		srcLines []string
 		// width is the viewport width the content was rendered for.
 		// A result whose width no longer matches the pager's viewport
 		// is stale — a newer render for the current width is already
@@ -215,6 +218,11 @@ type pagerModel struct {
 	// remembered string, pre-filling the next `/`.
 	search      *searchState
 	searchQuery string
+
+	// Source copy (design B10): rendered-line to source-line
+	// map and the source lines, from the last render.
+	srcMap   []srcRange
+	srcLines []string
 
 	watcher *fsnotify.Watcher
 }
@@ -426,6 +434,8 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	// document's headings and margin. A navigation resets the
 	// panel state to the space rule; a reload or resize of the
 	// same document keeps the reader's manual choice.
+	m.srcMap = msg.srcMap
+	m.srcLines = msg.srcLines
 	m.toc = msg.headings
 	m.tocHover = -1 // the entries are a fresh render's (design B1, v1.9.2)
 	m.crumbHover = -1
@@ -1376,6 +1386,14 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				cmds = append(cmds, m.copySelection())
 			}
 
+		case "Y":
+			// Copy the selection's Markdown source (design
+			// B10), the terminal-independent form of
+			// Shift-release.
+			if m.tsel.active {
+				cmds = append(cmds, m.copySelectionSource())
+			}
+
 		case "r":
 			// Reloading a remote document re-fetches and
 			// re-converts it, bypassing the cache (design B3).
@@ -1613,7 +1631,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if cmd, ok := m.releaseAt(msg.X, msg.Y-m.breadcrumbHeight(), msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight()); ok {
+		if cmd, ok := m.releaseAt(msg.X, msg.Y-m.breadcrumbHeight(), msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight(), msg.Mod&tea.ModShift != 0); ok {
 			return m, cmd
 		}
 
@@ -1705,7 +1723,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		// destroy the position toggle-back restores (B19).
 		switch msg := msg.(type) {
 		case tea.KeyPressMsg:
-			if msg.String() != "y" {
+			if msg.String() != "y" && msg.String() != "Y" {
 				m.clearTextSelection()
 			}
 			m.pruneSelection()
@@ -2001,7 +2019,7 @@ func (m *pagerModel) renderCmd(md string, prevDoc *markdown, prevRemoteBase stri
 			log.Error("error rendering with Glamour", "error", err)
 			return errMsg{err: err, loadID: id}
 		}
-		return contentRenderedMsg{content: b.content, links: b.links, anchors: b.anchors, headings: b.headings, margin: b.margin, width: snapshot.viewport.Width(), loadID: id}
+		return contentRenderedMsg{content: b.content, links: b.links, anchors: b.anchors, headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, width: snapshot.viewport.Width(), loadID: id}
 	}
 	return tea.Batch(tick, render)
 }
@@ -2020,12 +2038,22 @@ func centredIndent(termWidth, textWidth, maxIndent int) int {
 // This is where the magic happens.
 func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	if !m.common.cfg.GlamourEnabled {
-		return linkBuild{content: markdown}, nil
+		lines := strings.Split(markdown, "\n")
+		srcMap := make([]srcRange, len(lines))
+		for i := range srcMap {
+			srcMap[i] = srcRange{i, i}
+		}
+		return linkBuild{content: markdown, srcMap: srcMap, srcLines: lines}, nil
 	}
+
+	// The original source lines, for source copy (design B10);
+	// the substitution below reports how its lines map back.
+	srcLines := strings.Split(markdown, "\n")
 
 	// Mermaid blocks are rendered by the external renderer before
 	// glamour sees the document (design B14).
-	markdown = m.substituteMermaidDiagrams(markdown)
+	var subst []srcRange
+	markdown, subst = m.substituteMermaidDiagrams(markdown)
 
 	// A remote document is always Markdown — fetched Markdown, or
 	// a converter's output — whatever its URL's extension says
@@ -2129,6 +2157,8 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 
 	var out string
 	var outLinks []glamour.Link
+	var renSegs []renderedSegment
+	var srcMap []srcRange
 	if isCode {
 		r, err := newRenderer(width, false, nil)
 		if err != nil {
@@ -2141,10 +2171,14 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		out = strings.TrimSpace(out)
 	} else {
 		var err error
-		out, outLinks, err = renderWithSegments(newRenderer, markdown, width, a, extra)
+		out, outLinks, renSegs, err = renderWithSegments(newRenderer, markdown, width, a, extra)
 		if err != nil {
 			return linkBuild{}, err
 		}
+		// The rendered-line to source-line map (design B10),
+		// built on the pre-sizing output; sizing expands it
+		// below alongside the link fragments.
+		srcMap = buildSourceMap(out, renSegs, subst, strings.Split(markdown, "\n"))
 		// Text sizing enlarges headings by adding terminal rows. The link
 		// map was produced before sizing, so shift its line numbers to
 		// match the content the pager will display.
@@ -2159,6 +2193,21 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 					}
 				}
 			}
+			// Expand the source map over the added rows: a
+			// sized heading's extra rows map where its line
+			// maps.
+			sizedLines := strings.Count(sized, "\n") + 1
+			expanded := make([]srcRange, sizedLines)
+			for i := range expanded {
+				expanded[i] = srcRange{-1, -1}
+			}
+			for i, r := range srcMap {
+				if i < len(shift) && i+shift[i] < sizedLines {
+					expanded[i+shift[i]] = r
+				}
+			}
+			fillUnmapped(expanded)
+			srcMap = expanded
 			out = sized
 		}
 	}
@@ -2181,7 +2230,15 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 
 	rendered := content.String()
 	if isCode {
-		return linkBuild{content: rendered}, nil
+		// A code document shows its source; rendered lines map
+		// to source lines in order, clamped at the end.
+		renLines := strings.Split(rendered, "\n")
+		srcMap = make([]srcRange, len(renLines))
+		for i := range srcMap {
+			ln := min(i, len(srcLines)-1)
+			srcMap[i] = srcRange{ln, ln}
+		}
+		return linkBuild{content: rendered, srcMap: srcMap, srcLines: srcLines}, nil
 	}
 
 	// Centre the column: every line gets the margin prefix, so the
@@ -2196,7 +2253,10 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		rendered = strings.Join(lines, "\n")
 	}
 
-	return buildLinkBuild(rendered, outLinks, a, margin), nil
+	build := buildLinkBuild(rendered, outLinks, a, margin)
+	build.srcMap = srcMap
+	build.srcLines = srcLines
+	return build, nil
 }
 
 func (m *pagerModel) initWatcher() {

@@ -64,7 +64,7 @@ func stubInvocations(t *testing.T, countFile string) int {
 func TestMermaidSubstitution(t *testing.T) {
 	stub, _ := writeStubRenderer(t, false)
 	m := mermaidPager(stub, t.TempDir())
-	out := m.substituteMermaidDiagrams(mermaidDoc)
+	out, _ := m.substituteMermaidDiagrams(mermaidDoc)
 	if !strings.Contains(out, "```\nART-LINE-1\nART-LINE-2\n```") {
 		t.Errorf("rendered art not substituted in a plain fence:\n%s", out)
 	}
@@ -79,8 +79,8 @@ func TestMermaidSubstitution(t *testing.T) {
 func TestMermaidCacheHit(t *testing.T) {
 	stub, count := writeStubRenderer(t, false)
 	m := mermaidPager(stub, t.TempDir())
-	_ = m.substituteMermaidDiagrams(mermaidDoc)
-	_ = m.substituteMermaidDiagrams(mermaidDoc)
+	_, _ = m.substituteMermaidDiagrams(mermaidDoc)
+	_, _ = m.substituteMermaidDiagrams(mermaidDoc)
 	if n := stubInvocations(t, count); n != 1 {
 		t.Errorf("renderer invoked %d times for two renders of one diagram, want 1 (cache)", n)
 	}
@@ -89,19 +89,19 @@ func TestMermaidCacheHit(t *testing.T) {
 func TestMermaidFailureKeepsSource(t *testing.T) {
 	stub, _ := writeStubRenderer(t, true)
 	m := mermaidPager(stub, t.TempDir())
-	if out := m.substituteMermaidDiagrams(mermaidDoc); out != mermaidDoc {
+	if out, _ := m.substituteMermaidDiagrams(mermaidDoc); out != mermaidDoc {
 		t.Errorf("failing renderer changed the document:\n%s", out)
 	}
 
 	m = mermaidPager(filepath.Join(t.TempDir(), "no-such-binary"), t.TempDir())
-	if out := m.substituteMermaidDiagrams(mermaidDoc); out != mermaidDoc {
+	if out, _ := m.substituteMermaidDiagrams(mermaidDoc); out != mermaidDoc {
 		t.Errorf("missing renderer changed the document:\n%s", out)
 	}
 }
 
 func TestMermaidDisabledWithoutRenderer(t *testing.T) {
 	m := mermaidPager("", t.TempDir())
-	if out := m.substituteMermaidDiagrams(mermaidDoc); out != mermaidDoc {
+	if out, _ := m.substituteMermaidDiagrams(mermaidDoc); out != mermaidDoc {
 		t.Errorf("no renderer configured but the document changed:\n%s", out)
 	}
 }

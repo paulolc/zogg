@@ -179,16 +179,16 @@ func TestMermaidCommandLineAndCacheKey(t *testing.T) {
 
 	// Bare path: legacy arguments appended.
 	m := mermaidPager(stub, cacheDir)
-	if out := m.substituteMermaidDiagrams(mermaidDoc); !strings.Contains(out, "ART") {
+	if out, _ := m.substituteMermaidDiagrams(mermaidDoc); !strings.Contains(out, "ART") {
 		t.Fatalf("bare-path renderer did not substitute:\n%s", out)
 	}
 	// Same command again: cache hit, no new invocation.
 	m = mermaidPager(stub, cacheDir)
-	_ = m.substituteMermaidDiagrams(mermaidDoc)
+	_, _ = m.substituteMermaidDiagrams(mermaidDoc)
 	// Command line with arguments: verbatim, and a different
 	// cache key, so it runs again despite the cached diagram.
 	m = mermaidPager(stub+" --flag x", cacheDir)
-	if out := m.substituteMermaidDiagrams(mermaidDoc); !strings.Contains(out, "ART") {
+	if out, _ := m.substituteMermaidDiagrams(mermaidDoc); !strings.Contains(out, "ART") {
 		t.Fatalf("command-line renderer did not substitute:\n%s", out)
 	}
 	data, err := os.ReadFile(argsFile)
@@ -216,7 +216,7 @@ func TestMermaidRendererTimeout(t *testing.T) {
 	m := mermaidPager(stub, t.TempDir())
 	m.common.cfg.MermaidRendererTimeout = 1
 	start := time.Now()
-	out := m.substituteMermaidDiagrams(mermaidDoc)
+	out, _ := m.substituteMermaidDiagrams(mermaidDoc)
 	if strings.Contains(out, "ART") || !strings.Contains(out, "graph TD") {
 		t.Errorf("timed-out renderer should leave the source block:\n%s", out)
 	}

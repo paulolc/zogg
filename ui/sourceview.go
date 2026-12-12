@@ -163,6 +163,12 @@ func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.panStep(dirLeft)
 	case "right":
 		m.panStep(dirRight)
+	case "y", "Y":
+		// Re-copy a selection made in the rendered view;
+		// source view itself is unchanged (design B10).
+		if m.tsel.active {
+			return m.copySelection()
+		}
 	case "s":
 		// Save As (design B16), defaulting to source form
 		// here.

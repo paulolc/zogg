@@ -182,6 +182,11 @@ type linkBuild struct {
 	// margin is the centring margin the content was rendered
 	// with; the TOC panel's space rule reads it (design B1).
 	margin int
+	// srcMap maps each rendered line to the original source
+	// line range it came from, and srcLines are those source
+	// lines (design B10, source copy).
+	srcMap   []srcRange
+	srcLines []string
 }
 
 // --- segmented rendering (design F3; v1.2.0: section-aware segments) ---
@@ -379,25 +384,29 @@ func renderWithSegments(
 	width int,
 	a *sourceAnalysis,
 	extra []srcLink,
-) (string, []glamour.Link, error) {
+) (string, []glamour.Link, []renderedSegment, error) {
 	segs := splitRenderSegments(markdown, a)
 	single := len(segs) == 1 && !segs[0].code && (segs[0].heading || segs[0].indent == 0)
 	if single {
 		seg := segs[0]
 		r, err := newRenderer(width, seg.heading, extraLinksForSegment(extra, seg, a))
 		if err != nil {
-			return "", nil, fmt.Errorf("error creating glamour renderer: %w", err)
+			return "", nil, nil, fmt.Errorf("error creating glamour renderer: %w", err)
 		}
 		out, links, err := r.RenderWithLinkMap(markdown)
 		if err != nil {
-			return "", nil, fmt.Errorf("error rendering markdown: %w", err)
+			return "", nil, nil, fmt.Errorf("error rendering markdown: %w", err)
 		}
-		return out, links, nil
+		return out, links, []renderedSegment{{
+			code: seg.code, srcLo: seg.lo, srcHi: seg.hi,
+			renLo: 0, renHi: strings.Count(out, "\n"),
+		}}, nil
 	}
 
 	refs := referenceDefinitions(markdown)
 	var parts []string
 	var outLinks []glamour.Link
+	var renSegs []renderedSegment
 	line := 1 // the combined output starts with a blank line
 	for _, seg := range segs {
 		wrap := width
@@ -423,15 +432,17 @@ func renderWithSegments(
 		}
 		r, err := newRenderer(wrap, sectionIndent, extraLinksForSegment(extra, seg, a))
 		if err != nil {
-			return "", nil, fmt.Errorf("error creating glamour renderer: %w", err)
+			return "", nil, nil, fmt.Errorf("error creating glamour renderer: %w", err)
 		}
 		out, links, err := r.RenderWithLinkMap(body)
 		if err != nil {
-			return "", nil, fmt.Errorf("error rendering markdown: %w", err)
+			return "", nil, nil, fmt.Errorf("error rendering markdown: %w", err)
 		}
 		lead := leadingBlankLines(out)
 		trimmed := trimBlankLines(out)
 		if trimmed == "" {
+			renSegs = append(renSegs, renderedSegment{
+				code: seg.code, srcLo: seg.lo, srcHi: seg.hi, renLo: -1, renHi: -1})
 			continue
 		}
 		if manualIndent > 0 {
@@ -452,12 +463,15 @@ func renderWithSegments(
 			}
 		}
 		parts = append(parts, trimmed)
+		renSegs = append(renSegs, renderedSegment{
+			code: seg.code, srcLo: seg.lo, srcHi: seg.hi,
+			renLo: line, renHi: line + strings.Count(trimmed, "\n")})
 		line += strings.Count(trimmed, "\n") + 2 // lines + the joining blank line
 	}
 	if len(parts) == 0 {
-		return "", outLinks, nil
+		return "", outLinks, renSegs, nil
 	}
-	return "\n" + strings.Join(parts, "\n\n") + "\n", outLinks, nil
+	return "\n" + strings.Join(parts, "\n\n") + "\n", outLinks, renSegs, nil
 }
 
 // buildLinkBuild converts the fork's link map into the pager's link table

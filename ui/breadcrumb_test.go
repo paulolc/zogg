@@ -43,7 +43,7 @@ func renderCrumbPager(t *testing.T, body string, w, h int) pagerModel {
 	}
 	m.onContentRendered(contentRenderedMsg{
 		content: b.content, links: b.links, anchors: b.anchors,
-		headings: b.headings, margin: b.margin, width: m.viewport.Width(),
+		headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, width: m.viewport.Width(),
 	})
 	return m
 }
