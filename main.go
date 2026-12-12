@@ -1,4 +1,4 @@
-// Package main provides the entry point for the Glow CLI application.
+// Package main provides the entry point for the zogg CLI application.
 package main
 
 import (
@@ -20,8 +20,8 @@ import (
 	"github.com/caarlos0/env/v11"
 	"github.com/charmbracelet/log"
 	gap "github.com/muesli/go-app-paths"
-	"github.com/paulolc/glowex/ui"
-	"github.com/paulolc/glowex/utils"
+	"github.com/paulolc/zogg/ui"
+	"github.com/paulolc/zogg/utils"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"golang.org/x/term"
@@ -29,7 +29,7 @@ import (
 
 var (
 	// Version as provided by goreleaser; the source default identifies a
-	// build from source as glowex 1.10.0 (semantic versioning — release
+	// build from source as zogg 1.10.0 (semantic versioning — release
 	// tooling may override this via ldflags).
 	Version = "1.10.0"
 	// CommitSHA as provided by goreleaser.
@@ -62,10 +62,10 @@ var (
 	mouse            bool
 
 	rootCmd = &cobra.Command{
-		Use:   "glow [SOURCE|DIR]",
-		Short: "Render markdown on the CLI, with pizzazz!",
+		Use:   "zogg [SOURCE|DIR]",
+		Short: "Read Markdown in the terminal, following links",
 		Long: paragraph(
-			fmt.Sprintf("\nRender markdown on the CLI, %s!", keyword("with pizzazz")),
+			fmt.Sprintf("\nRead Markdown in the terminal, %s!", keyword("following links")),
 		),
 		SilenceErrors:    false,
 		SilenceUsage:     true,
@@ -270,7 +270,7 @@ func execute(cmd *cobra.Command, args []string) error {
 
 	// TUI with possible dir argument
 	case 1:
-		// glowex: an http(s) URL argument opens the pager on that
+		// zogg: an http(s) URL argument opens the pager on that
 		// URL (design B3, v1.9.0), loaded exactly as a clicked
 		// external link is. A URL is never printed: when the
 		// invocation would print (a pager requested, or either
@@ -293,7 +293,7 @@ func execute(cmd *cobra.Command, args []string) error {
 				return runTUI(p, "")
 			}
 		}
-		// glowex: launching on a single file opens the TUI by default.
+		// zogg: launching on a single file opens the TUI by default.
 		// Printing remains the behaviour when either stream is not a
 		// terminal (pipes, redirection, scripts) or a pager was
 		// requested. Both streams are gated: a terminal on stdout with
@@ -437,14 +437,14 @@ func runTUI(path string, content string) error {
 	cfg.HistorySize = historySize
 	cfg.Resume = resume
 	// The session state lives beside the config file (design B11).
-	if scope := gap.NewScope(gap.User, "glow"); scope != nil {
+	if scope := gap.NewScope(gap.User, "zogg"); scope != nil {
 		if dirs, err := scope.ConfigDirs(); err == nil && len(dirs) > 0 {
-			cfg.StateFile = filepath.Join(dirs[0], "glowex-state.json")
+			cfg.StateFile = filepath.Join(dirs[0], "zogg-state.json")
 		}
 	}
 	if cacheBase, err := os.UserCacheDir(); err == nil {
-		cfg.MermaidCacheDir = filepath.Join(cacheBase, "glow", "glowex-mermaid")
-		cfg.WebCacheDir = filepath.Join(cacheBase, "glow", "web-cache")
+		cfg.MermaidCacheDir = filepath.Join(cacheBase, "zogg", "zogg-mermaid")
+		cfg.WebCacheDir = filepath.Join(cacheBase, "zogg", "web-cache")
 	}
 	cfg.MermaidRenderer = mermaidRenderer
 	cfg.MermaidRendererTimeout = mermaidTimeout
@@ -452,7 +452,7 @@ func runTUI(path string, content string) error {
 	cfg.HTMLConverterTimeout = htmlConvTimeout
 	cfg.PrintLocationOnExit = printLocOnExit
 	cfg.WebCache = webCache
-	cfg.UserAgent = "glowex/" + Version
+	cfg.UserAgent = "zogg/" + Version
 	cfg.PanStep = panStep
 	cfg.PanIndicatorRight = panIndicatorR
 	cfg.PanIndicatorLeft = panIndicatorL
@@ -492,13 +492,12 @@ func main() {
 
 func init() {
 	tryLoadConfigFromDefaultPlaces()
-	// glowex: the version report carries the fork's name (the default
-	// template prefixes cobra's command name, which is still "glow"),
+	// zogg: the version report carries the program's name,
 	// with the short commit sha when goreleaser provided one.
 	if len(CommitSHA) >= 7 {
-		rootCmd.SetVersionTemplate(fmt.Sprintf("glowex version {{.Version}} (%s)\n", CommitSHA[0:7]))
+		rootCmd.SetVersionTemplate(fmt.Sprintf("zogg version {{.Version}} (%s)\n", CommitSHA[0:7]))
 	} else {
-		rootCmd.SetVersionTemplate("glowex version {{.Version}}\n")
+		rootCmd.SetVersionTemplate("zogg version {{.Version}}\n")
 	}
 	if Version == "" {
 		Version = "unknown (built from source)"
@@ -553,18 +552,32 @@ func init() {
 }
 
 func tryLoadConfigFromDefaultPlaces() {
-	scope := gap.NewScope(gap.User, "glow")
+	// zogg (v2.0.0 rename, design B18): honour GLOW_-prefixed
+	// environment variables as a fallback, and copy the
+	// glow-era config/state/caches into their zogg homes
+	// before anything reads them.
+	applyLegacyEnvFallback()
+
+	scope := gap.NewScope(gap.User, "zogg")
 	dirs, err := scope.ConfigDirs()
 	if err != nil {
 		fmt.Println("Could not load find configuration directory.")
 		os.Exit(1)
 	}
 
-	if c := os.Getenv("XDG_CONFIG_HOME"); c != "" {
-		dirs = append([]string{filepath.Join(c, "glow")}, dirs...)
+	cacheDir := ""
+	if cacheBase, err := os.UserCacheDir(); err == nil {
+		cacheDir = filepath.Join(cacheBase, "zogg")
+	}
+	if len(dirs) > 0 {
+		migrateLegacyDirs(dirs[0], cacheDir)
 	}
 
-	if c := os.Getenv("GLOW_CONFIG_HOME"); c != "" {
+	if c := os.Getenv("XDG_CONFIG_HOME"); c != "" {
+		dirs = append([]string{filepath.Join(c, "zogg")}, dirs...)
+	}
+
+	if c := os.Getenv("ZOGG_CONFIG_HOME"); c != "" {
 		dirs = append([]string{c}, dirs...)
 	}
 
@@ -572,9 +585,9 @@ func tryLoadConfigFromDefaultPlaces() {
 		viper.AddConfigPath(v)
 	}
 
-	viper.SetConfigName("glow")
+	viper.SetConfigName("zogg")
 	viper.SetConfigType("yaml")
-	viper.SetEnvPrefix("glow")
+	viper.SetEnvPrefix("zogg")
 	viper.AutomaticEnv()
 
 	if err := viper.ReadInConfig(); err != nil {
@@ -589,7 +602,7 @@ func tryLoadConfigFromDefaultPlaces() {
 	}
 
 	if viper.ConfigFileUsed() == "" {
-		configFile = filepath.Join(dirs[0], "glow.yml")
+		configFile = filepath.Join(dirs[0], "zogg.yml")
 	}
 	if err := ensureConfigFile(); err != nil {
 		log.Error("Could not create default configuration", "error", err)

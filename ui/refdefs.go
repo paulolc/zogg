@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-// This file implements glowex's reference-definition links (design
+// This file implements zogg's reference-definition links (design
 // B5): a standard Markdown reference definition, `[label]: dest`,
 // makes the label itself linkable text — occurrences of the label
 // become links with no link syntax at the point of use, matched the

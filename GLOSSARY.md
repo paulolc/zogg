@@ -1,6 +1,6 @@
-# Glossary — glowex
+# Glossary — zogg
 
-The shared language of the glowex project. Definitions only; behaviour lives
+The shared language of the zogg project. Definitions only; behaviour lives
 in `docs/glowex-design.md`.
 
 - **Listing** — glow's file-browser view: the list of markdown files the user
@@ -11,7 +11,7 @@ in `docs/glowex-design.md`.
   markdown: inline, reference-style, or autolink. An *implicit* link is
   derived (see below). Images are not links. An explicit link never occurs
   inside code; an implicit link can.
-- **Implicit link** — a link glowex derives from the filesystem, not from
+- **Implicit link** — a link zogg derives from the filesystem, not from
   link syntax: a string in a section becomes a link because a markdown
   file of that name exists in the directory the section path names —
   including strings inside code blocks.

@@ -144,11 +144,11 @@ func TestApplyTextSizingNestedStyles(t *testing.T) {
 }
 
 func TestDetectTextSizingEnvOverride(t *testing.T) {
-	t.Setenv("GLOW_TEXT_SIZING", "off")
+	t.Setenv("ZOGG_TEXT_SIZING", "off")
 	if TextSizingEnabled() {
 		t.Error("expected detection to be disabled")
 	}
-	t.Setenv("GLOW_TEXT_SIZING", "on")
+	t.Setenv("ZOGG_TEXT_SIZING", "on")
 	if !TextSizingEnabled() {
 		t.Error("expected detection to be forced on")
 	}
@@ -172,12 +172,14 @@ func TestGlamourStyleTextSizing(t *testing.T) {
 	}
 
 	textSizingDetected = sync.OnceValue(detectTextSizing)
-	t.Setenv("GLOW_TEXT_SIZING", "off")
+	t.Setenv("ZOGG_TEXT_SIZING", "off")
 	if out := render(t); strings.Contains(out, markerPrefix) {
 		t.Errorf("expected no heading markers when disabled, got %q", out)
 	}
 
 	textSizingDetected = sync.OnceValue(detectTextSizing)
+	// The pre-rename spelling is honoured as a fallback (2.0.0).
+	t.Setenv("ZOGG_TEXT_SIZING", "")
 	t.Setenv("GLOW_TEXT_SIZING", "on")
 	out := render(t)
 	if strings.Contains(out, markerOpen(1)) {

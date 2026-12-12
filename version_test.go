@@ -6,7 +6,7 @@ import (
 )
 
 // TestVersionSourceDefault checks that a build from source reports
-// glowex 1.10.0 (release tooling may still override the value via
+// zogg 1.10.0 (release tooling may still override the value via
 // ldflags, which does not affect this source default).
 func TestVersionSourceDefault(t *testing.T) {
 	if Version != "1.10.0" {
@@ -14,7 +14,7 @@ func TestVersionSourceDefault(t *testing.T) {
 	}
 	// The report carries the fork's name, not cobra's command name,
 	// and renders the version through the template placeholder.
-	if vt := rootCmd.VersionTemplate(); !strings.Contains(vt, "glowex version {{.Version}}") {
-		t.Errorf("version template = %q, want it to report glowex and the version", vt)
+	if vt := rootCmd.VersionTemplate(); !strings.Contains(vt, "zogg version {{.Version}}") {
+		t.Errorf("version template = %q, want it to report zogg and the version", vt)
 	}
 }

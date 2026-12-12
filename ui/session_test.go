@@ -43,7 +43,7 @@ func sessionPager(t *testing.T, dir, path, note, stateFile string, w, h int) pag
 
 func TestSessionRoundTrip(t *testing.T) {
 	f := makeAnchorCorpus(t)
-	stateFile := filepath.Join(t.TempDir(), "glowex-state.json")
+	stateFile := filepath.Join(t.TempDir(), "zogg-state.json")
 
 	m := sessionPager(t, f.dir, f.start, "start.md", stateFile, 80, 24)
 	m = followDest(t, m, "target.md#middle")

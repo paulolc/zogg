@@ -1,4 +1,4 @@
-module github.com/paulolc/glowex
+module github.com/paulolc/zogg
 
 go 1.26.7
 

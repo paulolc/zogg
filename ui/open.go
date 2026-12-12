@@ -6,7 +6,7 @@ import (
 )
 
 // openExternal hands a destination to the OS opener. The content is never
-// fetched by glowex itself (design F1).
+// fetched by zogg itself (design F1).
 func openExternal(dest string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {

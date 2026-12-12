@@ -32,7 +32,11 @@ var textSizingDetected = sync.OnceValue(detectTextSizing)
 // override is read on every call, so it takes effect even after the
 // auto-detection has been cached.
 func TextSizingEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("GLOW_TEXT_SIZING"))) {
+	override := os.Getenv("ZOGG_TEXT_SIZING")
+	if override == "" {
+		override = os.Getenv("GLOW_TEXT_SIZING")
+	}
+	switch strings.ToLower(strings.TrimSpace(override)) {
 	case "0", "false", "off", "no":
 		return false
 	case "1", "true", "on", "yes":

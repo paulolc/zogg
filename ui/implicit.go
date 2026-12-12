@@ -8,13 +8,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/paulolc/glowex/utils"
+	"github.com/paulolc/zogg/utils"
 	"github.com/yuin/goldmark/ast"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 )
 
-// This file implements glowex's implicit links (design F0): a string in a
+// This file implements zogg's implicit links (design F0): a string in a
 // document becomes a link when a markdown file of that name exists in the
 // directory that mirrors the document's heading tree.
 //

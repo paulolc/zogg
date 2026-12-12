@@ -15,7 +15,7 @@ type Config struct {
 	// Working directory or file path
 	Path string
 
-	// ImplicitLinks enables glowex's implicit links (design F0).
+	// ImplicitLinks enables zogg's implicit links (design F0).
 	ImplicitLinks bool
 
 	// HistorySize caps the pager's back/forward history stops
@@ -34,7 +34,7 @@ type Config struct {
 	// MermaidRenderer is the external mermaid-to-text command
 	// (design B14): a full command line or a script path
 	// (v1.10.0). A bare program (one word) keeps the legacy
-	// invocation — glowex appends figurehead's
+	// invocation — zogg appends figurehead's
 	// `convert --color never`; a command line with arguments is
 	// run verbatim. Empty disables diagram rendering.
 	MermaidRenderer string
@@ -78,7 +78,7 @@ type Config struct {
 	// main.
 	WebCacheDir string
 
-	// UserAgent identifies glowex, with its version, to web
+	// UserAgent identifies zogg, with its version, to web
 	// servers (design B3). Set by main.
 	UserAgent string
 
@@ -105,5 +105,5 @@ type Config struct {
 	TocMinMargin int
 
 	// For debugging the UI
-	GlamourEnabled bool `env:"GLOW_ENABLE_GLAMOUR" envDefault:"true"`
+	GlamourEnabled bool `env:"ZOGG_ENABLE_GLAMOUR" envDefault:"true"`
 }

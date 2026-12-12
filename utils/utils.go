@@ -74,7 +74,7 @@ func IsMarkdownFile(filename string) bool {
 // GlamourStyleForPager is GlamourStyle as used by the TUI pager, with one
 // change: the code block's own margin is removed, so code starts at the
 // same left edge as prose (the document margin still applies to both).
-// glowex's centred column depends on that shared edge (design F3). The
+// zogg's centred column depends on that shared edge (design F3). The
 // CLI print path keeps GlamourStyle unchanged.
 func GlamourStyleForPager(style string) glamour.TermRendererOption {
 	return func(tr *glamour.TermRenderer) error {

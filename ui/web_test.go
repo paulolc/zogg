@@ -227,12 +227,12 @@ func TestWebUserAgent(t *testing.T) {
 	defer srv.Close()
 
 	cfg := webCfg()
-	cfg.UserAgent = "glowex/1.8.0"
+	cfg.UserAgent = "zogg/1.8.0"
 	if res := loadRemoteDocument(cfg, newWebCache(), srv.URL, false); res.err != nil {
 		t.Fatalf("load failed: %v", res.err)
 	}
-	if got.Load() != "glowex/1.8.0" {
-		t.Errorf("User-Agent = %v, want glowex/1.8.0", got.Load())
+	if got.Load() != "zogg/1.8.0" {
+		t.Errorf("User-Agent = %v, want zogg/1.8.0", got.Load())
 	}
 }
 
@@ -578,7 +578,7 @@ func TestWebRemoteStopSurvivesSessionAndRestoresFromCache(t *testing.T) {
 	cfg := webCfg()
 	cfg.WebCache = "disk"
 	cfg.WebCacheDir = t.TempDir()
-	cfg.StateFile = filepath.Join(t.TempDir(), "glowex-state.json")
+	cfg.StateFile = filepath.Join(t.TempDir(), "zogg-state.json")
 	cache := newWebCache()
 	page := srv.URL + "/page.md"
 

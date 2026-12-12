@@ -329,7 +329,7 @@ func TestSessionRoundTripsHoff(t *testing.T) {
 	if err := os.WriteFile(doc, []byte("# Doc\n\nText.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	stateFile := filepath.Join(dir, "glowex-state.json")
+	stateFile := filepath.Join(dir, "zogg-state.json")
 	m := panPager(t, 60, 12)
 	m.common.cfg.StateFile = stateFile
 	m.currentDocument = markdown{localPath: doc, Note: "doc.md"}

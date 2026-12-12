@@ -23,11 +23,11 @@ import (
 
 // Remote documents (design B3): following an http(s) link loads
 // the target into the pager instead of handing it to the OS
-// opener. Glowex fetches the page itself — a plain GET, no
+// opener. Zogg fetches the page itself — a plain GET, no
 // cookies, no auth headers — and an HTML page is converted to
 // Markdown by the external command named by the html_converter
 // config value, following B14's pattern: the external process
-// converts, glowex owns the result. The converted (or fetched)
+// converts, zogg owns the result. The converted (or fetched)
 // Markdown then goes through the ordinary rendering pipeline.
 //
 // A remote document's identity is the final URL after redirects:
@@ -140,7 +140,7 @@ func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, raw
 func fetchWebPage(ctx context.Context, cfg Config, rawURL string) (data []byte, contentType, finalURL string, err error) {
 	ua := cfg.UserAgent
 	if ua == "" {
-		ua = "glowex"
+		ua = "zogg"
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -207,7 +207,7 @@ func classifyWebTarget(contentType, finalURL string) webTargetKind {
 // self-fetching tool can ignore stdin), the HTML is on stdin,
 // and the converted Markdown is read from stdout — the B14
 // invocation shape. Relative destinations the converter leaves
-// relative are resolved by glowex at follow time (design B3,
+// relative are resolved by zogg at follow time (design B3,
 // Q2). The run is bounded by html_converter_timeout and by the
 // caller's context, which Esc cancels.
 func convertHTMLPage(ctx context.Context, cfg Config, pageURL string, html []byte) (string, error) {
@@ -306,7 +306,7 @@ func (c *webCache) put(cfg Config, rawURL, body string) {
 }
 
 // webCacheRoot is the root of the on-disk web cache: the
-// configured directory, or glow/web-cache under the user's cache
+// configured directory, or zogg/web-cache under the user's cache
 // directory.
 func webCacheRoot(cfg Config) string {
 	if cfg.WebCacheDir != "" {
@@ -316,7 +316,7 @@ func webCacheRoot(cfg Config) string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(base, "glow", "web-cache")
+	return filepath.Join(base, "zogg", "web-cache")
 }
 
 // webCachePath maps a URL to its cache file in a wget-style

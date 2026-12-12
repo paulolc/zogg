@@ -14,10 +14,10 @@ tasks:
       - go test ./... {{.CLI_ARGS}}
 
   log:
-    desc: Watch for glow logs
+    desc: Watch for zogg logs
     aliases: [tail]
     cmds:
-      - cmd: tail -f ~/Library/Caches/glow/glow.log
+      - cmd: tail -f ~/Library/Caches/zogg/zogg.log
         platforms: [darwin]
-      - cmd: tail -f ~/.cache/glow/glow.log
+      - cmd: tail -f ~/.cache/zogg/zogg.log
         platforms: [linux, windows]

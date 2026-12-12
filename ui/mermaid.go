@@ -17,7 +17,7 @@ import (
 // is handed to an external mermaid-to-text renderer — figurehead —
 // and its ASCII/Unicode output replaces the block, wrapped in a
 // plain fence so glamour shows it as preformatted text. The
-// substitution happens here, at the glowex layer, before glamour
+// substitution happens here, at the zogg layer, before glamour
 // renders; the fork is untouched. A renderer that is missing or
 // fails leaves the source block as-is.
 
@@ -128,7 +128,7 @@ func fenceFor(art string) string {
 
 // mermaidArgv resolves the configured renderer value to the
 // argv to run (v1.10.0): a bare program — one word — keeps the
-// legacy invocation, glowex appending figurehead's
+// legacy invocation, zogg appending figurehead's
 // `convert --color never`, so existing bare-path configs keep
 // working; a command line with arguments runs verbatim, so
 // `figurehead convert --color never` in the config does exactly
@@ -201,5 +201,5 @@ func (m *pagerModel) mermaidCacheDir() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(base, "glow", "glowex-mermaid")
+	return filepath.Join(base, "zogg", "zogg-mermaid")
 }

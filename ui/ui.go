@@ -1,4 +1,4 @@
-// Package ui provides the main UI for the glow application.
+// Package ui provides the main UI for the zogg application.
 package ui
 
 import (
@@ -9,7 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/paulolc/glowex/utils"
+	"github.com/paulolc/zogg/utils"
 	"github.com/charmbracelet/log"
 	"github.com/muesli/gitcha"
 )
@@ -27,7 +27,7 @@ var markdownExtensions = []string{
 // restores the terminal state and must be called after the program exits.
 func NewProgram(cfg Config, content string) (*tea.Program, func()) {
 	log.Debug(
-		"Starting glow",
+		"Starting zogg",
 		"glamour",
 		cfg.GlamourEnabled,
 	)
@@ -50,7 +50,7 @@ func NewProgram(cfg Config, content string) (*tea.Program, func()) {
 	return tea.NewProgram(m), func() {}
 }
 
-// FinalLocation is the line glowex prints to stdout after the
+// FinalLocation is the line zogg prints to stdout after the
 // TUI quits (design B20): the full path or address of what it
 // was showing, ready to copy and paste from the terminal. It
 // takes the final model prog.Run returned — the plain model,

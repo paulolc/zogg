@@ -21,7 +21,7 @@ import (
 	"github.com/muesli/reflow/ansi"
 	"github.com/muesli/reflow/truncate"
 	"github.com/muesli/termenv"
-	"github.com/paulolc/glowex/utils"
+	"github.com/paulolc/zogg/utils"
 )
 
 const (
@@ -105,7 +105,7 @@ type pagerModel struct {
 	// it here so we can re-render it on resize.
 	currentDocument markdown
 
-	// glowex link state for the rendered document.
+	// zogg link state for the rendered document.
 	links        []docLink
 	anchors      map[string]int
 	selIdx       int // selected link index, -1 for none
@@ -1376,7 +1376,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 		}
 
-	// Glow has rendered the content
+	// zogg has rendered the content
 	case contentRenderedMsg:
 		log.Info("content rendered", "state", m.state)
 
@@ -1669,7 +1669,7 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	}
 
 	// Logo
-	logo := glowLogoView(m.common.styles)
+	logo := zoggLogoView(m.common.styles)
 
 	// Scroll percent
 	percent := math.Max(minPercent, math.Min(maxPercent, m.viewport.ScrollPercent()))
@@ -1688,7 +1688,7 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		helpNote = styles.statusBarHelpStyle(" ? Help ")
 	}
 
-	// glowex: history-navigation hint, left-anchored after the logo
+	// zogg: history-navigation hint, left-anchored after the logo
 	// (design F1).
 	histHintText := " ESC - Previous "
 	var histHint string
@@ -1703,14 +1703,14 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	if showStatusMessage {
 		note = m.statusMessage
 	} else if m.tocSel >= 0 && m.tocSel < len(m.toc) {
-		// glowex: show the table-of-contents entry the walk is
+		// zogg: show the table-of-contents entry the walk is
 		// on (design B1), as the link note shows a selected link.
 		note = fmt.Sprintf("%d/%d  %s", m.tocSel+1, len(m.toc), m.toc[m.tocSel].text)
 	} else if m.sourceView {
 		// View source (design B19): the bar says so.
 		note = "[source] " + m.currentDocument.Note
 	} else if m.selIdx >= 0 && m.selIdx < len(m.links) {
-		// glowex: show the selected link's destination (design F2).
+		// zogg: show the selected link's destination (design F2).
 		note = m.linkNote(logo, histHint, scrollPercent, helpNote)
 	} else {
 		note = m.currentDocument.Note
@@ -1867,7 +1867,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		width = 0
 	}
 
-	// glowex: the centred column's margin. The margin centres the
+	// zogg: the centred column's margin. The margin centres the
 	// column: half the terminal's surplus over the column width,
 	// capped at the configured MaxIndent (default 50), so a very
 	// wide terminal does not push the text out to the middle of
@@ -1887,7 +1887,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		styleOpt = utils.GlamourStyleForPager(m.common.cfg.GlamourStyle)
 	}
 
-	// The glowex renderer configuration (design F0-F3, B4). This is the
+	// The zogg renderer configuration (design F0-F3, B4). This is the
 	// fork's intended combination: hide link destinations everywhere they
 	// would be printed, locate them from the rendered link map instead;
 	// frame tables with heavy box borders; indent sections by heading

@@ -14,7 +14,7 @@ import (
 )
 
 // This file turns glamour's rendered output into the pager's content and
-// link table. Since v1.2.0 glamour (the glowex fork) reports links through
+// link table. Since v1.2.0 glamour (the zogg fork) reports links through
 // its link map, so the pager no longer searches the rendered text for
 // them: RenderWithLinkMap supplies each link's destination and its cell
 // spans directly. The file still owns what the fork does not: the
@@ -187,7 +187,7 @@ type linkBuild struct {
 // --- segmented rendering (design F3; v1.2.0: section-aware segments) ---
 //
 // Glamour applies its word wrap to code blocks too, which destroys
-// preformatted content (diagrams) at the column width. glowex renders
+// preformatted content (diagrams) at the column width. zogg renders
 // prose segments at the column width and fenced code segments with
 // wrapping disabled, so code lines keep their natural width; the pager
 // clips them at the terminal edge instead — never wrapped, never
@@ -479,7 +479,7 @@ func buildLinkBuild(content string, links []glamour.Link, a *sourceAnalysis, mar
 	out := linkBuild{content: content, anchors: map[string]int{}, margin: margin}
 
 	// Images are hyperlinked by the renderer and therefore appear in its
-	// link map, but glowex does not walk them (GLOSSARY: images are not
+	// link map, but zogg does not walk them (GLOSSARY: images are not
 	// links). Count the source images so their map entries can be
 	// dropped without dropping a real link to the same destination.
 	imageCounts := map[string]int{}
