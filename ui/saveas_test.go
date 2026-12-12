@@ -38,9 +38,9 @@ func TestSaveAsDefaultsAndToggle(t *testing.T) {
 	if got, want := m.saveAs.input.Value(), filepath.Join(dir, "doc.txt"); got != want {
 		t.Errorf("default target = %q, want %q", got, want)
 	}
-	// The dialog owns the bottom line and names the form.
-	if view := plainOf(m.View()); !strings.Contains(view, "Save rendered:") {
-		t.Errorf("dialog line missing from view: %q", view)
+	// The dialog is a centred modal naming the form (v2.3.3).
+	if view := plainOf(m.View()); !strings.Contains(view, "│ Save rendered") {
+		t.Errorf("dialog modal missing from view: %q", view)
 	}
 	// Tab toggles to source, extension following.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})

@@ -383,7 +383,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.state == stateShowDocument && (m.pager.saveAs != nil || (m.pager.search != nil && m.pager.search.editing)) &&
 			msg.String() != "ctrl+c" {
-			// A modal bottom input (Save As B16, search B15)
+			// A modal input (Save As B16, search B15)
 			// owns the keyboard: typed q/h must not quit or
 			// unload the document. Ctrl+C still quits (or
 			// confirms logoff) below.
@@ -448,6 +448,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			return m, tea.Quit
+		}
+
+	case tea.MouseMsg:
+		if m.shellQuit {
+			// The logoff modal claims the mouse as it
+			// claims the keyboard (v2.3.3): no click
+			// reaches the page beneath it.
+			return m, nil
 		}
 
 	// Window size is received when starting up and on every resize
@@ -551,10 +559,13 @@ func (m model) View() tea.View {
 	}
 
 	if m.shellQuit {
-		// The logoff confirmation owns the bottom line.
-		lines := strings.Split(content, "\n")
-		lines[len(lines)-1] = " Log off? y/N"
-		content = strings.Join(lines, "\n")
+		// The logoff confirmation is a centred modal over
+		// whichever view is showing (v2.3.3), pager or
+		// listing; it composites last, above even the
+		// Save As modal Ctrl+C may have interrupted.
+		content = overlayModal(content, m.common.width,
+			m.common.height,
+			logoffModal(m.common.styles, m.common.width))
 	}
 
 	v := tea.NewView(content)

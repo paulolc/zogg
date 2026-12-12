@@ -1595,7 +1595,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// page.
 	case tea.MouseClickMsg:
 		if m.saveAs != nil || (m.search != nil && m.search.editing) {
-			return m, nil // modal bottom input (designs B16, B15)
+			return m, nil // modal input (designs B16, B15)
 		}
 		if m.sourceView {
 			// No links to follow in the source (design B19).
@@ -1615,7 +1615,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 
 	case tea.MouseMotionMsg:
 		if m.saveAs != nil || (m.search != nil && m.search.editing) {
-			return m, nil // modal bottom input (designs B16, B15)
+			return m, nil // modal input (designs B16, B15)
 		}
 		if m.sourceView {
 			return m, nil
@@ -1655,7 +1655,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 
 	case tea.MouseReleaseMsg:
 		if m.saveAs != nil || (m.search != nil && m.search.editing) {
-			return m, nil // modal bottom input (designs B16, B15)
+			return m, nil // modal input (designs B16, B15)
 		}
 		if m.sourceView {
 			return m, nil
@@ -1799,7 +1799,14 @@ func (m pagerModel) View() string {
 		fmt.Fprint(&b, "\n"+m.helpView())
 	}
 
-	return b.String()
+	content := b.String()
+	if m.saveAs != nil {
+		// Save As is a centred modal over the page
+		// (v2.3.3); the status bar stays underneath it.
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.saveAsModal())
+	}
+	return content
 }
 
 // linkNote builds the status-bar note for the selected link:
@@ -1843,12 +1850,9 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		percentToStringMagnitude float64 = 100.0
 	)
 
-	// The Save As dialog (design B16) owns the bottom line
-	// while it is open; so does the search input (design B15).
-	if m.saveAs != nil {
-		fmt.Fprint(b, m.saveAsView())
-		return
-	}
+	// The search input (design B15) owns the bottom line
+	// while it is open. Save As (design B16) is a centred
+	// modal since v2.3.3 and leaves the bar alone.
 	if m.search != nil && m.search.editing {
 		fmt.Fprint(b, m.searchView())
 		return

@@ -10,12 +10,12 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/muesli/reflow/ansi"
-	"github.com/muesli/reflow/truncate"
+	"github.com/mattn/go-runewidth"
 )
 
 // Save As (design B16, settled Dec 12, 2026): `s` opens a
-// one-step bottom input line that writes the current document
+// one-step dialog — a bottom input line as built, a centred
+// modal since v2.3.3 — that writes the current document
 // to a named file, as source Markdown or as rendered text.
 // Tab toggles the form — the pre-filled name's extension
 // follows — Enter writes, Esc cancels, and an existing target
@@ -212,27 +212,46 @@ func (m *pagerModel) renderedText() string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// saveAsView renders the dialog as the bottom line, replacing
-// the status bar while it is open: the armed form, the path
-// being edited, and the keys. The overwrite confirmation
-// replaces the editing line.
-func (m pagerModel) saveAsView() string {
+// saveAsModal renders the dialog as a centred modal box
+// (v2.3.3): the title names the armed form, the body is the
+// path being edited with its cursor, the hint names the
+// keys. The overwrite confirmation shows inside the same
+// modal, the target left-truncated so its tail — the
+// informative part — survives. The box is sized to the path,
+// capped so a long path scrolls in the input instead of
+// widening the dialog across the screen.
+func (m pagerModel) saveAsModal() []string {
 	st := m.saveAs
-	styles := m.common.styles
-	var line string
+	form := "source"
+	if st.rendered {
+		form = "rendered"
+	}
+	title := "Save " + form
 	if st.overwrite {
-		line = fmt.Sprintf(" %s exists — overwrite? y/N ", strings.TrimSpace(st.input.Value()))
-	} else {
-		form := "source"
-		if st.rendered {
-			form = "rendered"
+		const hint = "y: overwrite · n/enter: back · esc: cancel"
+		target := strings.TrimSpace(st.input.Value())
+		inner := modalInnerWidth(m.common.width,
+			min(runewidth.StringWidth(target)+len(" exists"), 64),
+			title, hint)
+		shown := target
+		if runewidth.StringWidth(shown)+len(" exists") > inner {
+			shown = ellipsis + tailToWidth(shown,
+				max(inner-len(" exists")-1, 0))
 		}
-		line = fmt.Sprintf(" Save %s: %s  [tab: form, enter: save, esc: cancel]",
-			form, st.input.View())
+		return modalBox(m.common.styles, inner, title, []modalRow{
+			modalRow(shown + " exists"),
+			"overwrite? y/N",
+		}, hint)
 	}
-	line = truncate.StringWithTail(line, uint(max(0, m.common.width)), ellipsis) //nolint:gosec
-	if pad := m.common.width - ansi.PrintableRuneWidth(line); pad > 0 {
-		line += strings.Repeat(" ", pad)
-	}
-	return styles.statusBarNoteStyle(line)
+	const hint = "tab: form · enter: save · esc: cancel"
+	inner := modalInnerWidth(m.common.width,
+		min(runewidth.StringWidth(st.input.Value())+1, 64),
+		title, hint)
+	// The input scrolls within the box: its display width is
+	// the box's inner width, whatever the path's length. One
+	// cell is reserved for the cursor at the value's end,
+	// which the input renders past its set width.
+	st.input.SetWidth(max(inner-1, 1))
+	return modalBox(m.common.styles, inner, title,
+		[]modalRow{modalRow(st.input.View())}, hint)
 }

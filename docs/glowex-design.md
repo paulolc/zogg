@@ -1762,6 +1762,33 @@ reason. Memory mode reads/writes no state file and does
 not resume; web/mermaid caches unchanged. Tests in
 `ui/session232_test.go`.
 
+## v2.3.3 — Centred modal dialogs (backlog B16, B17)
+
+Paulo, Dec 12, 2026: "the save and quit dialogs should be
+proper modal dialogs in the middle of the screen." Save As
+(B16) was a bottom input line replacing the status bar; the
+shell logoff confirmation (B17) was a status-bar prompt.
+Both are now a bordered box centred over the page
+(`ui/modal.go`), the background visible around it, sized to
+content with a capped width — a long Save As path scrolls
+in the input, the overwrite target left-truncates — and
+clamped to narrow/short terminals. The box composites into
+the frame string at View time, splicing rows into the
+painted lines as the TOC panel does, with the pre-splice
+style replayed after each row, so both paint paths
+(bubbletea's renderer and the text-sizing raw painter,
+which paints the same View content) show it identically;
+every row carries its own opaque ground, re-asserted after
+embedded resets, so nothing beneath bleeds through. Save As
+shows title (the armed form), path input with cursor and a
+keys hint, the overwrite prompt inside the same modal; the
+status bar stays underneath. The logoff modal composites
+last at the root model, above pager or listing — and above
+a Save As modal Ctrl+C interrupted — and claims the mouse
+as it claims the keyboard. All key semantics are unchanged;
+search (B15) stays a bottom bar, Paulo having named save
+and quit only. Tests in `ui/modal_test.go`.
+
 ## Commands
 
 ```

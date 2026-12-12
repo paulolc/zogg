@@ -61,7 +61,8 @@ Already implemented:
   configurable timeout and loading spinner v1.10.0).
 - **B16 — Save As:** `s` writes the current page to a file,
   as source Markdown or as rendered text with colour stripped
-  and every textual element preserved (v2.2.0).
+  and every textual element preserved (v2.2.0; centred modal
+  dialog v2.3.3).
 - **B19 — View source:** `v` toggles between the rendering
   and the document's Markdown in its original form (v1.10.0).
 - **B20 — Print location on exit:** quitting prints the full
@@ -75,7 +76,8 @@ Already implemented:
 - **B15 — In-page search:** `/` incremental search,
   smart-case, `n`/`N`, source-view search (v2.3.0).
 - **B17 — SSH login shell:** browse-only login shell under
-  system sshd, confined root, logoff confirmation (v2.3.0).
+  system sshd, confined root, logoff confirmation (v2.3.0;
+  centred modal v2.3.3).
 - **B21 — Ephemeral session history:** `session_persistence:
   memory` keeps the history stack in RAM only; the shell-mode
   default, since concurrent ssh users share one account
@@ -1073,7 +1075,13 @@ and caps included; no ANSI-preserving third form):
 
 As built (v2.2.0): `s` opens a modal bottom input line
 (textinput component, virtual cursor) replacing the status
-bar, naming the armed form; Tab toggles source/rendered with
+bar, naming the armed form — amended v2.3.3 (Paulo: "the
+save and quit dialogs should be proper modal dialogs in the
+middle of the screen"): the dialog is a centred bordered box
+over the page, title naming the armed form, path input and
+keys hint inside, the overwrite prompt in the same modal,
+the status bar left underneath; semantics unchanged. Search
+(B15) stays a bottom bar. As built originally: Tab toggles source/rendered with
 the extension following; Enter writes, Esc cancels; an
 existing target prompts `overwrite? y/N` in the dialog (`n`
 or Enter returns to editing). Document view arms rendered,
@@ -1515,7 +1523,10 @@ inert; quit (and Ctrl+C) confirm `Log off? y/N`;
 print-on-exit suppressed; README documents the three sshd
 setups. Account creation is Ada's step after delivery.
 Amended v2.3.2 (B21): history ephemeral by default in shell
-mode, since concurrent ssh users share the account.
+mode, since concurrent ssh users share the account. Amended
+v2.3.3: the logoff confirmation is a centred modal dialog
+(`Log off?`, y/N hint) over pager or listing, claiming
+keyboard and mouse; key semantics unchanged.
 
 
 ### B21 — Ephemeral session history

@@ -177,8 +177,9 @@ func TestShellQuitConfirm(t *testing.T) {
 	if !m.shellQuit || cmd != nil {
 		t.Fatalf("q did not ask (shellQuit=%v cmd=%v)", m.shellQuit, cmd)
 	}
-	if view := m.View().Content; !strings.Contains(view, "Log off? y/N") {
-		t.Errorf("logoff prompt missing: %q", view)
+	if view := plainOf(m.View().Content); !strings.Contains(view, "│ Log off?") ||
+		!strings.Contains(view, "y: log off · N: stay") {
+		t.Errorf("logoff modal missing: %q", view)
 	}
 	// n stays.
 	m2, _ = m.Update(key('n'))
