@@ -470,6 +470,21 @@ logo** (bottom-left ` Zogg `) is **reverse video with
 respect to the status bar's colours**, no longer yellow on
 pink.
 
+v2.1.0 adjustments (Paulo, Dec 12, 2026, from his screenshot
+of the delivered breadcrumb and navbar; done in v2.1.1):
+
+- **Breadcrumb left-aligned to the text body**: the chain
+  starts where the text column starts, not at the screen's
+  left edge.
+- **Empty line under the breadcrumb**: when the bar is
+  visible, a blank row sits between it and the text; the
+  navbar is not affected (its height/geometry unchanged).
+- **"Table of Contents" title centred, white bold.**
+- **Hover is white bold**, not bold alone — bold on the dim
+  entry colour was barely perceptible.
+- **Current-section underline spans the entry text only**,
+  not the entire row (indent and padding excluded).
+
 A table-of-contents side panel on the left of the pager: the
 document's headings as a hierarchy, indented by level, every
 entry a clickable link. It is the panel that is collapsible,

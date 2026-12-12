@@ -1572,6 +1572,30 @@ scheme; env tests now assert the `GLOW_` spelling is
 ignored. The release is zogg 2.1.0; no git tag before
 acceptance.
 
+## v2.1.1 — Breadcrumb/navbar adjustments (backlog B12, B1)
+
+Five adjustments from Paulo's screenshot review of v2.1.0,
+ordered Dec 12, 2026. The breadcrumb chain is left-aligned to
+where the text body starts — the rendered column's margin —
+and still extends to the screen's right edge, ancestors
+middle-cutting into the remaining width; segment hit-testing
+follows the offset. A blank row sits between the bar and the
+text while the bar is visible, taken from the text viewport
+only: the panel is painted one row taller than the viewport,
+keeping its v2.1.0 height and geometry, its top one row above
+the text's; no blank row when the bar is absent. Mouse rows
+translate separately into panel and text coordinates. The
+"Table of Contents" title is centred, white and bold. Hover
+is white bold — bold alone on the dim entry colour was barely
+perceptible — and hover over the current section is white
+bold plus underline. The current section's underline spans
+the entry text only, indent and padding plain; the walk's
+inverse video still covers the whole row and wins outright.
+Tests extended in `ui/breadcrumb_test.go` (offset and segment
+hit-testing, blank-row accounting and panel geometry, title
+centring/colour, hover colour, underline span). The release
+is zogg 2.1.1; no git tag before acceptance.
+
 ## Commands
 
 ```
