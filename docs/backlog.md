@@ -27,13 +27,13 @@ Still to be implemented:
   under discussion — standard footnotes `[^label]`, or Paulo's
   `[&label]` with `[&>right]` / `[&<left]` side markers.
 - **B10 — Source copy:** copy a selection's Markdown source
-  rather than its rendering (parked, low priority).
+  rather than its rendering (Shift on release, or `Y`;
+  design settled Dec 12, 2026).
 - **B15 — In-page search:** `/` finds text in the rendered
   page, highlights every occurrence, `n`/`N` move between them.
-- **B16 — Save As:** write the current page to a file, as
-  source Markdown or as rendered text.
-- **B17 — SSH serve mode:** zogg as a browse-only shell,
-  served over SSH against a document root.
+- **B17 — SSH login shell:** zogg as a user's login shell
+  under the system sshd; quitting is logoff, with confirmation
+  (route settled Dec 12, 2026).
 - **Also noted:** one-line undescribed items carried from the
   mdh plan (link-catalog diagnostics, `--root` confinement,
   broken-link styling, `--ascii`, `mdh.style`, `mdhed`).
@@ -61,10 +61,15 @@ Already implemented:
   previous session's full history stack (v1.4.1).
 - **B12 — Breadcrumb bar:** the heading chain of the visible
   text frozen at the top, nearest heading first, ancestors
-  dimmed, clickable and middle-cut to fit (v2.1.0).
+  dimmed, clickable and middle-cut to fit (v2.1.0; CAPS
+  nearest, visibility handover, indent, underlined ancestors
+  v2.2.0).
 - **B14 — Mermaid diagrams:** rendered to text by an external
   mermaid-to-text program (v1.5.0; command-line renderer,
   configurable timeout and loading spinner v1.10.0).
+- **B16 — Save As:** `s` writes the current page to a file,
+  as source Markdown or as rendered text with colour stripped
+  and every textual element preserved (v2.2.0).
 - **B19 — View source:** `v` toggles between the rendering
   and the document's Markdown in its original form (v1.10.0).
 - **B20 — Print location on exit:** quitting prints the full
@@ -113,20 +118,16 @@ at the backlog item it belongs to.
   stack? Do markers join the link walk, and what does following one
   do? How do sidenotes share the margin with `max-indent` and with
   B1's panel, which owns the left margin?
-- **B15 (in-page search):** interaction with the link walk and
-  the text selection — does starting a search clear a
-  selection? Does following a link keep the highlights?
-- **B16 (Save As):** the key (Ctrl+S is eaten by terminal flow
-  control on many terminals — a plain key?)? Dialog form — one
-  input with a form toggle, or two steps? Default file names
-  per form? Overwrite — confirm, refuse, or rename? Rendered
-  text: line padding and the centring margin trimmed?
-- **B17 (SSH-served zogg):** built-in server or a login shell
-  under the system sshd? With no authentication, how is the
-  exposure bounded (connection limits, logging)? One served
-  root, or per-user roots when authenticated? In a served
-  session, are resume state, Save As and OS-opener links all
-  disabled?
+- **B15 (in-page search):** design settled Dec 9 and
+  Dec 12, 2026. Awaiting implementation order.
+- **B17 (zogg as SSH login shell):** route settled Dec 12,
+  2026 — a login shell under the system sshd, not a built-in
+  server; quit confirms, as logoff; web fetching configurable,
+  default off, enabled in the configuration to be set up.
+  Still to confirm: confinement root, `-c` command refusal,
+  and which keys/features shell mode disables (editor, Save
+  As, OS-opener hand-offs, external renderers). Order holds
+  B16 → B10 → B17 → B15; create the `zogg` user at the end.
 
 ### B2 — Collapsible sections and subsections
 
@@ -295,7 +296,8 @@ space, and with B1's panel on the left.
 
 ### B10 — Source copy for a selection
 
-Status: noted — low priority (Paulo, Dec 8, 2026).
+Status: designed (Paulo, Dec 8, 2026, parked low-priority;
+revived and design settled Dec 12, 2026), not yet implemented.
 
 Copy the Markdown source corresponding to a rendered selection,
 instead of the rendered text the v1.3.x selection copies. Raised
@@ -311,6 +313,42 @@ paragraphs admit a heuristic match, tables, code blocks, and
 headings degrade or fail. Needs its own design — gesture
 confirmation per terminal, mapping rules, failure behaviour —
 before any implementation.
+
+Settled (Paulo, Dec 12, 2026). B19 changed the landscape:
+source-view selection already copies Markdown verbatim, so B10
+is only about selecting in the rendered view and receiving
+source. Paulo's rulings: **gesture and visuals of selection
+stay exactly the same**; granularity may be coarse; a
+selection covering part of a fenced block copies the **entire
+block**; tables may be **partially copied by rows, rows only**;
+**all source, nothing rendered** in the copy. Copy form is
+chosen at release: **releasing the mouse button with Shift
+held copies the Markdown source**; releasing without Shift
+copies rendered text, as today. `Y` with a selection active
+also copies source (terminal-independent fallback, mirroring
+`y`); status bar confirms `copied N source lines`.
+
+Mapping is structural, whole-source-line granularity: a
+rendered selection expands to the union of source blocks/lines
+it touches. Fenced blocks (code and mermaid art alike) expand
+to the whole fence. Table body rows map one-to-one to source
+rows — selected rows verbatim, no header prepended; frame
+borders and the header separator are generated and attach to
+the table. Generated blank lines attach to the adjacent
+block. Images map to their `![alt](url)` source line;
+headings to their `#` line in original case; links to their
+whole source line, destination included. Frontmatter is not
+rendered or selectable. With block expansion nothing
+selectable is unmappable, so there is no failure path and
+rendered text is never silently substituted. Remote/piped
+documents map against the fetched/converted Markdown. In
+source view, selection and `Y` behave as today.
+
+Open risk to verify in implementation: whether Paulo's
+terminal forwards a Shift-modified release when the press and
+drag were unshifted (some terminals seize Shift+mouse for
+native selection mid-drag). If it does not, `Y` is the
+gesture and Shift-release is best-effort where supported.
 
 ### B15 — In-page search (`/`)
 
@@ -350,88 +388,68 @@ with a status notice when it wraps. Highlights are
 per-document; the search string is remembered for the session
 and pre-fills the next `/`. Search jumps are not history stops.
 
-To refine: interaction with the link walk and the text
-selection (does starting a search clear a selection? does
-following a link keep the highlights?).
+Settled further (Paulo, Dec 12, 2026, accepting Ada's
+recommendations):
 
-### B16 — Save As: save the page as source Markdown or rendered text
+- Leaving the document clears the active search (highlights
+  and `n`/`N`); only the string is remembered, pre-filling the
+  next `/`. Returning via history starts clean.
+- Starting a search clears any text selection (standing rule);
+  while the input is open, keys edit the input, not the walk.
+- Esc precedence: load-cancel, then search-input cancel, then
+  active-search clear, then source-view exit, then history
+  Previous — one layer per Esc.
+- Search works in source view over the source text as shown;
+  toggling back to rendered clears it.
+- Occurrence styling is distinct from links and selection,
+  current occurrence distinguished; a text selection over
+  highlights wins visually, search persists underneath.
+- Breadcrumb/navbar unchanged; occurrence jumps update the
+  current section as scrolling does; navbar walk entry during
+  an active search is allowed and search persists.
+- An off-window occurrence auto-pans minimally, as an
+  off-window link selection does.
 
-Status: proposed (Paulo, Dec 9, 2026).
+### B17 — zogg as an SSH login shell
 
-A Save As dialog writes the current document to a file the user
-names, in one of two forms: the source Markdown, or the rendered
-text — the document as the reader sees it, styling stripped.
+Status: proposed (Paulo, Dec 9, 2026); route settled
+Dec 12, 2026, remaining design points to confirm.
 
-Working description: a key opens the dialog; it asks for the
-destination path and the form (source or rendered), with a
-sensible default name for each (the document's own file name for
-source; the same name with a `.txt` extension for rendered). A
-successful write is confirmed in the status bar. Source form
-writes the Markdown the pager rendered — for a local file, its
-content as read; for piped input, the piped text. Rendered form
-writes the whole rendered document (not only the visible page)
-as plain text at the render width in effect: no escape
-sequences, no styling. If B3 lands, a remote document's source
-form is its fetched (and, for HTML, converted) Markdown.
+Settled (Paulo, Dec 12, 2026): zogg runs as a shell when a
+user logs in over SSH — not a full-fledged built-in server.
+The system sshd does transport, authentication and PTY
+allocation. Quitting zogg is effectively logoff, so quit
+asks for confirmation. Web fetching (B3) in shell mode is
+optional and configurable, default off; Paulo directed that
+it be added enabled in the configuration set up for this,
+and that a user `zogg` be created with zogg as its default
+shell. Sequencing settled Dec 12, 2026: order holds (B16, B10,
+B17, B15); create the `zogg` account at the end, once shell
+mode exists — Paulo: "you can create the zogg user in the
+end".
 
-To refine: the key (Ctrl+S is the convention but is eaten by
-terminal flow control unless the terminal disables it — a plain
-key instead?); the dialog's form (a bottom input line like
-B15's search, with a key toggling source/rendered, or a
-two-step choice then path?); the exact defaults (directory —
-the document's own, or the working directory? — and the
-rendered name's extension); overwrite behaviour (ask, refuse,
-or write a numbered backup?); the rendered text's finish
-(trailing padding spaces trimmed per line, the centring margin
-removed — presumably both, so the file reads as the page does);
-whether the dialog is available only in the document view or
-also on a file selected in the browser view.
+Proposed, not yet confirmed by Paulo: invocation via the
+login-shell field in `/etc/passwd` (listed in `/etc/shells`),
+sshd `ForceCommand`, or `command=` in `authorized_keys`, all
+landing in the same shell mode (`--shell` flag or `-zogg`
+argv0); `zogg -c <command>` (exec/scp requests) refused with
+a browse-only message; root configured in the user's
+`zogg.yml` (`shell_root`, default home), navigation confined
+to it with symlinks resolved and checked, hidden files not
+shown, links outside the root not resolving; editor key,
+Save As (B16) and OS-opener hand-offs disabled, external
+renderers following config but defaulting off; print location
+on exit suppressed; resume/history persistence as local, in
+the user's own `~/.config/zogg`; start at the file browser
+over the root, or a configured `shell_start` document.
 
-### B17 — zogg served over SSH as a browse-only shell
-
-Status: proposed (Paulo, Dec 9, 2026).
-
-glowex can be used as a shell: served over SSH, a connection
-lands directly in the glowex browser over a served document
-root — browse and read, nothing else. The session is not a
-shell: no command execution, no file transfer, no writes; the
-only program a connection can run is glowex, confined to the
-served root. Authentication is optional: the service can run
-with no authentication at all (public read-only browsing) or
-with the usual SSH mechanisms when the collection is private.
-
-Working description: glowex gains a serve mode (e.g.
-`glowex serve --root <dir> --addr :<port>`) running an SSH
-server whose only session is the browser/pager over the root.
-Confinement is the `--root` idea from the noted list, made
-load-bearing: navigation cannot leave the root, links pointing
-outside it do not resolve, and hand-offs to the OS opener
-(http(s)/mailto) are inert in a served session — there is no
-local browser on the server side. The server refuses every
-other channel: no shell, no exec, no sftp/scp, no port
-forwarding. The served session is read-only — if B16 (Save As)
-lands, a remote session must not write to the server's disk.
-Two implementation routes: a built-in server in glowex (the
-Charm ecosystem's wish library serves bubbletea programs over
-SSH, and glowex is a bubbletea program — the natural fit; one
-binary, and no-auth becomes a config switch), or glowex as a
-user's login shell under the system sshd (a ForceCommand —
-reuses the system's authentication and auditing, but no-auth
-public access is not something sshd offers).
-
-To refine: the route (built-in vs sshd login shell); the
-no-auth surface — an anonymous session is identified by
-nothing, so what bounds it (connection and rate limits,
-session count, idle timeout?) and what is logged (connections,
-documents read?); the served root's configuration, and whether
-one server can serve several roots (per port, or per user when
-authenticated); the start state (the file browser at the root,
-or a configured start document); session resume (B11) in served
-mode — an anonymous reader presumably leaves no on-disk state;
-terminal sizing and resize over SSH; whether the operator can
-restrict which documents under the root are served (hidden
-files, symlinks pointing out of the root — confinement must
-resolve them, not trust the path text).
+Considered and set aside Dec 12, 2026: a built-in SSH server
+(Charm's wish library) with optional no-auth public browsing.
+That was the original Dec 9 framing — `zogg serve --root
+<dir> --addr :<port>`, anonymous sessions leaving no on-disk
+state, session/idle/rate bounds — and it remains the only
+route to public no-auth access, which the login-shell route
+does not offer.
 
 ### Also noted (from the mdh plan; one line each, undescribed)
 
@@ -1097,6 +1115,25 @@ plus his own mockup design above):
 - The bar **never shifts** with horizontal panning (B9
   settlement).
 
+Adjustments (Paulo, Dec 12, 2026, from his screenshot of the
+backlog in zogg; done in v2.2.0, superseding the authored-text
+point above for the nearest segment):
+
+- **Nearest breadcrumb retains the styled CAPS** — it shows
+  the heading as rendered (stylesheet uppercase), while
+  ancestors stay as authored in the source.
+- **Nearest breadcrumb and heading never visible together:**
+  the bar takes up a heading only the moment it scrolls
+  wholly out of sight; while the governing heading itself is
+  on screen, the nearest segment is its parent (or blank at
+  the top level). Breadcrumb only; the navbar's
+  current-section mark is unchanged.
+- **Nearest breadcrumb carries the heading's indentation**,
+  matching where the heading sits in the rendered text
+  relative to the text column.
+- **Ancestors underlined** to hint clickability; **hover
+  white bold** (underline retained), as navbar entries.
+
 ### B14 — Render Mermaid diagrams via an external mermaid-to-text renderer
 
 Status: done (v1.5.0, Dec 8, 2026).
@@ -1142,6 +1179,75 @@ arguments runs verbatim. The diagram cache key is the full
 command string + source. The same round carries the
 configurable renderer timeout and the status-bar loading
 spinner recorded under B3.
+
+### B16 — Save As: save the page as source Markdown or rendered text
+
+Status: done (v2.2.0, Dec 12, 2026; proposed by Paulo
+Dec 9, 2026, design settled Dec 12, 2026).
+
+A Save As dialog writes the current document to a file the user
+names, in one of two forms: the source Markdown, or the rendered
+text — the document as the reader sees it, colour/style escapes
+stripped, every textual element preserved as rendered (table
+frames, box-drawing lines, section indentation, uppercase
+headings, diagram art).
+
+Working description: a key opens the dialog; it asks for the
+destination path and the form (source or rendered), with a
+sensible default name for each (the document's own file name for
+source; the same name with a `.txt` extension for rendered). A
+successful write is confirmed in the status bar. Source form
+writes the Markdown the pager rendered — for a local file, its
+content as read; for piped input, the piped text. Rendered form
+writes the whole rendered document (not only the visible page)
+as plain text at the render width in effect: no escape
+sequences, no styling. If B3 lands, a remote document's source
+form is its fetched (and, for HTML, converted) Markdown.
+
+Settled (Paulo, Dec 12, 2026, accepting Ada's recommendations;
+the styling point sharpened by Paulo — strip colour/style
+escapes only, everything textual remains as rendered, lines
+and caps included; no ANSI-preserving third form):
+
+- Key `s` (less's save key; Ctrl+S is eaten by terminal flow
+  control).
+- Bottom input line, one step, B15's idiom: target path
+  pre-filled, **Tab toggles source/rendered** (pre-filled name
+  changes extension with it), Enter writes, Esc cancels.
+- Defaults: the document's own directory (working directory
+  for piped input and remote documents); source keeps the
+  document's file name, rendered takes the same stem with
+  `.txt`; a remote document's default name comes from the
+  URL's last path segment.
+- Overwrite confirms in the dialog (`overwrite? y/N`); no
+  numbered backups, no silent clobber.
+- Rendered form: whole document at the render width in
+  effect, colour/style escapes stripped, all textual elements
+  preserved, trailing padding trimmed per line, centring
+  margin removed, full unclipped lines — never the panned
+  window, never breadcrumb/navbar/status chrome.
+- Source form is B19's definition: local file as read fresh,
+  piped input as piped, remote document's fetched/converted
+  Markdown.
+- Available in document view and source view (in source view
+  it defaults to source form); not in the file browser.
+- Status-bar confirmation naming the written path; a failed
+  write closes the dialog with the error shown.
+
+As built (v2.2.0): `s` opens a modal bottom input line
+(textinput component, virtual cursor) replacing the status
+bar, naming the armed form; Tab toggles source/rendered with
+the extension following; Enter writes, Esc cancels; an
+existing target prompts `overwrite? y/N` in the dialog (`n`
+or Enter returns to editing). Document view arms rendered,
+source view arms source. Defaults as settled; piped input
+defaults to `zogg.md`/`zogg.txt` in the working directory, a
+remote root URL to `index`. A typed `~/` expands. Rendered
+form derives from the clean content: escapes stripped via
+the plain map, centring margin removed per line, trailing
+padding trimmed, one final newline. Success and failure both
+close the dialog and report in the status bar. Mouse input
+is claimed while the dialog is open.
 
 ### B19 — View source
 

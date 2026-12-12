@@ -1596,6 +1596,48 @@ hit-testing, blank-row accounting and panel geometry, title
 centring/colour, hover colour, underline span). The release
 is zogg 2.1.1; no git tag before acceptance.
 
+## v2.2.0 — Save As and breadcrumb adjustments (backlog B16, B12)
+
+Save As (B16, settled Dec 12, 2026): `s` opens a modal bottom
+input line (`ui/saveas.go`, textinput with virtual cursor)
+replacing the status bar and naming the armed form. Tab
+toggles source/rendered, the pre-filled name's extension
+following; Enter writes, Esc cancels; an existing target
+prompts `overwrite? y/N` in the dialog, `n` or Enter
+returning to editing. Document view arms rendered, source
+view arms source. Defaults: the document's directory and
+name (`.txt` rendered), working directory for piped input
+(`zogg.md`/`zogg.txt`) and remote documents (name from the
+URL's last path segment, `index` for a root URL); a typed
+`~/` expands. The rendered form derives from the clean
+content — colour/style escapes stripped via the plain map,
+every textual element preserved as rendered (table frames,
+box-drawing lines, section indentation, uppercase headings,
+diagram art; Paulo: "stripping only colored styling,
+everything textual should remain as is including lines and
+caps"), centring margin removed, trailing padding trimmed,
+full unclipped lines, one final newline, no chrome. The
+source form is view-source's definition (B19). Success and
+failure both close the dialog and report in the status bar,
+naming the path. Mouse input is claimed while the dialog is
+open. Not available in the file browser.
+
+Breadcrumb adjustments (Paulo, Dec 12, 2026, from his
+screenshot): the nearest segment retains the styled CAPS —
+the heading as rendered, ancestors as authored — and carries
+the heading's rendered indentation relative to the text
+column, sitting where the heading sat. Bar and heading are
+never visible together: a heading becomes the nearest
+segment only once it has scrolled wholly out of sight
+(wrapped headings by their last line), the parent showing
+meanwhile; the navbar's current-section mark is unchanged.
+Ancestors are underlined to hint clickability and hover
+white bold, underline retained, as navbar entries. Heading
+entries now carry render text, end line and indent from the
+link build. Tests in `ui/saveas_test.go` and
+`ui/breadcrumb_test.go`. The release is zogg 2.2.0; no git
+tag before acceptance.
+
 ## Commands
 
 ```
