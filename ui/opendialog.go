@@ -11,13 +11,14 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/mattn/go-runewidth"
+	"github.com/muesli/reflow/ansi"
 	"github.com/paulolc/zogg/utils"
 )
 
 // Open dialog (design B22, Paulo Dec 12, 2026): `o` in the
 // pager or the file listing opens a centred modal — the
 // v2.3.3 modal machinery — taking a file path or a URL, with
-// Tab completion and Up/Down history recall. The input kind
+// an autocomplete dropdown and Up/Down history recall. The input kind
 // is inferred: `#anchor` jumps in the current document,
 // an http(s) URL loads through the web pipeline (design B3),
 // anything else is a filesystem path (absolute, `~/…`, or
@@ -50,8 +51,8 @@ const (
 	openURLMaxLength = 2048
 	// openHistoryCap bounds the recorded opens.
 	openHistoryCap = 100
-	// openCandidateRows bounds the completion candidates the
-	// modal lists; the rest collapse into a count row.
+	// openCandidateRows bounds the dropdown suggestions the
+	// modal lists.
 	openCandidateRows = 6
 )
 
@@ -60,9 +61,11 @@ type openDialogState struct {
 	// err is the reason the last submit (or load) was
 	// rejected, shown in the modal until the input changes.
 	err string
-	// candidates are the ambiguous completions from the last
-	// Tab, listed under the input.
-	candidates []string
+	// sel is the dropdown suggestion selected with Up/Down,
+	// -1 when none is: Tab then takes the first suggestion,
+	// Enter submits. With a selection Enter completes to it
+	// instead of opening.
+	sel int
 	// histIdx is the history entry being recalled, -1 when
 	// the input is the reader's own text (kept in saved).
 	histIdx int
@@ -123,6 +126,7 @@ func (m *model) openOpenDialog() {
 	ti.Focus()
 	m.openDlg = &openDialogState{
 		input:     ti,
+		sel:       -1,
 		histIdx:   -1,
 		fromStash: m.state == stateShowStash,
 		baseDir:   m.openBaseDir(),
@@ -130,35 +134,59 @@ func (m *model) openOpenDialog() {
 }
 
 // openDialogKey handles one key press while the dialog is
-// open. The dialog is modal: Esc cancels, Enter opens, Tab
-// completes, Up/Down recall history, everything else edits.
+// open. The dialog is modal: Esc cancels, Tab completes to
+// the first (or selected) dropdown suggestion, Enter opens
+// — or completes to the selected suggestion — and Up/Down
+// navigate the dropdown resp. recall history (see
+// openDialogUpDown). Everything else edits.
 func (m *model) openDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 	st := m.openDlg
+	// The dropdown area appearing or disappearing changes
+	// the box height; force a full repaint then, or the
+	// renderer's scroll-region optimisation leaves stale
+	// rows where the box used to be (v2.4.2 PTY finding).
+	hadDropdown := len(openSuggestions(m.common.cfg, st.baseDir,
+		st.input.Value(), m.common.openHistory)) > 0
+	repaintIfFlipped := func() tea.Cmd {
+		has := m.openDlg != nil &&
+			len(openSuggestions(m.common.cfg, st.baseDir,
+				st.input.Value(), m.common.openHistory)) > 0
+		if has != hadDropdown {
+			return tea.ClearScreen
+		}
+		return nil
+	}
 	switch msg.String() {
 	case keyEsc:
 		m.openDlg = nil
-		return nil
+		return repaintIfFlipped()
 	case "enter":
+		if st.sel >= 0 {
+			st.completeTo(m.common, st.sel)
+			return repaintIfFlipped()
+		}
 		return m.submitOpenDialog()
 	case "tab", "shift+tab":
-		st.complete(m.common)
-		return nil
+		st.completeTo(m.common, max(st.sel, 0))
+		return repaintIfFlipped()
 	case "up":
-		st.recall(m.common.openHistory, 1)
+		st.openDialogUpDown(m.common, -1)
 		return nil
 	case "down":
-		st.recall(m.common.openHistory, -1)
+		st.openDialogUpDown(m.common, 1)
 		return nil
 	}
 	var cmd tea.Cmd
 	before := st.input.Value()
 	st.input, cmd = st.input.Update(msg)
 	if st.input.Value() != before {
-		// Editing ends a recall and clears the stale reason
-		// and candidate list.
+		// Editing ends a recall and clears the stale reason.
 		st.histIdx = -1
+		st.sel = -1
 		st.err = ""
-		st.candidates = nil
+	}
+	if flip := repaintIfFlipped(); flip != nil {
+		return tea.Batch(cmd, flip)
 	}
 	return cmd
 }
@@ -183,7 +211,7 @@ func (st *openDialogState) recall(history []string, dir int) {
 		}
 	}
 	st.err = ""
-	st.candidates = nil
+	st.sel = -1
 	if st.histIdx < 0 {
 		st.input.SetValue(st.saved)
 	} else {
@@ -192,21 +220,52 @@ func (st *openDialogState) recall(history []string, dir int) {
 	st.input.CursorEnd()
 }
 
-// complete applies Tab completion to the input: filesystem
-// paths complete against the directory the typed prefix
-// names, URL input against history entries. The longest
-// common prefix is filled in; an ambiguous set is listed in
-// the modal, and Tab again after typing more narrows it.
-func (st *openDialogState) complete(common *commonModel) {
-	completed, candidates := completeOpenInput(common.cfg,
-		st.baseDir, st.input.Value(), common.openHistory)
-	st.err = ""
-	st.candidates = candidates
-	if completed != st.input.Value() {
-		st.histIdx = -1
-		st.input.SetValue(completed)
-		st.input.CursorEnd()
+// openDialogUpDown resolves Up/Down between the dropdown
+// and history recall (v2.4.2): Down enters the dropdown
+// (first suggestion) and moves down it; Up moves up it, and
+// Up from the first suggestion clears the selection. With no
+// selection Up recalls older history, and while recalling
+// Down walks back to newer history — so both stay reachable:
+// type to edit (ending a recall), then Down for suggestions.
+func (st *openDialogState) openDialogUpDown(common *commonModel, dir int) {
+	sugg := openSuggestions(common.cfg, st.baseDir,
+		st.input.Value(), common.openHistory)
+	if dir > 0 {
+		switch {
+		case st.sel >= 0:
+			st.sel = min(st.sel+1, len(sugg)-1)
+		case st.histIdx >= 0:
+			st.recall(common.openHistory, -1)
+		case len(sugg) > 0:
+			st.sel = 0
+		}
+		return
 	}
+	switch {
+	case st.sel > 0:
+		st.sel--
+	case st.sel == 0:
+		st.sel = -1
+	default:
+		st.recall(common.openHistory, 1)
+	}
+}
+
+// completeTo replaces the input with dropdown suggestion
+// idx — Tab takes the first (or the selected), a click or
+// Enter takes the chosen one. Completion never happens on
+// its own while typing (v2.4.2).
+func (st *openDialogState) completeTo(common *commonModel, idx int) {
+	sugg := openSuggestions(common.cfg, st.baseDir,
+		st.input.Value(), common.openHistory)
+	if idx < 0 || idx >= len(sugg) {
+		return
+	}
+	st.err = ""
+	st.sel = -1
+	st.histIdx = -1
+	st.input.SetValue(sugg[idx])
+	st.input.CursorEnd()
 }
 
 // submitOpenDialog validates the input and opens it, or
@@ -216,7 +275,7 @@ func (m *model) submitOpenDialog() tea.Cmd {
 	input := strings.TrimSpace(st.input.Value())
 	reject := func(format string, args ...any) tea.Cmd {
 		st.err = fmt.Sprintf(format, args...)
-		st.candidates = nil
+		st.sel = -1
 		return nil
 	}
 	if input == "" {
@@ -346,29 +405,61 @@ func isHexDigit(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
-// completeOpenInput computes Tab completion for the dialog
-// input. URL-shaped input completes from history entries;
-// anything else completes as a filesystem path against
-// baseDir, respecting shell confinement and the hidden-file
-// rule (hidden names complete only when the typed prefix
-// starts with a dot, or `all` shows system files). It
-// returns the completed input — the longest common prefix of
-// the matches, the match itself when unique — and the
-// candidate list when the completion is ambiguous.
-func completeOpenInput(cfg Config, baseDir, input string, history []string) (string, []string) {
-	if strings.HasPrefix(input, "#") {
-		return input, nil
+// openSuggestions computes the autocomplete dropdown for
+// the dialog input (v2.4.2): up to openCandidateRows best
+// completions, best first, recomputed as the reader types.
+// URL-shaped input completes from history entries by prefix,
+// in recency order. Path input offers matching history
+// entries first (prefix match, then basename match for a
+// bare fragment — history paths are absolute), then
+// filesystem matches in the directory the typed prefix
+// names, alphabetical, directories with a trailing slash.
+// Shell confinement and the hidden-file rule apply as in
+// B22: a directory outside the root is not even listed, and
+// hidden names appear only for a dot prefix or `all`. An
+// entry equal to the input is not suggested. Empty input
+// and #anchors have no dropdown — Up recalls history there.
+func openSuggestions(cfg Config, baseDir, input string, history []string) []string {
+	if input == "" || strings.HasPrefix(input, "#") {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{input: true}
+	add := func(c string) {
+		if c != "" && !seen[c] && len(out) < openCandidateRows {
+			seen[c] = true
+			out = append(out, c)
+		}
 	}
 	if schemeRe.MatchString(input) {
-		var matches []string
 		for _, h := range history {
-			if strings.HasPrefix(h, input) && h != input {
-				matches = append(matches, h)
+			if strings.HasPrefix(h, input) {
+				add(h)
 			}
 		}
-		return commonPrefixCompletion(input, matches)
+		return out
 	}
+	for _, h := range history {
+		if strings.HasPrefix(h, input) {
+			add(h)
+		}
+	}
+	if !strings.Contains(input, "/") {
+		for _, h := range history {
+			if strings.HasPrefix(filepath.Base(h), input) {
+				add(h)
+			}
+		}
+	}
+	for _, m := range openPathMatches(cfg, baseDir, input) {
+		add(m)
+	}
+	return out
+}
 
+// openPathMatches lists the filesystem completions of a
+// typed path prefix, as display strings in the form typed.
+func openPathMatches(cfg Config, baseDir, input string) []string {
 	dirPart, prefix := splitTypedPath(input)
 	fsDir := resolveOpenPath(dirPart, baseDir)
 	if dirPart == "" {
@@ -378,11 +469,11 @@ func completeOpenInput(cfg Config, baseDir, input string, history []string) (str
 		// The directory being completed in is itself
 		// outside the root: listing it would leak what
 		// is there (design B17).
-		return input, nil
+		return nil
 	}
 	entries, err := os.ReadDir(fsDir)
 	if err != nil {
-		return input, nil
+		return nil
 	}
 	var matches []string
 	for _, e := range entries {
@@ -405,7 +496,7 @@ func completeOpenInput(cfg Config, baseDir, input string, history []string) (str
 		matches = append(matches, display)
 	}
 	sort.Strings(matches)
-	return commonPrefixCompletion(input, matches)
+	return matches
 }
 
 // splitTypedPath splits the input as typed into its directory
@@ -416,29 +507,6 @@ func splitTypedPath(input string) (dirPart, prefix string) {
 		return input[:i+1], input[i+1:]
 	}
 	return "", input
-}
-
-// commonPrefixCompletion fills in the longest common prefix
-// of matches when it extends the input; a unique match
-// completes whole. The candidate list is returned only when
-// ambiguous.
-func commonPrefixCompletion(input string, matches []string) (string, []string) {
-	switch len(matches) {
-	case 0:
-		return input, nil
-	case 1:
-		return matches[0], nil
-	}
-	common := matches[0]
-	for _, m := range matches[1:] {
-		for !strings.HasPrefix(m, common) {
-			common = common[:len(common)-1]
-		}
-	}
-	if len(common) > len(input) {
-		return common, matches
-	}
-	return input, matches
 }
 
 // recordOpenHistory records a successful open,
@@ -460,41 +528,83 @@ func (c *commonModel) recordOpenHistory(entry string) {
 }
 
 // openDialogModal renders the dialog as a centred modal box:
-// title, the input with its cursor, the rejection reason or
-// the ambiguous candidates under it, < OPEN > < CANCEL >
-// buttons (v2.4.1; mouse-clickable, keyboard focus stays in
-// the input where Tab completes), and the keys hint. It
-// returns the box with its inner width and buttons, for
-// button hit-testing.
-func (m model) openDialogModal() ([]string, int, []modalButton) {
+// title, the input with its cursor, the rejection reason if
+// any, the autocomplete dropdown under the input, and the
+// keys hint. The dropdown area is a fixed
+// openCandidateRows tall (blank filler under the
+// suggestions): a box that grows and shrinks as the reader
+// types leaves stale rows under the renderer's scroll-region
+// optimisation, as the v2.4.1 search dropdown showed. The
+// highlighted row is the selected suggestion, or the first
+// — Tab's target — when none is selected.
+func (m model) openDialogModal() []string {
 	st := m.openDlg
 	const title = "Open"
-	const hint = "tab: complete · ↑/↓: history · enter: open · esc: cancel"
-	buttons := []modalButton{
-		{label: "OPEN", selected: true},
-		{label: "CANCEL"},
+	const hint = "tab: complete · ↑↓: choose/history · enter: open · esc: cancel"
+	sugg := openSuggestions(m.common.cfg, st.baseDir,
+		st.input.Value(), m.common.openHistory)
+	desired := min(max(runewidth.StringWidth(st.input.Value())+1, 48), 64)
+	for _, c := range sugg {
+		desired = max(desired,
+			min(runewidth.StringWidth(c)+2, 64))
 	}
-	inner := modalInnerWidth(m.common.width,
-		max(min(max(runewidth.StringWidth(st.input.Value())+1, 48), 64),
-			modalButtonsWidth(buttons)),
-		title, hint)
+	inner := modalInnerWidth(m.common.width, desired, title, hint)
 	st.input.SetWidth(max(inner-1, 1))
 	body := []modalRow{modalRow(st.input.View())}
-	switch {
-	case st.err != "":
+	if st.err != "" {
 		body = append(body, modalRow(fitModalText(st.err, inner)))
-	case len(st.candidates) > 0:
-		shown := st.candidates
-		if len(shown) > openCandidateRows {
-			shown = shown[:openCandidateRows]
-		}
-		for _, c := range shown {
-			body = append(body, modalRow(fitModalText(c, inner)))
-		}
-		if rest := len(st.candidates) - len(shown); rest > 0 {
-			body = append(body,
-				modalRow(fmt.Sprintf("… %d more", rest)))
+	}
+	if len(sugg) > 0 {
+		highlight := max(st.sel, 0)
+		for i := 0; i < openCandidateRows; i++ {
+			if i >= len(sugg) {
+				body = append(body, modalRow(""))
+				continue
+			}
+			text := fitModalText(sugg[i], max(inner-2, 1))
+			if i == highlight {
+				body = append(body, modalRow(
+					m.common.styles.modalTitleOn+"› "+text+"\x1b[22m"))
+			} else {
+				body = append(body, modalRow(
+					m.common.styles.modalHintOn+"  "+text+
+						m.common.styles.modalOn))
+			}
 		}
 	}
-	return modalBoxButtons(m.common.styles, inner, title, body, buttons, hint), inner, buttons
+	return modalBox(m.common.styles, inner, title, body, hint)
+}
+
+// openDialogClick completes to the dropdown suggestion under
+// a mouse click, if any (v2.4.2). The geometry mirrors
+// overlayModal's centring of openDialogModal's box: border,
+// title, blank, input, optional error row, then the
+// dropdown rows, each starting two cells inside the border.
+// It reports whether a suggestion was completed to, so the
+// caller can force a repaint (the box may shrink).
+func (m *model) openDialogClick(x, y int) bool {
+	st := m.openDlg
+	sugg := openSuggestions(m.common.cfg, st.baseDir,
+		st.input.Value(), m.common.openHistory)
+	if len(sugg) == 0 {
+		return false
+	}
+	box := m.openDialogModal()
+	boxW := ansi.PrintableRuneWidth(box[0])
+	boxX := max(0, (m.common.width-boxW)/2)
+	boxY := max(0, (m.common.height-len(box))/2)
+	if boxY+len(box) > m.common.height {
+		boxY = max(0, m.common.height-len(box))
+	}
+	firstRow := boxY + 4 // border, title, blank, input
+	if st.err != "" {
+		firstRow++
+	}
+	idx := y - firstRow
+	if idx < 0 || idx >= len(sugg) ||
+		x < boxX+2 || x >= boxX+boxW-2 {
+		return false
+	}
+	st.completeTo(m.common, idx)
+	return true
 }

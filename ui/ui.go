@@ -195,11 +195,9 @@ type model struct {
 	state    state
 	fatalErr error
 
-	// quitDlg is the quit confirmation showing (v2.4.1):
-	// every quit path asks, with STAY the default button;
-	// in shell mode quitting is logging off (design B17),
-	// which the dialog's title says.
-	quitDlg *quitDialogState
+	// shellQuit is the logoff confirmation showing (design
+	// B17): quitting a login shell is logging off, so it asks.
+	shellQuit bool
 
 	// openDlg is the Open dialog (design B22), non-nil while
 	// it shows over the pager or the listing; pendingOpen is
@@ -387,24 +385,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.common.styles = newStyles(msg.IsDark())
 		m.stash.stylePaginators(m.common.styles)
 	case tea.KeyPressMsg:
-		if m.quitDlg != nil {
-			// The quit confirmation (v2.4.1) takes the
-			// key: arrows/Tab move between < QUIT > and
-			// < STAY > (STAY the default), Enter
-			// activates, y/n are shortcuts, Esc stays.
-			// Other keys are ignored — it is a modal.
-			switch msg.String() {
-			case "left", "right", "tab", "shift+tab":
-				m.quitDlg.selected = 1 - m.quitDlg.selected
-			case "enter":
-				if m.quitDlg.selected == 0 {
-					return m, tea.Quit
-				}
-				m.quitDlg = nil
-			case "y", "Y":
+		if m.shellQuit {
+			// The logoff confirmation (design B17) takes the
+			// key: y logs off, anything else stays.
+			m.shellQuit = false
+			if msg.String() == "y" || msg.String() == "Y" {
 				return m, tea.Quit
-			case "n", "N", keyEsc:
-				m.quitDlg = nil
 			}
 			return m, nil
 		}
@@ -430,18 +416,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.stash.viewState == stashStateLoadingDocument {
 				batch := m.unloadDocument()
 				return m, tea.Batch(batch...)
-			}
-			if m.state == stateShowStash &&
-				m.stash.filterState == unfiltered &&
-				m.stash.viewState == stashStateReady {
-				// Esc from the start file browser asks
-				// to quit (v2.4.1). While a filter is
-				// being typed or is applied, Esc still
-				// clears it first (the stash handles
-				// those below); the error view likewise
-				// keeps its any-key exit.
-				m.quitDlg = newQuitDialog()
-				return m, nil
 			}
 			// In the document view Esc belongs to the pager: it is
 			// history Previous there, and the pager asks to return
@@ -471,11 +445,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 
-			// q asks before quitting, in both modes
-			// (v2.4.1); shell mode's title adds the
-			// logoff (design B17).
-			m.quitDlg = newQuitDialog()
-			return m, nil
+			if m.common.cfg.ShellMode {
+				m.shellQuit = true
+				return m, nil
+			}
+			return m, tea.Quit
 
 		case "h", "delete":
 			if m.state == stateShowDocument {
@@ -503,52 +477,33 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+z":
 			return m, tea.Suspend
 
-		// Ctrl+C asks before quitting no matter where in
-		// the application you are (v2.4.1) — including
-		// over a modal input, which staying returns to.
+		// Ctrl+C always quits no matter where in the application you are
+		// — in shell mode it asks first, as logoff does (B17).
 		case "ctrl+c":
-			m.quitDlg = newQuitDialog()
-			return m, nil
+			if m.common.cfg.ShellMode {
+				m.shellQuit = true
+				return m, nil
+			}
+			return m, tea.Quit
 		}
 
 	case tea.MouseMsg:
-		if m.quitDlg != nil {
-			// The quit modal claims the mouse as it
-			// claims the keyboard: a click on a button
-			// activates it, no click reaches the page
-			// beneath (v2.4.1).
+		if m.openDlg != nil {
+			// The Open dialog claims the mouse as it
+			// claims the keyboard (design B22); a click
+			// on a dropdown suggestion completes to it
+			// (v2.4.2), nothing else is clickable.
 			if click, ok := msg.(tea.MouseClickMsg); ok &&
-				click.Button == tea.MouseLeft {
-				box, inner := quitModal(m.common.styles,
-					m.common.width, m.common.cfg.ShellMode, m.quitDlg)
-				switch modalButtonAt(m.common.width, m.common.height,
-					box, inner, m.quitDlg.buttons(), click.X, click.Y) {
-				case 0:
-					return m, tea.Quit
-				case 1:
-					m.quitDlg = nil
-				}
+				click.Button == tea.MouseLeft &&
+				m.openDialogClick(click.X, click.Y) {
+				return m, tea.ClearScreen
 			}
 			return m, nil
 		}
-		if m.openDlg != nil {
-			// The Open dialog claims the mouse as it
-			// claims the keyboard (design B22); its
-			// < OPEN > < CANCEL > buttons are clickable
-			// (v2.4.1) — keyboard focus stays in the
-			// input, where Tab completes and Up/Down
-			// recall history.
-			if click, ok := msg.(tea.MouseClickMsg); ok &&
-				click.Button == tea.MouseLeft {
-				box, inner, buttons := m.openDialogModal()
-				switch modalButtonAt(m.common.width, m.common.height,
-					box, inner, buttons, click.X, click.Y) {
-				case 0:
-					return m, m.submitOpenDialog()
-				case 1:
-					m.openDlg = nil
-				}
-			}
+		if m.shellQuit {
+			// The logoff modal claims the mouse as it
+			// claims the keyboard (v2.3.3): no click
+			// reaches the page beneath it.
 			return m, nil
 		}
 
@@ -709,20 +664,18 @@ func (m model) View() tea.View {
 	if m.openDlg != nil {
 		// The Open dialog is a centred modal over pager
 		// or listing (design B22).
-		box, _, _ := m.openDialogModal()
 		content = overlayModal(content, m.common.width,
-			m.common.height, box)
+			m.common.height, m.openDialogModal())
 	}
 
-	if m.quitDlg != nil {
-		// The quit confirmation is a centred modal over
-		// whichever view is showing, pager or listing;
-		// it composites last, above even the Save As
-		// modal Ctrl+C may have interrupted.
-		box, _ := quitModal(m.common.styles, m.common.width,
-			m.common.cfg.ShellMode, m.quitDlg)
+	if m.shellQuit {
+		// The logoff confirmation is a centred modal over
+		// whichever view is showing (v2.3.3), pager or
+		// listing; it composites last, above even the
+		// Save As modal Ctrl+C may have interrupted.
 		content = overlayModal(content, m.common.width,
-			m.common.height, box)
+			m.common.height,
+			logoffModal(m.common.styles, m.common.width))
 	}
 
 	v := tea.NewView(content)

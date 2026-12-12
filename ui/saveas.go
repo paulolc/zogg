@@ -214,19 +214,13 @@ func (m *pagerModel) renderedText() string {
 
 // saveAsModal renders the dialog as a centred modal box
 // (v2.3.3): the title names the armed form, the body is the
-// path being edited with its cursor, < SAVE > < CANCEL >
-// buttons (v2.4.1; mouse-clickable, keyboard focus stays in
-// the input where Tab toggles the form), the hint names the
+// path being edited with its cursor, the hint names the
 // keys. The overwrite confirmation shows inside the same
-// modal with < OVERWRITE > < CANCEL > — CANCEL selected, as
-// Enter's default is back to editing, which is also what
-// clicking it (or n) does; Esc cancels the dialog. The
-// target is left-truncated so its tail — the informative
-// part — survives. The box is sized to the path, capped so
-// a long path scrolls in the input instead of widening the
-// dialog across the screen. It returns the box with its
-// inner width and buttons, for button hit-testing.
-func (m pagerModel) saveAsModal() ([]string, int, []modalButton) {
+// modal, the target left-truncated so its tail — the
+// informative part — survives. The box is sized to the path,
+// capped so a long path scrolls in the input instead of
+// widening the dialog across the screen.
+func (m pagerModel) saveAsModal() []string {
 	st := m.saveAs
 	form := "source"
 	if st.rendered {
@@ -235,62 +229,29 @@ func (m pagerModel) saveAsModal() ([]string, int, []modalButton) {
 	title := "Save " + form
 	if st.overwrite {
 		const hint = "y: overwrite · n/enter: back · esc: cancel"
-		buttons := []modalButton{
-			{label: "OVERWRITE"},
-			{label: "CANCEL", selected: true},
-		}
 		target := strings.TrimSpace(st.input.Value())
 		inner := modalInnerWidth(m.common.width,
-			max(min(runewidth.StringWidth(target)+len(" exists"), 64),
-				modalButtonsWidth(buttons)),
+			min(runewidth.StringWidth(target)+len(" exists"), 64),
 			title, hint)
 		shown := target
 		if runewidth.StringWidth(shown)+len(" exists") > inner {
 			shown = ellipsis + tailToWidth(shown,
 				max(inner-len(" exists")-1, 0))
 		}
-		return modalBoxButtons(m.common.styles, inner, title, []modalRow{
+		return modalBox(m.common.styles, inner, title, []modalRow{
 			modalRow(shown + " exists"),
 			"overwrite? y/N",
-		}, buttons, hint), inner, buttons
+		}, hint)
 	}
 	const hint = "tab: form · enter: save · esc: cancel"
-	buttons := []modalButton{
-		{label: "SAVE", selected: true},
-		{label: "CANCEL"},
-	}
 	inner := modalInnerWidth(m.common.width,
-		max(min(runewidth.StringWidth(st.input.Value())+1, 64),
-			modalButtonsWidth(buttons)),
+		min(runewidth.StringWidth(st.input.Value())+1, 64),
 		title, hint)
 	// The input scrolls within the box: its display width is
 	// the box's inner width, whatever the path's length. One
 	// cell is reserved for the cursor at the value's end,
 	// which the input renders past its set width.
 	st.input.SetWidth(max(inner-1, 1))
-	return modalBoxButtons(m.common.styles, inner, title,
-		[]modalRow{modalRow(st.input.View())}, buttons, hint), inner, buttons
-}
-
-// saveAsButton activates a clicked dialog button (v2.4.1),
-// with exactly the keyboard semantics: SAVE is Enter,
-// OVERWRITE is y, CANCEL is Esc — except in the overwrite
-// state, where it is n (back to editing).
-func (m *pagerModel) saveAsButton(idx int) tea.Cmd {
-	st := m.saveAs
-	if st == nil {
-		return nil
-	}
-	if st.overwrite {
-		if idx == 0 {
-			return m.saveAsWrite()
-		}
-		st.overwrite = false
-		return nil
-	}
-	if idx == 1 {
-		m.saveAs = nil
-		return nil
-	}
-	return m.saveAsKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	return modalBox(m.common.styles, inner, title,
+		[]modalRow{modalRow(st.input.View())}, hint)
 }

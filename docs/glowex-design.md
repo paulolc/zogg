@@ -2138,49 +2138,40 @@ step.
    template and the `unknown (built from source)` fallback are
    unchanged from v1.2.0. No git tag, per the brief.
 
-## v2.4.1 — Dialog buttons, quit dialog, search dropdown, breadcrumb underline
+## v2.4.2 — Partial revert of v2.4.1; Open-dialog autocomplete dropdown
 
-Paulo, Dec 12, 2026, three items. The TUI framework
-provides no dialog widget (bubbletea/bubbles/lipgloss have
-textinput/list/help; huh is not a dependency and was not
-added), so `ui/modal.go` grows a reusable button row:
-`< ACTION > < CANCEL >`, the selected button inverse and
-bright, the rest dimmed, centred in the box, hit-tested by
-`modalButtonAt` against the same centred geometry
-`overlayModal` paints (`modalOrigin`).
+Paulo did not accept v2.4.1 (Dec 12, 2026): the autocomplete
+dropdown he asked for was for the Open dialog, not in-page
+search, and the dialog-button/quit-dialog direction is to be
+discussed before any redo. v2.4.2 therefore reverts the
+search dropdown (B15 back to the v2.4.0 bottom bar) and all
+dialog buttons and quit-dialog changes (Save As, Open and
+the shell logoff back to the v2.3.3 centred modals with hint
+lines, `Log off? y/N` shell-only, q quitting immediately
+outside shell mode, Esc in the listing as v2.4.0), removing
+the button-row machinery cleanly rather than keeping it for
+later. The one v2.4.1 item kept is the breadcrumb (B12)
+separator fix: the ` > ` between ancestor segments is dim
+only, the underline covering the hyperlinked segment text
+alone, hover included.
 
-The quit confirmation is now a proper dialog in both modes
-on every quit path — q, Ctrl+C, and Esc from the start file
-browser (a filter being typed or applied still clears
-first; in the pager Esc remains history Previous). Title
-`Quit (Log Off)?` in shell mode, `Quit?` otherwise;
-`< QUIT > < STAY >` with STAY selected by default so Enter
-is the safe answer; Left/Right and Tab/Shift+Tab move the
-selection, Enter activates, clicks activate, y/n remain
-shortcuts, Esc stays, other keys are ignored. It composites
-last at the root model, above a Save As/Open modal Ctrl+C
-interrupted, and staying returns to that modal. Save As
-gains `< SAVE > < CANCEL >` (overwrite state
-`< OVERWRITE > < CANCEL >`, CANCEL selected, clicking it
-returning to editing as n/Enter do) and Open
-`< OPEN > < CANCEL >`; those buttons are mouse-clickable
-only — keyboard focus stays in the input, where Tab toggles
-the Save As form resp. completes the Open path, so Enter/Esc
-keep their meanings.
-
-Search (B15) gains an autocomplete dropdown above the
-bottom bar while typing: up to 6 distinct words of the
-document containing the typed string (smart-case), ranked
-by occurrence count then first appearance, each row the
-word and its count, updated as you type; a word equal to
-the query is excluded. Tab completes to the first
-suggestion, clicking a row to that row — completion only on
-that explicit act, never automatically. Esc is unchanged:
-it cancels the search outright. Words are letter/digit/
-underscore runs with internal hyphen/apostrophe kept.
-
-Breadcrumb (B12) bug: the ` > ` separator between ancestor
-segments was styled with the ancestors' dim+underline, so
-the non-link text was underlined too. The separator is now
-dim only; the underline covers the hyperlinked segment text
-alone, hover included. Tests in `ui/v241_test.go`.
+The dropdown lands in the Open dialog (B22): while typing, a
+fixed 6-row area under the input shows up to 6 best
+completions, recomputed per keystroke — history matches
+first (prefix, then basename for a bare fragment; URL input
+from history by prefix), recency order, then filesystem
+matches alphabetical with directories slashed, shell
+confinement and hidden rules as B22. The highlighted row is
+the selection, or the first when none is selected. Tab
+completes to the first (or selected) suggestion; clicking a
+row or pressing Enter on a selection completes to it;
+typing alone never completes. This supersedes the v2.4.0
+Tab common-prefix completion. Up/Down are shared with
+history recall: Down enters and moves the selection, Up
+moves up and clears it, Up with no selection recalls older
+history, and while recalling Down walks newer — both stay
+reachable, editing being what switches from recall to
+suggestions. The fixed-height dropdown area avoids stale
+rows from the renderer's scroll-region optimisation (the
+v2.4.1 search dropdown's lesson). Tests: breadcrumb in
+`ui/v242_test.go`, dropdown in `ui/opendialog_test.go`.

@@ -11,7 +11,8 @@ import (
 
 // Tests for v2.4.0: the Open dialog (design B22) — URL
 // sanitising to browser limits, path resolution and shell
-// confinement, Tab completion, and history persistence modes.
+// confinement, the autocomplete dropdown (v2.4.2), and
+// history persistence modes.
 
 func TestSanitizeOpenURL(t *testing.T) {
 	ok := []string{
@@ -69,84 +70,153 @@ func openTestTree(t *testing.T) string {
 	return dir
 }
 
-func TestCompleteOpenInputPaths(t *testing.T) {
+func TestOpenSuggestionsPaths(t *testing.T) {
 	dir := openTestTree(t)
 	cfg := Config{}
 
-	// Ambiguous: common prefix filled, candidates listed.
-	got, cands := completeOpenInput(cfg, dir, "al", nil)
-	if got != "alp" || len(cands) != 2 {
-		t.Errorf("complete(al) = %q %v, want alp + 2 candidates", got, cands)
-	}
-	// Unique: completes whole, no list.
-	got, cands = completeOpenInput(cfg, dir, "bet", nil)
-	if got != "beta.md" || cands != nil {
-		t.Errorf("complete(bet) = %q %v, want beta.md", got, cands)
+	// Path matches, alphabetical, best first.
+	got := openSuggestions(cfg, dir, "al", nil)
+	if len(got) != 2 || got[0] != "alpha.md" || got[1] != "alpine.md" {
+		t.Errorf("suggestions(al) = %v, want [alpha.md alpine.md]", got)
 	}
 	// Directory: trailing slash, then completes inside it.
-	got, _ = completeOpenInput(cfg, dir, "su", nil)
-	if got != "sub/" {
-		t.Errorf("complete(su) = %q, want sub/", got)
+	got = openSuggestions(cfg, dir, "su", nil)
+	if len(got) != 1 || got[0] != "sub/" {
+		t.Errorf("suggestions(su) = %v, want [sub/]", got)
 	}
-	got, cands = completeOpenInput(cfg, dir, "sub/", nil)
-	if got != "sub/" || len(cands) != 2 {
-		t.Errorf("complete(sub/) = %q %v, want sub/ + 2 candidates", got, cands)
+	got = openSuggestions(cfg, dir, "sub/", nil)
+	if len(got) != 2 || got[0] != "sub/delta.md" {
+		t.Errorf("suggestions(sub/) = %v, want delta then gamma", got)
 	}
-	// Hidden names stay hidden until the prefix asks.
-	got, cands = completeOpenInput(cfg, dir, "", nil)
-	for _, c := range cands {
-		if strings.HasPrefix(c, ".") {
-			t.Errorf("complete(empty) offered hidden %q", c)
+	// Hidden names stay hidden until the prefix asks; empty
+	// input and anchors have no dropdown.
+	if got := openSuggestions(cfg, dir, "", nil); got != nil {
+		t.Errorf("suggestions(empty) = %v, want nil", got)
+	}
+	if got := openSuggestions(cfg, dir, "#al", nil); got != nil {
+		t.Errorf("suggestions(#al) = %v, want nil", got)
+	}
+	got = openSuggestions(cfg, dir, ".h", nil)
+	if len(got) != 1 || got[0] != ".hidden.md" {
+		t.Errorf("suggestions(.h) = %v, want [.hidden.md]", got)
+	}
+	// No match, and an exact match is not suggested.
+	if got := openSuggestions(cfg, dir, "zzz", nil); len(got) != 0 {
+		t.Errorf("suggestions(zzz) = %v, want none", got)
+	}
+	if got := openSuggestions(cfg, dir, "beta.md", nil); len(got) != 0 {
+		t.Errorf("suggestions(beta.md) = %v, want none", got)
+	}
+	// History ranks before filesystem matches: prefix match,
+	// then basename match for a bare fragment.
+	history := []string{"/elsewhere/alpha-notes.md"}
+	got = openSuggestions(cfg, dir, "al", history)
+	want := []string{"/elsewhere/alpha-notes.md", "alpha.md", "alpine.md"}
+	if len(got) != len(want) {
+		t.Fatalf("suggestions with history = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("suggestion %d = %q, want %q", i, got[i], want[i])
 		}
-	}
-	got, _ = completeOpenInput(cfg, dir, ".h", nil)
-	if got != ".hidden.md" {
-		t.Errorf("complete(.h) = %q, want .hidden.md", got)
-	}
-	// No match: input unchanged.
-	got, cands = completeOpenInput(cfg, dir, "zzz", nil)
-	if got != "zzz" || cands != nil {
-		t.Errorf("complete(zzz) = %q %v, want unchanged", got, cands)
 	}
 }
 
-func TestCompleteOpenInputShellConfinement(t *testing.T) {
+func TestOpenSuggestionsShellConfinement(t *testing.T) {
 	dir := openTestTree(t)
 	cfg := Config{ShellMode: true, ShellRoot: dir}
 
 	// Hidden files never complete in shell mode.
-	got, _ := completeOpenInput(cfg, dir, ".h", nil)
-	if got != ".h" {
-		t.Errorf("shell complete(.h) = %q, want unchanged (hidden)", got)
+	if got := openSuggestions(cfg, dir, ".h", nil); len(got) != 0 {
+		t.Errorf("shell suggestions(.h) = %v, want none", got)
 	}
 	// Escaping the root completes nothing.
-	got, cands := completeOpenInput(cfg, dir, "../", nil)
-	if got != "../" || cands != nil {
-		t.Errorf("shell complete(../) = %q %v, want unchanged", got, cands)
+	if got := openSuggestions(cfg, dir, "../", nil); len(got) != 0 {
+		t.Errorf("shell suggestions(../) = %v, want none", got)
 	}
 	// Inside the root completes as usual.
-	got, _ = completeOpenInput(cfg, dir, "bet", nil)
-	if got != "beta.md" {
-		t.Errorf("shell complete(bet) = %q, want beta.md", got)
+	got := openSuggestions(cfg, dir, "bet", nil)
+	if len(got) != 1 || got[0] != "beta.md" {
+		t.Errorf("shell suggestions(bet) = %v, want [beta.md]", got)
 	}
 }
 
-func TestCompleteOpenInputURLHistory(t *testing.T) {
+func TestOpenSuggestionsURLHistory(t *testing.T) {
 	history := []string{
 		"https://example.com/alpha",
 		"https://example.com/alpine",
 		"https://other.example/beta",
 		"/some/file.md",
 	}
-	got, cands := completeOpenInput(Config{}, "/tmp",
+	// Recency order, capped, exact input excluded.
+	got := openSuggestions(Config{}, "/tmp",
 		"https://example.com/al", history)
-	if got != "https://example.com/alp" || len(cands) != 2 {
-		t.Errorf("URL complete = %q %v, want common prefix + 2", got, cands)
+	if len(got) != 2 || got[0] != "https://example.com/alpha" {
+		t.Errorf("URL suggestions = %v, want alpha then alpine", got)
 	}
-	got, cands = completeOpenInput(Config{}, "/tmp",
-		"https://other", history)
-	if got != "https://other.example/beta" || cands != nil {
-		t.Errorf("URL complete unique = %q %v", got, cands)
+	got = openSuggestions(Config{}, "/tmp",
+		"https://example.com/alpha", history)
+	if len(got) != 0 {
+		t.Errorf("URL suggestions exact = %v, want none", got)
+	}
+}
+
+func TestOpenDialogDropdownKeys(t *testing.T) {
+	dir := openTestTree(t)
+	cfg := Config{GlamourEnabled: true, GlamourStyle: "dark", Path: dir}
+	m := newModel(cfg, "").(model)
+	m.common.width, m.common.height = 120, 36
+	m.openOpenDialog()
+	m.openDlg.input.SetValue("al")
+
+	tab := tea.KeyPressMsg{Code: tea.KeyTab}
+	up := tea.KeyPressMsg{Code: tea.KeyUp}
+	down := tea.KeyPressMsg{Code: tea.KeyDown}
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+
+	// Typing alone never completes; Tab takes the first.
+	if got := m.openDlg.input.Value(); got != "al" {
+		t.Fatalf("input changed without Tab: %q", got)
+	}
+	m.openDialogKey(tab)
+	if got := m.openDlg.input.Value(); got != "alpha.md" {
+		t.Errorf("tab = %q, want first suggestion alpha.md", got)
+	}
+
+	// Down selects, Enter completes to the selection instead
+	// of opening; Up clears back through the selection.
+	m.openDlg.input.SetValue("al")
+	m.openDialogKey(down)
+	m.openDialogKey(down)
+	if m.openDlg.sel != 1 {
+		t.Fatalf("down down sel = %d, want 1", m.openDlg.sel)
+	}
+	m.openDialogKey(enter)
+	if m.openDlg == nil || m.openDlg.input.Value() != "alpine.md" {
+		t.Errorf("enter on selection = %v, want alpine.md, dialog open",
+			m.openDlg)
+	}
+	m.openDlg.input.SetValue("al")
+	m.openDialogKey(down)
+	m.openDialogKey(up)
+	if m.openDlg.sel != -1 {
+		t.Errorf("down up sel = %d, want -1", m.openDlg.sel)
+	}
+	// Tab with a selection takes the selection.
+	m.openDialogKey(down)
+	m.openDialogKey(down)
+	m.openDialogKey(tab)
+	if got := m.openDlg.input.Value(); got != "alpine.md" {
+		t.Errorf("tab on selection = %q, want alpine.md", got)
+	}
+
+	// The modal shows the dropdown rows.
+	m.openDlg.input.SetValue("al")
+	box := strings.Join(m.openDialogModal(), "\n")
+	for _, want := range []string{"alpha.md", "alpine.md"} {
+		if !strings.Contains(box, want) {
+			t.Errorf("modal missing suggestion %q", want)
+		}
 	}
 }
 

@@ -41,10 +41,9 @@ func TestModalBoxGeometry(t *testing.T) {
 		t.Errorf("bodyless box rows = %d, want 5", got)
 	}
 	// An exactly-fitting hint is not truncated.
-	box, _ = quitModal(styles, 100, true, newQuitDialog())
-	if plain := plainOf(strings.Join(box, "\n")); !strings.Contains(plain, "Quit (Log Off)?") ||
-		!strings.Contains(plain, "< QUIT >") || !strings.Contains(plain, "< STAY >") {
-		t.Errorf("quit dialog incomplete:\n%s", plain)
+	box = logoffModal(styles, 100)
+	if plain := plainOf(strings.Join(box, "\n")); !strings.Contains(plain, "y: log off · N: stay") {
+		t.Errorf("logoff hint truncated:\n%s", plain)
 	}
 }
 
@@ -53,7 +52,7 @@ func TestOverlayModalCentres(t *testing.T) {
 	// A 100x24 frame of background text.
 	frame := strings.TrimSuffix(strings.Repeat(
 		strings.Repeat("x", 100)+"\n", 24), "\n")
-	box, _ := quitModal(styles, 100, true, newQuitDialog())
+	box := logoffModal(styles, 100)
 	out := plainOf(overlayModal(frame, 100, 24, box))
 	lines := strings.Split(out, "\n")
 	if len(lines) != 24 {
@@ -80,10 +79,8 @@ func TestOverlayModalCentres(t *testing.T) {
 	short := overlayModal("hi\nthere", 40, 10, box)
 	sl := strings.Split(plainOf(short), "\n")
 	y := (10 - len(box)) / 2
-	// The quit box is wider than 40 cells now (v2.4.1
-	// buttons and hint); the origin clamps to the edge.
-	if got, want := strings.Index(sl[y], "┌"), max(0, (40-boxW)/2); got != want {
-		t.Errorf("short-frame box left edge = %d, want %d", got, want)
+	if got := strings.Index(sl[y], "┌"); got != (40-boxW)/2 {
+		t.Errorf("short-frame box left edge = %d, want %d", got, (40-boxW)/2)
 	}
 }
 
@@ -120,7 +117,7 @@ func TestSaveAsModalCentredAndOverwrite(t *testing.T) {
 	lines := strings.Split(view, "\n")
 	// The box top border sits at the centred row, its left
 	// edge at the centred column.
-	box, _, _ := m.saveAsModal()
+	box := m.saveAsModal()
 	wantY := (36 - len(box)) / 2
 	wantX := (120 - ansi.PrintableRuneWidth(box[0])) / 2
 	found := -1
@@ -210,23 +207,23 @@ func TestLogoffModalOverListingAndPager(t *testing.T) {
 	m = m2.(model)
 	view := plainOf(m.View().Content)
 	lines := strings.Split(view, "\n")
-	box, _ := quitModal(m.common.styles, 120, true, newQuitDialog())
+	box := logoffModal(m.common.styles, 120)
 	wantY := (36 - len(box)) / 2
 	if wantY >= len(lines) || !strings.Contains(lines[wantY], "┌") {
 		t.Errorf("logoff modal top not at centred row %d:\n%s", wantY, view)
 	}
-	if !strings.Contains(view, "Quit (Log Off)?") {
-		t.Error("quit title missing over listing")
+	if !strings.Contains(view, "Log off?") {
+		t.Error("logoff title missing over listing")
 	}
 	// Mouse is claimed while the modal shows.
 	m2, cmd := m.Update(tea.MouseClickMsg{X: 5, Y: 5, Button: tea.MouseLeft})
-	if cmd != nil || m2.(model).quitDlg == nil {
+	if cmd != nil || !m2.(model).shellQuit {
 		t.Error("mouse not claimed by logoff modal")
 	}
 	// n stays, and the modal goes.
 	m2, _ = m.Update(key('n'))
 	m = m2.(model)
-	if strings.Contains(plainOf(m.View().Content), "Quit (Log Off)?") {
-		t.Error("quit modal still showing after n")
+	if strings.Contains(plainOf(m.View().Content), "Log off?") {
+		t.Error("logoff modal still showing after n")
 	}
 }

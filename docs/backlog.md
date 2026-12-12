@@ -1100,15 +1100,7 @@ form derives from the clean content: escapes stripped via
 the plain map, centring margin removed per line, trailing
 padding trimmed, one final newline. Success and failure both
 close the dialog and report in the status bar. Mouse input
-is claimed while the dialog is open. Amended v2.4.1: proper
-`< SAVE > < CANCEL >` buttons (overwrite state
-`< OVERWRITE > < CANCEL >`, CANCEL selected as Enter's
-default is back to editing, which clicking it also does).
-Buttons are mouse-clickable; keyboard focus stays in the
-input, where Tab toggles the form — Enter/Esc/y/n unchanged.
-The TUI framework provides no dialog widget
-(bubbletea/bubbles have none; huh is not a dependency), so
-the button row is built in `ui/modal.go` and shared.
+is claimed while the dialog is open.
 
 ### B19 — View source
 
@@ -1483,16 +1475,6 @@ active-search clear, source-view exit, history Previous (a
 showing status message still dismisses before the search
 clears).
 
-Amended v2.4.1 (Paulo, Dec 12, 2026): an autocomplete
-dropdown above the search bar while typing — up to 6
-distinct words containing the typed string (smart-case),
-ranked by occurrence count then first appearance, each row
-showing the word and its count, updated as you type. Tab
-completes the input to the first suggestion, and only Tab
-(or clicking a row) completes — never automatically. Esc
-is unchanged: it cancels the search outright, dropdown and
-all. A word equal to the query is not suggested.
-
 ### B17 — zogg as an SSH login shell
 
 Status: done (v2.3.0, Dec 12, 2026; proposed Dec 9, 2026,
@@ -1552,16 +1534,7 @@ Amended v2.3.2 (B21): history ephemeral by default in shell
 mode, since concurrent ssh users share the account. Amended
 v2.3.3: the logoff confirmation is a centred modal dialog
 (`Log off?`, y/N hint) over pager or listing, claiming
-keyboard and mouse; key semantics unchanged. Amended
-v2.4.1 (Paulo, Dec 12, 2026): a proper quit dialog with
-`< QUIT > < STAY >` buttons, STAY selected by default,
-Left/Right and Tab moving the selection, Enter activating,
-clicks activating, y/n shortcuts kept, Esc staying. Title
-`Quit (Log Off)?` in shell mode, `Quit?` otherwise. It now
-appears on every quit path in both modes — q, Ctrl+C, and
-Esc from the start file browser (a filter being typed or
-applied still clears first). In the pager Esc remains
-history Previous.
+keyboard and mouse; key semantics unchanged.
 
 
 ### B21 — Ephemeral session history
@@ -1629,9 +1602,20 @@ listed in the modal) and URL input from history entries.
 Completion respects shell confinement — a directory outside
 the root is not even listed — and hidden names complete only
 when the typed prefix starts with a dot or `all` is set.
-Amended v2.4.1: `< OPEN > < CANCEL >` buttons, mouse-
-clickable; keyboard focus stays in the input (Tab completes,
-Up/Down recall history), Enter/Esc unchanged.
+Amended v2.4.2 (Paulo, Dec 12, 2026): autocomplete is a
+dropdown inside the modal, updated as you type — up to 6
+best completions, history matches first (prefix, then
+basename for a bare fragment; URL input from history by
+prefix, recency order), then filesystem matches
+alphabetical. Tab completes to the first suggestion (or the
+selected one) and only Tab, a click, or Enter on a
+selection completes — never automatically. Down enters and
+moves the dropdown selection, Up moves up and clears it;
+with no selection Up recalls older history and, while
+recalling, Down walks newer, so history recall stays
+reachable. The dropdown area is fixed at 6 rows to avoid
+stale rows from the renderer's scroll-region optimisation.
+This supersedes the v2.4.0 Tab common-prefix completion.
 Successful opens are recorded most-recent-first,
 deduplicated, capped at 100, Up/Down recall in the dialog;
 the history persists in the session state file and is
