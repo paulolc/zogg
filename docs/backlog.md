@@ -34,10 +34,8 @@ Still to be implemented:
   page, highlights every occurrence, `n`/`N` move between them.
 - **B16 — Save As:** write the current page to a file, as
   source Markdown or as rendered text.
-- **B17 — SSH serve mode:** glowex as a browse-only shell,
+- **B17 — SSH serve mode:** zogg as a browse-only shell,
   served over SSH against a document root.
-- **B18 — Rename glowex:** pick a new name (gloss, memex,
-  xyzzy, …); a rename is breaking and lands as v2.0.0.
 - **Also noted:** one-line undescribed items carried from the
   mdh plan (link-catalog diagnostics, `--root` confinement,
   broken-link styling, `--ascii`, `mdh.style`, `mdhed`).
@@ -71,6 +69,9 @@ Already implemented:
 - **B20 — Print location on exit:** quitting prints the full
   path or address of what was being shown, to stdout
   (v1.10.0).
+- **B18 — Rename glowex to zogg:** binary, repo, config and
+  caches renamed, with first-run migration from the glow-era
+  directories (v2.0.0).
 
 ## Still to be implemented
 
@@ -123,15 +124,12 @@ at the backlog item it belongs to.
   input with a form toggle, or two steps? Default file names
   per form? Overwrite — confirm, refuse, or rename? Rendered
   text: line padding and the centring margin trimmed?
-- **B17 (SSH-served glowex):** built-in server or a login shell
+- **B17 (SSH-served zogg):** built-in server or a login shell
   under the system sshd? With no authentication, how is the
   exposure bounded (connection limits, logging)? One served
   root, or per-user roots when authenticated? In a served
   session, are resume state, Save As and OS-opener links all
   disabled?
-- **B18 (rename):** which name — gloss, memex, xyzzy, or
-  another from the item's list? A rename is a breaking change
-  (binary, repo, config dir, state file) and lands as v2.0.0.
 
 ### B2 — Collapsible sections and subsections
 
@@ -420,7 +418,7 @@ removed — presumably both, so the file reads as the page does);
 whether the dialog is available only in the document view or
 also on a file selected in the browser view.
 
-### B17 — glowex served over SSH as a browse-only shell
+### B17 — zogg served over SSH as a browse-only shell
 
 Status: proposed (Paulo, Dec 9, 2026).
 
@@ -476,75 +474,6 @@ resolve them, not trust the path text).
 - `mdh.style` stylesheet discovery (key=value; width, alignment,
   semantic colours) as an alternative to glamour styles.
 - `mdhed`, a link-aware editor with link discovery and preview.
-
-### B18 — Rename glowex
-
-Status: proposed (Paulo, Dec 9, 2026: he does not like the
-name glowex and asked for alternatives with old-days
-hacker-culture vibes and real meaning; options surveyed by
-Ada the same day, the decision open).
-
-Candidates, grouped by where the meaning comes from.
-
-The hypertext ancestors — the tool's intellectual lineage:
-
-- **memex** — Vannevar Bush's 1945 machine: a personal
-  document store navigated by associative trails. glowex's
-  link walking plus its back/forward history stack is almost
-  literally trails; the deepest meaning available. Collision:
-  WorldBrain's Memex, a browser extension in the neighbouring
-  personal-knowledge space.
-- **xanadu** — Ted Nelson's hypertext project, the other
-  founding dream. Longer to type, and it carries a notorious
-  flop film with it.
-
-Jargon File / text-adventure lore:
-
-- **xyzzy** — the magic word in Colossal Cave Adventure that
-  teleports you between two places; following a link is
-  exactly that. Pronounced "zizzy"; the interactive-fiction
-  XYZZY Awards share the name.
-- **plugh** — the cave's other teleport word, spoken at the
-  Y2 rock. A deeper cut, and less pronounceable.
-- **grue** — what eats you when the light goes out in Zork; a
-  reader is the lamp against it. Charming, but it names the
-  tool after the monster.
-
-The book before print — reading culture older than hackers,
-same spirit:
-
-- **gloss** — two meanings, both the tool's: a shine (the
-  glow, kept) and a gloss, the commentary written around a
-  text — which is what the table-of-contents panel, the
-  section structure and the link layer are. Short, typeable;
-  no famous tool by that name known.
-- **folio** — a leaf of a codex; a pager turns leaves, and
-  this one would be named for them.
-- **verso** — the left-hand page, the one you turn to; paging
-  made literal.
-- **rubric** — the red-ink headings in medieval manuscripts;
-  a reader that lives by its headings, named for them. Its
-  modern sense (grading criteria) works against it.
-
-The CRT lineage — keeping faith with "glow":
-
-- **phosphor** — what actually glowed in the old terminals:
-  green P1, amber P3. The Phosphor icon library exists, in a
-  different space.
-- **afterglow** — the phosphor's lingering light after the
-  beam has passed; keeps "glow" outright.
-
-Ada's ranking, recorded with the survey: **gloss** first —
-the only candidate whose two meanings are precisely the
-tool's two halves (rendering light, textual structure);
-**memex** second, on meaning alone; **xyzzy** third, for the
-lore worn openly.
-
-Cost: a rename is a breaking change under the project's
-semver rule — binary name, GitHub repo, `~/.config/glow`, the
-session state file — so it lands as v2.0.0 and does not ride
-along with another release. Nothing changes until Paulo picks
-a name and orders it.
 
 ## Already implemented
 
@@ -1201,4 +1130,184 @@ its `#fragment` (the slug rides the history entry and the
 saved session); piped input prints nothing; every exit route
 prints, Ctrl+C included. The non-TTY print path is
 unchanged.
+
+### B18 — Rename glowex to zogg
+
+Status: done (v2.0.0, Dec 12, 2026; proposed by Paulo
+Dec 9, 2026, name chosen Dec 12, 2026 after the collision
+sweep; the full 27-candidate survey with verdicts is in
+`docs/renaming-glowex.md`).
+
+Candidates, grouped by where the meaning comes from.
+
+The hypertext ancestors — the tool's intellectual lineage:
+
+- **memex** — Vannevar Bush's 1945 machine: a personal
+  document store navigated by associative trails. glowex's
+  link walking plus its back/forward history stack is almost
+  literally trails; the deepest meaning available. Collision:
+  WorldBrain's Memex, a browser extension in the neighbouring
+  personal-knowledge space.
+- **xanadu** — Ted Nelson's hypertext project, the other
+  founding dream. Longer to type, and it carries a notorious
+  flop film with it.
+
+Jargon File / text-adventure lore:
+
+- **xyzzy** — the magic word in Colossal Cave Adventure that
+  teleports you between two places; following a link is
+  exactly that. Pronounced "zizzy"; the interactive-fiction
+  XYZZY Awards share the name.
+- **plugh** — the cave's other teleport word, spoken at the
+  Y2 rock. A deeper cut, and less pronounceable.
+- **grue** — what eats you when the light goes out in Zork; a
+  reader is the lamp against it. Charming, but it names the
+  tool after the monster.
+
+The book before print — reading culture older than hackers,
+same spirit:
+
+- **gloss** — two meanings, both the tool's: a shine (the
+  glow, kept) and a gloss, the commentary written around a
+  text — which is what the table-of-contents panel, the
+  section structure and the link layer are. Short, typeable;
+  no famous tool by that name known.
+- **folio** — a leaf of a codex; a pager turns leaves, and
+  this one would be named for them.
+- **verso** — the left-hand page, the one you turn to; paging
+  made literal.
+- **rubric** — the red-ink headings in medieval manuscripts;
+  a reader that lives by its headings, named for them. Its
+  modern sense (grading criteria) works against it.
+
+The CRT lineage — keeping faith with "glow":
+
+- **phosphor** — what actually glowed in the old terminals:
+  green P1, amber P3. The Phosphor icon library exists, in a
+  different space.
+- **afterglow** — the phosphor's lingering light after the
+  beam has passed; keeps "glow" outright.
+
+Ada's ranking, recorded with the survey: **gloss** first —
+the only candidate whose two meanings are precisely the
+tool's two halves (rendering light, textual structure);
+**memex** second, on meaning alone; **xyzzy** third, for the
+lore worn openly.
+
+Collision check (Dec 12, 2026, at Paulo's request — he raised
+verso, then gloss against Charm's lipgloss; Ada checked the
+rest). Most of the list is taken:
+
+- **gloss** — shadowed by lipgloss, Charm's styling library
+  in the same family as glow and glamour (Paulo's point): a
+  `gloss` in this ecosystem reads as a Charm project or a
+  lipgloss companion. No `gloss` binary from Charm, but the
+  name would never be cleanly ours. Demoted from first.
+- **verso** — crowded: a Markdown notes app with a `verso`
+  terminal command (versomd.com), the verso|recto literate-
+  programming CLI on crates.io (active since 2020), a .NET
+  notebook CLI (`verso serve/run/repl`), and the archived
+  Servo-based Verso browser holding the name recognition.
+- **memex** — WorldBrain's Memex bookmarking second brain
+  (memex.garden, active), and an agent-memex CLI shipping a
+  `memex` binary (crates.io, Homebrew) that indexes Markdown
+  intent layers. Binary collision in a neighbouring domain.
+- **folio** — several terminal tools own the binary: a Go
+  TUI stock tracker, a Rust CLI/TUI career tracker, a
+  self-hosted Markdown-notes server with a `folio tui`
+  terminal client, and a Markdown-to-PDF compiler.
+- **phosphor** — multiple terminal tools run as `phosphor`:
+  a TUI DAW (crates.io), a Go agentic runtime, a zellij
+  session deck; the Phosphor icon library besides.
+- **rubric** — `rubric` is the installed command of the npm
+  rubric-cli MCP linter; an API load-tester uses it too.
+- **xanadu** — encumbered by association: Ted Nelson's
+  Project Xanadu and XanaduAI, the quantum-computing company
+  with its own cloud CLI.
+- **grue** — a small Go CLI for building/publishing Docker
+  images owns `grue build` / `grue apply`.
+- **afterglow** — shared with a Windows GPU-tuning app
+  (`afterglow-cli`) and a Gleam-to-WASM compiler; the bare
+  `afterglow` binary is not clearly taken in terminal-tool
+  space.
+- **xyzzy** — no binary collision found; an XYZZY
+  multiplayer AI-agent workspace, the Pretend You're Xyzzy
+  game, and the XYZZY Awards pollute search but hold no
+  command name.
+- **plugh** — nothing found: no tool, binary, or product by
+  that name. The only clean candidate.
+
+Revised ranking after the check: **plugh** first — the only
+name with no collisions, pure cave lore; **xyzzy** second —
+recognisable lore, search noise but no command taken;
+**afterglow** third — keeps "glow", name shared outside our
+space. The rest are effectively eliminated.
+
+Further candidates (Dec 12, 2026, after the collision
+check): xandu (the Purchas spelling of Shangdu/Xanadu —
+Ada's first choice), tlink, hymd, xamd, xmd, mdx, mdex, mdit,
+mid, hmark, markh, marc, mark, mdot, plow, marklow — the
+md/mark abbreviation seam proved fully mined out, every
+transparent Markdown pun already taken. Last came **zogg**, a
+tribute to ZOG, Carnegie Mellon's 1972 frame-based hypertext
+system (McCracken and Akscyn; frames with selections leading
+to other frames; later KMS): no holder named zogg, though
+Oudwins/zog, an active Go validation library, shadows it in
+speech and package search. Ada's final ranking: xandu > zogg
+> plugh > xyzzy > afterglow > hmark > tlink. Paulo chose
+**zogg** (Dec 12, 2026).
+
+Cost: a rename is a breaking change under the project's
+semver rule — binary name, GitHub repo, `~/.config/glow`, the
+session state file — so it lands as v2.0.0 and does not ride
+along with another release.
+
+First-release scope, settled Dec 12, 2026 (Paulo accepted
+Ada's recommendations in full):
+
+- **Rename plus migration only.** No feature rides along
+  (not B15, not B16); features resume at v2.1.0, so any
+  regression in 2.0.0 is attributable to the rename alone.
+- **Config/state migration:** new home `~/.config/zogg/`. On
+  first run, if it is absent and `~/.config/glow/` exists,
+  copy `glow.yml` to `zogg.yml` and `glowex-state.json` to
+  `zogg-state.json`, leaving the old directory untouched as
+  the rollback; deleting it is Paulo's later manual act.
+  Resume history and converter settings survive.
+- **Caches copied** in the same migration:
+  `~/.cache/glow/web-cache` and `glowex-mermaid` move to
+  `~/.cache/zogg/`.
+- **Environment variables** become `ZOGG_`-prefixed
+  (`ZOGG_TEXT_SIZING`, viper overrides), with the `GLOW_`
+  prefix honoured as fallback in 2.0.0 and dropped in 2.1.0.
+- **Repository/module:** `paulolc/glowex` renamed to
+  `paulolc/zogg` on GitHub (old URLs redirect); Go module
+  path follows. The glamour fork keeps its name.
+- **No compatibility shim:** no `glowex` alias binary or
+  symlink; the major bump is the clean break.
+- **Identity strings swept:** version output
+  `zogg version 2.0.0`, User-Agent `zogg/<version>`, help
+  text, default-config comments. Historical documents
+  (design record, renaming survey, backlog history) keep
+  saying glowex where they describe the past.
+
+Nothing changes until Paulo orders implementation — now, or
+after v1.10.0 acceptance, is his call.
+
+As built (v2.0.0): rename plus migration only, per the
+settled scope above. Binary `zogg`; module
+`github.com/paulolc/zogg`; repository renamed to
+`paulolc/zogg` (old URLs redirect); config home
+`~/.config/zogg/` holding `zogg.yml` and `zogg-state.json`;
+caches under `~/.cache/zogg/` (`web-cache`, `zogg-mermaid`);
+log `zogg.log`; version report `zogg version 2.0.0`;
+User-Agent `zogg/<version>`. First run copies the glow-era
+config, state and caches into place when the zogg directory
+is absent and the glow one exists — copy-only, one-shot, old
+directories untouched. `ZOGG_`-prefixed environment variables
+replace `GLOW_`-prefixed ones, the old spelling honoured as a
+fallback in 2.0.0 and dropped in 2.1.0. No compatibility
+shim. The glamour fork keeps its name and module path.
+Historical documents keep saying glowex where they describe
+the past.
 

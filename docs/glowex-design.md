@@ -1420,6 +1420,78 @@ bump). The source default of the `Version` variable in
 `main.go` is `1.10.0`. No git tag is created before
 acceptance.
 
+## v2.0.0 — Rename glowex to zogg (backlog B18)
+
+Paulo did not like the name glowex. After a 27-candidate
+survey with collision checks (`docs/renaming-glowex.md`,
+Dec 12, 2026) he chose **zogg**, a tribute to ZOG, Carnegie
+Mellon's 1972 frame-based hypertext system (McCracken and
+Akscyn; frames with selections leading to other frames, later
+KMS). Ada's ranking had xandu first and zogg second; the
+choice was Paulo's. He accepted v1.10.0 and ordered the
+rename the same day.
+
+Scope, settled before implementation: rename plus migration
+only. No feature rides along, so any regression in 2.0.0 is
+attributable to the rename alone; features resume at v2.1.0.
+
+What changed:
+
+- Binary `zogg`; Go module `github.com/paulolc/zogg`;
+  repository renamed to `paulolc/zogg` (GitHub redirects the
+  old URLs). The glamour fork keeps its name and module path
+  (`charm.land/glamour/v2`, vendored); only current-identity
+  references in its fork docs were swept.
+- Config home `~/.config/zogg/` holding `zogg.yml` and
+  `zogg-state.json`; caches under `~/.cache/zogg/`
+  (`web-cache` keeps its name, the mermaid cache becomes
+  `zogg-mermaid`); log file `zogg.log`.
+- Identity strings: version report `zogg version 2.0.0`,
+  User-Agent `zogg/<version>`, help and config-command text,
+  status-bar logo, README rewritten for zogg. Historical
+  documents (this record's earlier sections, the renaming
+  survey, backlog history) keep saying glowex where they
+  describe the past.
+- No compatibility shim: no `glowex` alias binary or symlink.
+
+Migration (`migrate.go`, run before the config is read):
+copy-only and one-shot. If `~/.config/zogg/` is absent and
+`~/.config/glow/` exists, `glow.yml` is copied to `zogg.yml`
+and `glowex-state.json` to `zogg-state.json`, so settings and
+the resume history survive; the old directory is left
+untouched as the rollback. Caches migrate the same way and
+independently: if `~/.cache/zogg/` is absent and
+`~/.cache/glow/` exists, `web-cache` and `glowex-mermaid`
+(the latter as `zogg-mermaid`) are copied across. Each half
+checks only its own directory's absence, entries that do not
+exist are skipped, permission bits are preserved, symlinks
+are followed, and a failed copy is logged, never fatal.
+
+Environment variables are `ZOGG_`-prefixed
+(`ZOGG_TEXT_SIZING`, `ZOGG_CONFIG_HOME`,
+`ZOGG_ENABLE_GLAMOUR`, viper overrides). In 2.0.0 the
+`GLOW_` spelling is honoured as a fallback when the `ZOGG_`
+spelling is unset — implemented by copying each known
+`GLOW_<key>` into `ZOGG_<key>` before anything reads the
+environment, plus a direct fallback in the text-sizing
+override — and the fallback is dropped in 2.1.0. Viper's
+`max-indent` key maps to `ZOGG_MAX_INDENT` (the hyphenated
+form AutomaticEnv derived before was never a usable variable
+name).
+
+Tests: `migrate_test.go` (copy of config/state/caches with
+the old directories untouched; no-op when the zogg directory
+exists; nothing created without a legacy directory; partial
+legacy migrates what it has; env fallback fills unset and
+never overrides set), the text-sizing override tests moved
+to `ZOGG_TEXT_SIZING` with one legacy-spelling case, and the
+version test updated to `zogg version` / `2.0.0`.
+
+The release is zogg 2.0.0 (a breaking rename is a MAJOR
+bump). The source default of the `Version` variable in
+`main.go` is `2.0.0`. No git tag is created before
+acceptance.
+
 ## Commands
 
 ```

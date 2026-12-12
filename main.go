@@ -29,9 +29,9 @@ import (
 
 var (
 	// Version as provided by goreleaser; the source default identifies a
-	// build from source as zogg 1.10.0 (semantic versioning — release
+	// build from source as zogg 2.0.0 (semantic versioning — release
 	// tooling may override this via ldflags).
-	Version = "1.10.0"
+	Version = "2.0.0"
 	// CommitSHA as provided by goreleaser.
 	CommitSHA = ""
 
