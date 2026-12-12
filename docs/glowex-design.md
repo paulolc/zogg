@@ -1492,6 +1492,86 @@ bump). The source default of the `Version` variable in
 `main.go` is `2.0.0`. No git tag is created before
 acceptance.
 
+## v2.1.0 — Breadcrumb bar, navbar marks, logo, env fallback dropped (backlog B12, B1)
+
+Orientation round, settled by Paulo on Dec 12, 2026 and
+ordered the same day.
+
+**Breadcrumb bar (B12).** A one-line bar frozen at the top of
+the pager (`ui/breadcrumb.go`) showing the heading chain
+governing the first visible line. The nearest (deepest)
+heading comes first, in full, white and bold; its ancestors
+follow in ascending order, dimmed, separated by ` > `,
+authored heading text. Ancestors absorb all the compression:
+each may be abbreviated by cutting its middle (`Overview &
+Foun...onal Identity`), the remaining width shared by
+water-filling — each ancestor takes the lesser of its natural
+width and an equal share, leftovers redistributed to those
+still cut — so the chain fits to the edge of the screen. When
+even minimal middle-cuts (five cells) do not fit, the highest
+ancestors drop behind a trailing ` > ...` marker; nearest and
+parent are the last to go. Only when the nearest heading
+alone exceeds the screen is it middle-cut too, with the
+ancestors dropped. (The settled text said the dropped levels
+go behind a *leading* `... > `; as built the marker trails,
+since the nearest heading anchors the left edge and the
+dropped ancestors are the ones that would have followed it.)
+
+The bar takes a row from the viewport, full terminal width;
+the TOC panel, painted inside the viewport, shrinks with it.
+It is present whenever the document has headings — blank
+before the first heading, so the layout never jumps while
+scrolling — and absent for headingless documents (code files
+included) and in source view, the row returned in both cases.
+The row is taken or returned the moment headings install or
+source view toggles. Segments are clickable, jumping to
+their heading as a normal anchor history stop, by heading
+line so duplicates land on their own instance (the TOC
+follow's semantics); the keyboard walk is unchanged and
+segments do not join it. On by default; `breadcrumb: false`
+disables; no toggle key. The bar never shifts with
+horizontal panning. The chain derives from the same heading
+set as the TOC panel (container-nested headings excluded):
+scanning back from the current section's heading, each
+heading of strictly lower level is an ancestor. Mouse rows
+translate past the bar; a press on the bar's row is claimed
+by it, and the wheel over it does nothing.
+
+**Navbar title and marks (B1).** The panel carries a bold
+"Table of Contents" title in the box's top padding row,
+entries scrolling beneath it, absent in the collapsed strip
+(and in the too-narrow unboxed fallback); clicking the title
+is a no-op, not an empty-area collapse. The marks change:
+hover bolds (v1.9.2's double underline goes), the walk entry
+is inverse video, and the current section, when not under
+the walk, is underlined plainly (v1.9.1's white bold
+underline goes). Inverse wins outright where marks combine;
+hover over the current section is bold plus underline. The
+`<`/`>` handles are unchanged: white, bold, not underlined.
+
+**Status-bar logo.** The bottom-left ` Zogg ` is reverse
+video with respect to the status bar's colours — the bar's
+background as foreground, its note foreground as background,
+bold — replacing upstream glow's yellow on fuchsia. The stash
+header logo shares the style and changes with it.
+
+**Environment fallback dropped.** The `GLOW_`-prefixed
+fallback honoured in 2.0.0 is removed, as scheduled in the
+rename settlement: `ZOGG_` is the only prefix, for viper
+overrides and the text-sizing override alike. First-run
+directory migration from the glow-era directories stays.
+
+Tests: `ui/breadcrumb_test.go` (chain construction including
+skipped levels and sibling subtrees, middle-cut, water-
+filling allocation, layout fitting/level-dropping/nearest-
+overflow, bar presence and row accounting across headings,
+headingless, disabled and source view, segment click as a
+history stop, navbar title and mark precedence, logo
+colours); the v1.9.x mark assertions updated to the new
+scheme; env tests now assert the `GLOW_` spelling is
+ignored. The release is zogg 2.1.0; no git tag before
+acceptance.
+
 ## Commands
 
 ```

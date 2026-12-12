@@ -28,8 +28,6 @@ Still to be implemented:
   `[&label]` with `[&>right]` / `[&<left]` side markers.
 - **B10 — Source copy:** copy a selection's Markdown source
   rather than its rendering (parked, low priority).
-- **B12 — Breadcrumb bar:** a frozen bar showing the header
-  path of the text currently visible.
 - **B15 — In-page search:** `/` finds text in the rendered
   page, highlights every occurrence, `n`/`N` move between them.
 - **B16 — Save As:** write the current page to a file, as
@@ -43,8 +41,8 @@ Still to be implemented:
 Already implemented:
 
 - **B1 — TOC side panel:** the headings tree in the left
-  margin or over the text, the visible section highlighted
-  (v1.9.0).
+  margin or over the text, the visible section underlined
+  (v1.9.0; title row and mark scheme v2.1.0).
 - **B3 — Web loading:** http(s) links load in the pager, HTML
   converted by an external program; a URL argument opens the
   pager the same way (v1.8.0; URL argument v1.9.0;
@@ -61,6 +59,9 @@ Already implemented:
   sideways, `less -S` style (v1.7.0).
 - **B11 — Session resume:** a no-argument start resumes the
   previous session's full history stack (v1.4.1).
+- **B12 — Breadcrumb bar:** the heading chain of the visible
+  text frozen at the top, nearest heading first, ancestors
+  dimmed, clickable and middle-cut to fit (v2.1.0).
 - **B14 — Mermaid diagrams:** rendered to text by an external
   mermaid-to-text program (v1.5.0; command-line renderer,
   configurable timeout and loading spinner v1.10.0).
@@ -112,10 +113,6 @@ at the backlog item it belongs to.
   stack? Do markers join the link walk, and what does following one
   do? How do sidenotes share the margin with `max-indent` and with
   B1's panel, which owns the left margin?
-- **B12 (breadcrumb bar):** does it take a row from the viewport
-  or overlay it? Separator and level markers? Truncation when the
-  path is long — drop the highest levels first? Configurable
-  on/off? Hidden for files without headings?
 - **B15 (in-page search):** interaction with the link walk and
   the text selection — does starting a search clear a
   selection? Does following a link keep the highlights?
@@ -315,34 +312,6 @@ headings degrade or fail. Needs its own design — gesture
 confirmation per terminal, mapping rules, failure behaviour —
 before any implementation.
 
-### B12 — Breadcrumb bar: the header path of the visible text
-
-Status: proposed (Paulo, Dec 8, 2026).
-
-A one-line bar frozen at the top of the pager showing the
-breadcrumb of headers governing the visible text: the chain of
-headings (H1, then its H2, then its H3, …) under which the first
-visible line sits. Scrolling updates the bar — entering a new
-section replaces that level in the chain and drops the levels
-below it — so the reader always sees where in the document's
-hierarchy they are, even deep inside a long section whose heading
-has scrolled away.
-
-Working description: the bar shows the heading texts in hierarchy
-order with a separator between levels; text before the document's
-first heading shows an empty bar (or none); a path too long for
-the bar truncates from the left, keeping the deepest levels — the
-current section is the most informative end, the same principle as
-the status bar's link destination (design F2).
-
-To refine: whether the bar takes a row from the viewport or
-overlays it; the separator and whether levels carry markers or
-numbers; the truncation order when the path overflows (drop the
-highest levels first?); whether it is configurable (on/off, and
-the config key); behaviour for files without headings (code files:
-bar hidden?); the relation to B1's table of contents (the bar as
-the TOC's entry point — click or `t` on it?).
-
 ### B15 — In-page search (`/`)
 
 Status: proposed (Paulo, Dec 9, 2026; questions settled the
@@ -484,6 +453,22 @@ v1.9.1 and v1.9.2, same day). B13 merged into B1 by
 Paulo, Dec 9, 2026; the panel's behaviour and all its
 refinement questions were settled the same day, Paulo
 accepting Ada's recommendations.
+
+Navbar adjustments (Paulo, Dec 12, 2026; done in v2.1.0):
+a **"Table of Contents" title** in the panel; **mouse-over
+an entry bolds it**; the entry under the **walk is inverse
+video**; the **current section, when not under the walk, is
+underlined**. This replaces the v1.9.1–v1.9.2 marks (current
+section white bold underline; hover double underline). Mark
+precedence: inverse wins outright; hover over the current
+section is bold plus underline. The title sits in the box's
+top padding row, entries scrolling beneath, absent in the
+collapsed strip; clicking it is a no-op.
+
+Also done in v2.1.0 (Paulo, Dec 12, 2026): the **status-bar
+logo** (bottom-left ` Zogg `) is **reverse video with
+respect to the status bar's colours**, no longer yellow on
+pink.
 
 A table-of-contents side panel on the left of the pager: the
 document's headings as a hierarchy, indented by level, every
@@ -1026,6 +1011,76 @@ falls back to the nearest surviving stop at or before it, and to
 the file browser when nothing survives. A document changed on
 disk is simply re-read and re-rendered, its stops keeping their
 recorded offsets.
+
+### B12 — Breadcrumb bar: the header path of the visible text
+
+Status: done (v2.1.0, Dec 12, 2026; Paulo, Dec 8, 2026,
+design settled Dec 12, 2026 and ordered the same day). As
+built, the dropped-levels marker trails (` > ...`) rather
+than leading, since the nearest heading anchors the left
+edge; everything else as settled below. The status-bar logo
+became reverse video in the same release, and the `GLOW_`
+environment fallback from the v2.0.0 rename was dropped, as
+scheduled.
+
+A one-line bar frozen at the top of the pager showing the
+breadcrumb of headers governing the visible text: the chain of
+headings (H1, then its H2, then its H3, …) under which the first
+visible line sits. Scrolling updates the bar — entering a new
+section replaces that level in the chain and drops the levels
+below it — so the reader always sees where in the document's
+hierarchy they are, even deep inside a long section whose heading
+has scrolled away.
+
+Working description: the bar shows the heading texts in hierarchy
+order with a separator between levels; text before the document's
+first heading shows an empty bar (or none); a path too long for
+the bar truncates from the left, keeping the deepest levels — the
+current section is the most informative end, the same principle as
+the status bar's link destination (design F2).
+
+Design specified by Paulo, Dec 12, 2026 (with a mockup, from an
+Augustine of Hippo guide): the **nearest heading first, in full**,
+then its ancestors in ascending order separated by ` > ` —
+`Biographical Identity & Nomenclature > Overview & Foun...onal
+Identity > Complete & Unab...f Philosophy)`. Each ancestor is
+**dimmed and clickable**, and may be **abbreviated by cutting its
+middle** (start and end kept, `...` between) so the whole chain
+fits to the edge of the screen. The nearest heading is never
+abbreviated to make room for ancestors; ancestors absorb all the
+compression. This supersedes the hierarchy-order, drop-highest-
+first truncation in the working description above.
+
+Settled (Paulo, Dec 12, 2026, accepting Ada's recommendations
+plus his own mockup design above):
+
+- The bar **takes a row from the viewport**, full terminal
+  width; the TOC panel's height shrinks accordingly. No overlay.
+- Present **whenever the document has headings** — blank before
+  the first heading, so layout never jumps while scrolling.
+  Absent for headingless documents (code files included) and in
+  source view; the row is returned in both cases.
+- **Nearest heading first, in full, white bold**; ancestors
+  after it in ascending order, **dimmed and clickable**,
+  separated by ` > `, no numbers or level markers, authored
+  heading text (not the stylesheet's uppercased render).
+- Ancestors absorb all compression: **middle-cut abbreviation**
+  (`Overview & Foun...onal Identity`) sharing the remaining
+  width by **water-filling** (each takes the lesser of its
+  natural length and an equal share; leftovers redistributed to
+  those still cut) so the chain fits to the edge of the screen.
+- Too many levels: highest ancestors drop entirely behind a
+  leading `... > `; nearest and parent are last to go. Only if
+  the nearest alone exceeds the screen is it middle-cut too,
+  with ancestors dropped.
+- Segments are **clickable**, jumping to their heading as a
+  normal anchor history stop. The keyboard walk is unchanged —
+  segments do not join it; clicking the bar navigates, it does
+  not open the TOC panel.
+- On by default; `breadcrumb: false` in `zogg.yml` disables.
+  No toggle key.
+- The bar **never shifts** with horizontal panning (B9
+  settlement).
 
 ### B14 — Render Mermaid diagrams via an external mermaid-to-text renderer
 
