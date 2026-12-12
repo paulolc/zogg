@@ -1718,6 +1718,19 @@ destinations are not searched. Tests in `ui/search_test.go`.
 
 The release is zogg 2.3.0; no git tag before acceptance.
 
+## v2.3.1 — -c refusal regardless of argv0 (backlog B17)
+
+Bug found live Dec 12, 2026, with the zogg account created:
+sshd runs a command for a login-shell account as
+`/usr/local/bin/zogg -c <command>` with argv0 set to the
+shell path, not `-zogg`, so shell-mode detection missed it
+and cobra answered `Error: unknown shorthand flag: 'c'`
+(exit 1, wrong message; interactive login worked). Fix: any
+invocation carrying `-c` is refused in main before cobra
+parsing with the browse-only line, regardless of argv0 or
+`--shell` — the normal CLI has no `-c`, so nothing
+legitimate is refused. Tests in `shell_test.go`.
+
 ## Commands
 
 ```

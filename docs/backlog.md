@@ -1456,8 +1456,9 @@ clears).
 ### B17 — zogg as an SSH login shell
 
 Status: done (v2.3.0, Dec 12, 2026; proposed Dec 9, 2026,
-route settled Dec 12, 2026). The `zogg` account on lifthrasir
-is created after delivery, as settled.
+route settled Dec 12, 2026; `-c` refusal fixed in v2.3.1).
+The `zogg` account on lifthrasir was created after delivery,
+as settled.
 
 Settled (Paulo, Dec 12, 2026): zogg runs as a shell when a
 user logs in over SSH — not a full-fledged built-in server.
@@ -1496,7 +1497,10 @@ route to public no-auth access, which the login-shell route
 does not offer.
 
 As built (v2.3.0): `--shell` flag or login-shell argv0;
-`-c` refused in main with a browse-only line and exit 1;
+`-c` refused in main with a browse-only line and exit 1 —
+amended v2.3.1: refused regardless of argv0, since sshd
+execs commands with argv0 set to the shell path, not
+`-zogg` (found live Dec 12, 2026);
 `shell_root`/`shell_start`/`shell_web`/`shell_renderers`
 config keys documented in the default config; confinement
 checks resolved paths and hidden components at listing,
