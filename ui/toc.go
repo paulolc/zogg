@@ -55,6 +55,15 @@ import (
 // plainly. Inverse wins outright where marks combine; hover
 // over the current section is bold plus underline.
 //
+// v2.1.1 refinements (Paulo, Dec 12, 2026, from his screenshot
+// review): the title is centred, white and bold; hover is
+// white bold (bold alone on the dim entry colour was barely
+// perceptible); the current section's underline spans the
+// entry text only, not the whole row. The breadcrumb's blank
+// row (design B12) does not affect the panel: it is painted
+// one row taller than the text viewport while the bar shows,
+// its top one row above the text's.
+//
 // v1.9.3 refinements: on Left, the horizontal pan has priority
 // over entering the panel — the walk enters only at the pan's
 // left limit, so a rightward pan can always be undone by
@@ -200,13 +209,22 @@ func (m *pagerModel) tocOcclusion() int {
 	return tocStripWidth + m.tocGapWidth() // the strip's box plus its gap
 }
 
+// panelHeight is the panel's height in screen rows: the text
+// viewport's height plus the breadcrumb's blank row while the
+// bar shows (v2.1.1) — the blank row comes out of the text
+// alone, so the panel keeps the height it had in v2.1.0 and
+// its top sits one row above the text's.
+func (m *pagerModel) panelHeight() int {
+	return m.viewport.Height() + m.crumbBlankHeight()
+}
+
 // tocVisibleRows is the number of entry rows the open panel
-// shows: the viewport's height minus the box's top and bottom
+// shows: the panel's height minus the box's top and bottom
 // borders and the padding rows inside them (v1.9.1). A panel
 // too narrow for a box (under 5 cells) shows entries on every
 // row instead.
 func (m *pagerModel) tocVisibleRows() int {
-	h := m.viewport.Height()
+	h := m.panelHeight()
 	if m.tocOpen() && m.tocPanelWidth() >= 5 {
 		h -= 4
 	}
@@ -466,7 +484,7 @@ func (m *pagerModel) tocHandleAt(x, y int) bool {
 	if !m.tocOpen() {
 		return false
 	}
-	h := m.viewport.Height()
+	h := m.panelHeight()
 	pw := m.tocPanelWidth()
 	return pw >= 5 && x == pw-2 && y == h/2 && y != 0 && y != h-1
 }
@@ -506,7 +524,7 @@ func (m *pagerModel) tocEntryAtRow(y int) int {
 // reports whether the press was claimed. A claimed press never
 // starts a text selection.
 func (m *pagerModel) tocPressAt(x, y int) bool {
-	if len(m.toc) == 0 || y < 0 || y >= m.viewport.Height() {
+	if len(m.toc) == 0 || y < 0 || y >= m.panelHeight() {
 		return false
 	}
 	switch {
@@ -604,11 +622,14 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 // underline the link style gave them in v1.9.1/v1.9.2.
 const (
 	tocCurrentStyleOn = "\x1b[4m"
-	tocHoverStyleOn   = "\x1b[1m"
-	tocCurrentHoverOn = "\x1b[1m\x1b[4m"
+	// Hover is white bold (v2.1.1): bold alone on the dim
+	// entry colour was barely perceptible.
+	tocHoverStyleOn   = "\x1b[38;5;255m\x1b[1m"
+	tocCurrentHoverOn = "\x1b[38;5;255m\x1b[1m\x1b[4m"
 	tocStyleOff       = "\x1b[0m"
 	tocHandleStyleOn  = "\x1b[38;5;255m\x1b[1m"
-	tocTitleStyleOn   = "\x1b[1m"
+	// The title is white bold (v2.1.1), centred in its row.
+	tocTitleStyleOn = "\x1b[38;5;255m\x1b[1m"
 )
 
 // tocHoverAt records the entry under a no-button mouse motion
@@ -618,7 +639,7 @@ const (
 // entry, the panel, or the panel closes.
 func (m *pagerModel) tocHoverAt(x, y int) {
 	m.tocHover = -1
-	if !m.tocOpen() || x < 0 || x >= m.tocPanelWidth() || y < 0 || y >= m.viewport.Height() {
+	if !m.tocOpen() || x < 0 || x >= m.tocPanelWidth() || y < 0 || y >= m.panelHeight() {
 		return
 	}
 	m.tocHover = m.tocEntryAtRow(y)
@@ -637,11 +658,17 @@ func (m pagerModel) paintTocPanel(view string) string {
 		// while the source shows (design B19).
 		return view
 	}
-	h := m.viewport.Height()
+	h := m.panelHeight()
 	if h <= 0 {
 		return view
 	}
 	lines := strings.Split(view, "\n")
+	if m.crumbBlankHeight() > 0 {
+		// The blank row under the breadcrumb (v2.1.1): the
+		// panel paints over its left end, the text starts
+		// one row below the panel's top.
+		lines = append([]string{strings.Repeat(" ", m.viewport.Width())}, lines...)
+	}
 	if m.tocOpen() {
 		pw := m.tocPanelWidth()
 		if pw <= 0 {
@@ -697,10 +724,10 @@ func (m pagerModel) tocBoxRow(row, h, pw int) string {
 		return "\x1b[0m└" + strings.Repeat("─", inner) + "┘\x1b[0m"
 	case row == 1:
 		// The "Table of Contents" title (v2.1.0) sits in
-		// the top padding row, aligned with the entries
-		// beneath it and truncated plainly at the box's
-		// edge; entries scroll under it. The handle cell
-		// keeps its place on the middle row.
+		// the top padding row, centred and white bold
+		// (v2.1.1), truncated plainly at the box's edge;
+		// entries scroll under it. The handle cell keeps
+		// its place on the middle row.
 		return "\x1b[0m│ " + tocTitleText(max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	case row == h-2:
 		return "\x1b[0m│" + strings.Repeat(" ", inner-1) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
@@ -722,12 +749,10 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 		return strings.Repeat(" ", w)
 	}
 	e := m.toc[idx]
-	plain := strings.Repeat(" ", (e.level-1)*2) + e.text
-	if width := runewidth.StringWidth(plain); width > w {
-		plain = cellSlice(plain, 0, w)
-	} else if width < w {
-		plain += strings.Repeat(" ", w-width)
-	}
+	indent := min((e.level-1)*2, w)
+	text := cellSlice(e.text, 0, max(0, w-indent))
+	pad := w - indent - runewidth.StringWidth(text)
+	plain := strings.Repeat(" ", indent) + text + strings.Repeat(" ", pad)
 	hovered := idx == m.tocHover
 	switch {
 	case idx == m.tocSel:
@@ -735,13 +760,15 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 		// bold inside it, current and hovered or not.
 		return revVideoOn + plain + revVideoOff
 	case idx == m.tocCurrent():
+		// The underline spans the entry text only
+		// (v2.1.1): indent and padding stay plain.
 		if hovered {
-			return tocCurrentHoverOn + plain + tocStyleOff
+			return strings.Repeat(" ", indent) + tocCurrentHoverOn + text + tocStyleOff + strings.Repeat(" ", pad)
 		}
-		return tocCurrentStyleOn + plain + tocStyleOff
+		return strings.Repeat(" ", indent) + tocCurrentStyleOn + text + tocStyleOff + strings.Repeat(" ", pad)
 	default:
 		if hovered {
-			return tocHoverStyleOn + plain + tocStyleOff
+			return strings.Repeat(" ", indent) + tocHoverStyleOn + text + tocStyleOff + strings.Repeat(" ", pad)
 		}
 		return plain
 	}
@@ -750,16 +777,19 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 // tocTitle is the panel's title (v2.1.0).
 const tocTitle = "Table of Contents"
 
-// tocTitleText renders the title bold at the given width,
-// truncated plainly and padded, as an entry row is.
+// tocTitleText renders the title white bold (v2.1.1), centred
+// at the given width and truncated plainly when it does not
+// fit; the centring padding is unstyled.
 func tocTitleText(w int) string {
 	plain := tocTitle
 	if width := runewidth.StringWidth(plain); width > w {
 		plain = cellSlice(plain, 0, w)
-	} else if width < w {
-		plain += strings.Repeat(" ", w-width)
+		return tocTitleStyleOn + plain + tocStyleOff
+	} else {
+		left := (w - width) / 2
+		return strings.Repeat(" ", left) + tocTitleStyleOn + plain + tocStyleOff +
+			strings.Repeat(" ", w-width-left)
 	}
-	return tocTitleStyleOn + plain + tocStyleOff
 }
 
 // tocStripRow renders one row of the collapsed panel's box

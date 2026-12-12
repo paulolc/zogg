@@ -64,14 +64,18 @@ func (m *pagerModel) screenToContent(x, y int) textPoint {
 	return textPoint{line: line, col: x + m.hoff}
 }
 
-// pressAt records a left-button press at screen cell (x, y): the
-// anchor of a potential drag. Any existing selection is superseded.
+// pressAt records a left-button press at screen column x: the
+// anchor of a potential drag. panelY is the row in panel
+// coordinates, textY the row in text-viewport coordinates —
+// they differ by the breadcrumb's blank row while the bar
+// shows (v2.1.1). Any existing selection is superseded.
 // Nothing is followed yet — a press becomes a click (follow) or a
 // drag (select) only when its motion and release are known.
-func (m *pagerModel) pressAt(x, y int) {
+func (m *pagerModel) pressAt(x, panelY, textY int) {
+	y := textY
 	// A press the table-of-contents panel claims (design B1)
 	// never starts a text selection.
-	if m.tocPressAt(x, y) {
+	if m.tocPressAt(x, panelY) {
 		m.tsel.pressSet = false
 		m.tsel.dragging = false
 		return
@@ -94,14 +98,15 @@ func (m *pagerModel) pressAt(x, y int) {
 // so it is treated as the press. While the pointer sits on the
 // first or last viewport row the view scrolls one line per event
 // and the drag end follows the edge.
-func (m *pagerModel) dragTo(x, y int) {
+func (m *pagerModel) dragTo(x, panelY, textY int) {
+	y := textY
 	// Motion during a press the table-of-contents panel claimed
 	// (design B1) is not a text drag.
 	if m.tocPress != tocPressNone {
 		return
 	}
 	if !m.tsel.pressSet {
-		m.pressAt(x, y)
+		m.pressAt(x, panelY, textY)
 		return
 	}
 	if !m.tsel.dragging {
@@ -137,12 +142,13 @@ func (m *pagerModel) dragTo(x, y int) {
 // v1.3.0 — only the timing moved, from press to release. A release
 // on a different cell with no motion events in between completes
 // as a selection spanning the two cells, and likewise copies.
-func (m *pagerModel) releaseAt(x, y int) (tea.Cmd, bool) {
+func (m *pagerModel) releaseAt(x, panelY, textY int) (tea.Cmd, bool) {
+	y := textY
 	// A press the table-of-contents panel claimed completes
 	// there (design B1): the strip expands, an entry follows,
 	// a text click in overlay mode dismisses.
 	if m.tocPress != tocPressNone {
-		return m.tocReleaseAt(x, y)
+		return m.tocReleaseAt(x, panelY)
 	}
 	if !m.tsel.pressSet {
 		return nil, false

@@ -10,8 +10,8 @@ import (
 )
 
 // Tests for design B12 (breadcrumb bar), the v2.1.0 navbar
-// marks and title, and the status-bar logo. All settled by
-// Paulo, Dec 12, 2026.
+// marks and title, the v2.1.1 adjustments, and the status-bar
+// logo. All settled by Paulo, Dec 12, 2026.
 
 func renderCrumbPager(t *testing.T, body string, w, h int) pagerModel {
 	t.Helper()
@@ -255,8 +255,13 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	if !m.breadcrumbVisible() {
 		t.Fatal("breadcrumb not visible for a document with headings")
 	}
-	if got := m.viewport.Height(); got != 24-1-1 {
-		t.Errorf("viewport height = %d, want %d (status bar + breadcrumb rows taken)", got, 22)
+	if got := m.viewport.Height(); got != 24-1-2 {
+		t.Errorf("viewport height = %d, want %d (status bar + breadcrumb + blank rows taken)", got, 21)
+	}
+	// The panel keeps its v2.1.0 height (v2.1.1): the blank
+	// row comes out of the text alone.
+	if got := m.panelHeight(); got != 22 {
+		t.Errorf("panel height = %d, want 22 (unaffected by the blank row)", got)
 	}
 	bar := plainOf(strings.Split(m.View(), "\n")[0])
 	if strings.TrimSpace(bar) != "" {
@@ -274,9 +279,22 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	}
 	m.viewport.SetYOffset(m.toc[deep].line)
 	bar = plainOf(strings.Split(m.View(), "\n")[0])
-	want := "Biographical Nomenclature > Overview and Identity > Complete Guide to Augustine"
+	// The chain is left-aligned to the text body (v2.1.1):
+	// margin 10 at width 100 (column 80, centred).
+	want := strings.Repeat(" ", 10) +
+		"Biographical Nomenclature > Overview and Identity > Complete Guide to Augustine"
 	if !strings.HasPrefix(bar, want) {
 		t.Errorf("bar = %q, want prefix %q", bar, want)
+	}
+	if m.margin != 10 {
+		t.Errorf("fixture margin = %d, want 10", m.margin)
+	}
+	// Segment hit-testing follows the offset.
+	if got := m.crumbSegmentAt(m.margin - 1); got != -1 {
+		t.Errorf("segment at margin-1 = %d, want -1", got)
+	}
+	if got := m.crumbSegmentAt(m.margin); got != deep {
+		t.Errorf("segment at margin = %d, want nearest %d", got, deep)
 	}
 	// Nearest is white bold; ancestors dimmed.
 	raw := strings.Split(m.View(), "\n")[0]
@@ -320,8 +338,8 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	if !m.breadcrumbVisible() {
 		t.Error("breadcrumb not back after source view")
 	}
-	if got := m.viewport.Height(); got != 22 {
-		t.Errorf("restored viewport height = %d, want 22", got)
+	if got := m.viewport.Height(); got != 21 {
+		t.Errorf("restored viewport height = %d, want 21", got)
 	}
 }
 
@@ -366,13 +384,19 @@ func TestBreadcrumbClickJumps(t *testing.T) {
 
 func TestNavbarTitleAndMarks(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
-	// Title row inside the box, bold, entries beneath.
+	// Title row inside the box, centred white bold (v2.1.1),
+	// entries beneath. Panel width 49 at width 300, entry
+	// area 45: the 17-cell title starts at 2 + (45-17)/2 = 16.
 	line := strings.Split(m.View(), "\n")[1]
-	if got := plainOf(line); !strings.HasPrefix(got, "│ Table of Contents") {
-		t.Errorf("panel row 1 = %q, want the Table of Contents title", got)
+	plainLine := plainOf(line)
+	if idx := len([]rune(plainLine[:strings.Index(plainLine, "Table of Contents")])); idx != 16 {
+		t.Errorf("title starts at cell %d, want 16 (centred): %q", idx, plainLine)
 	}
 	if !strings.Contains(line, tocTitleStyleOn+"Table of Contents") {
-		t.Errorf("title not bold: %q", line)
+		t.Errorf("title not white bold: %q", line)
+	}
+	if !strings.Contains(tocTitleStyleOn, "38;5;255") {
+		t.Errorf("title style %q lacks white", tocTitleStyleOn)
 	}
 	// Collapsed strip has no title.
 	n := renderTocPager(t, tocBody, 100, 24)
@@ -397,17 +421,25 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 	}
 	erow := cur - s.tocOffset
 	w := s.tocPanelWidth() - 4
-	// Current, not walked, not hovered: underline only.
+	// Current, not walked, not hovered: underline over the
+	// entry text only (v2.1.1) — indent before it and padding
+	// after it stay plain.
 	s.tocSel, s.tocHover = -1, -1
 	got := s.tocEntryText(erow, w)
-	if !strings.HasPrefix(got, tocCurrentStyleOn) || strings.Contains(got, "\x1b[1m") {
-		t.Errorf("current entry = %q, want plain underline", got)
+	curText := s.toc[cur].text
+	if !strings.Contains(got, tocCurrentStyleOn+curText+tocStyleOff) ||
+		strings.Contains(got, "\x1b[1m") {
+		t.Errorf("current entry = %q, want underline over text only", got)
 	}
-	// Hover over current: bold plus underline.
+	if plainOf(got) != strings.Repeat(" ", (s.toc[cur].level-1)*2)+curText+
+		strings.Repeat(" ", w-(s.toc[cur].level-1)*2-len(curText)) {
+		t.Errorf("current entry plain = %q", plainOf(got))
+	}
+	// Hover over current: white bold plus underline, text only.
 	s.tocHover = cur
 	got = s.tocEntryText(erow, w)
-	if !strings.HasPrefix(got, tocCurrentHoverOn) {
-		t.Errorf("hovered current entry = %q, want bold plus underline", got)
+	if !strings.Contains(got, tocCurrentHoverOn+curText+tocStyleOff) {
+		t.Errorf("hovered current entry = %q, want white bold plus underline over text", got)
 	}
 	// Walked (also current and hovered): inverse only.
 	s.tocSel = cur
@@ -416,13 +448,18 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 		strings.Contains(got, "\x1b[4m") || strings.Contains(got, "\x1b[1m") {
 		t.Errorf("walked entry = %q, want inverse only", got)
 	}
-	// Hovered plain entry: bold only.
+	// Hovered plain entry: white bold only (v2.1.1), over the
+	// text.
 	s.tocSel = -1
 	other := cur + 1
 	s.tocHover = other
 	got = s.tocEntryText(other-s.tocOffset, w)
-	if !strings.HasPrefix(got, tocHoverStyleOn) || strings.Contains(got, "\x1b[4m") {
-		t.Errorf("hovered entry = %q, want bold only", got)
+	if !strings.Contains(got, tocHoverStyleOn+s.toc[other].text+tocStyleOff) ||
+		strings.Contains(got, "\x1b[4m") {
+		t.Errorf("hovered entry = %q, want white bold over text only", got)
+	}
+	if !strings.Contains(tocHoverStyleOn, "38;5;255") {
+		t.Errorf("hover style %q lacks white", tocHoverStyleOn)
 	}
 }
 
@@ -445,5 +482,62 @@ func TestStatusBarLogoReverseVideo(t *testing.T) {
 	}
 	if plainOf(logo) != " Zogg " {
 		t.Errorf("logo text = %q", plainOf(logo))
+	}
+}
+
+// TestBreadcrumbBlankRow (v2.1.1): a blank row sits between
+// the bar and the text, taken from the text viewport only —
+// the navbar's height and geometry are unchanged, its top one
+// row above the text's. No blank row when the bar is absent.
+func TestBreadcrumbBlankRow(t *testing.T) {
+	// Wide enough for the panel in the margin: width 300,
+	// margin 50, panel box 49.
+	m := renderCrumbPager(t, crumbBody, 300, 24)
+	if !m.tocOpen() {
+		t.Fatal("fixture: panel not open in margin")
+	}
+	lines := strings.Split(m.View(), "\n")
+	if len(lines) != 24 {
+		t.Fatalf("view lines = %d, want 24", len(lines))
+	}
+	// Row 0 is the bar; row 1 is the panel's top border with
+	// blank text area beside it; the text starts at row 2.
+	if got := plainOf(lines[1]); !strings.HasPrefix(got, "┌") ||
+		strings.TrimSpace(string([]rune(got)[m.tocPanelWidth():])) != "" {
+		t.Errorf("blank row = %q, want panel top border + blank text area", got)
+	}
+	if got := plainOf(lines[2]); !strings.Contains(got, "Table of Contents") {
+		t.Errorf("row 2 = %q, want the panel title beside the first text row", got)
+	}
+	// Panel geometry: full v2.1.0 height, bottom border on
+	// the last viewport row.
+	if got := plainOf(lines[22]); !strings.HasPrefix(got, "└") {
+		t.Errorf("row 22 = %q, want the panel bottom border", got)
+	}
+	if got := m.tocVisibleRows(); got != 22-4 {
+		t.Errorf("visible entry rows = %d, want %d", got, 18)
+	}
+
+	// Source view: no bar, no blank row, text from row 0.
+	m.enterSourceView()
+	lines = strings.Split(m.View(), "\n")
+	if len(lines) != 24 {
+		t.Fatalf("source view lines = %d, want 24", len(lines))
+	}
+	if got := m.viewport.Height(); got != 23 {
+		t.Errorf("source viewport height = %d, want 23 (both rows returned)", got)
+	}
+	m.exitSourceView()
+	if got := m.viewport.Height(); got != 21 {
+		t.Errorf("restored viewport height = %d, want 21", got)
+	}
+
+	// Headingless: no bar, no blank row.
+	n := renderCrumbPager(t, "Just prose.\n\nMore prose.\n", 300, 24)
+	if got := n.viewport.Height(); got != 23 {
+		t.Errorf("headingless viewport height = %d, want 23", got)
+	}
+	if got := plainOf(n.View()); !strings.Contains(got, "Just prose") {
+		t.Errorf("headingless view lacks the text: %q", got)
 	}
 }

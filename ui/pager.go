@@ -231,10 +231,12 @@ func newPagerModel(common *commonModel) pagerModel {
 
 func (m *pagerModel) setSize(w, h int) {
 	m.viewport.SetWidth(w)
-	// The breadcrumb bar (design B12) takes a row from the
-	// viewport when it is present; the TOC panel, painted
-	// inside the viewport, shrinks with it.
-	m.viewport.SetHeight(h - statusBarHeight - m.breadcrumbHeight())
+	// The breadcrumb bar (design B12) takes a row when it is
+	// present, and a blank row under it before the text
+	// (v2.1.1); both come out of the text viewport. The TOC
+	// panel is painted one row taller than the viewport while
+	// the bar shows, so its height is unaffected.
+	m.viewport.SetHeight(h - statusBarHeight - m.breadcrumbHeight() - m.crumbBlankHeight())
 
 	if m.showHelp {
 		if pagerHelpHeight == 0 {
@@ -1478,7 +1480,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				m.crumbPressAt(msg.X)
 				return m, nil
 			}
-			m.pressAt(msg.X, msg.Y-m.breadcrumbHeight())
+			m.pressAt(msg.X, msg.Y-m.breadcrumbHeight(), msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight())
 			return m, nil
 		}
 
@@ -1500,7 +1502,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				m.crumbPressAt(msg.X)
 				return m, nil
 			}
-			m.dragTo(msg.X, msg.Y-m.breadcrumbHeight())
+			m.dragTo(msg.X, msg.Y-m.breadcrumbHeight(), msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight())
 			return m, nil
 		}
 		if msg.Button == tea.MouseNone {
@@ -1527,7 +1529,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if cmd, ok := m.releaseAt(msg.X, msg.Y-m.breadcrumbHeight()); ok {
+		if cmd, ok := m.releaseAt(msg.X, msg.Y-m.breadcrumbHeight(), msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight()); ok {
 			return m, cmd
 		}
 
@@ -1642,7 +1644,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 func (m pagerModel) View() string {
 	var b strings.Builder
 	// The breadcrumb bar (design B12) is frozen at the top,
-	// full width, above the viewport whose row it took.
+	// above the blank row and the viewport whose rows they
+	// took; the chain starts at the text column's left edge.
 	if m.breadcrumbVisible() {
 		bar, _ := m.breadcrumbView()
 		fmt.Fprint(&b, bar+"\n")

@@ -15,8 +15,10 @@ import (
 // " > ". Ancestors absorb all the compression: each may be
 // abbreviated by cutting its middle, the remaining width shared
 // by water-filling, so the chain fits to the edge of the
-// screen. The bar takes a row from the viewport (the TOC
-// panel's height shrinks with it), is present whenever the
+// screen. The bar takes a row from the viewport, with a blank
+// row under it before the text (v2.1.1; the TOC panel's height
+// is not affected — its top sits one row above the text's), is
+// present whenever the
 // document has headings — blank before the first heading, so
 // the layout never jumps while scrolling — and is absent for
 // headingless documents and in source view, the row returned.
@@ -47,13 +49,21 @@ func (m *pagerModel) breadcrumbVisible() bool {
 		len(m.toc) > 0 && !m.sourceView
 }
 
-// breadcrumbHeight is the row the bar takes from the viewport,
-// or 0 when it is absent.
+// breadcrumbHeight is the row the bar itself takes, or 0 when
+// it is absent.
 func (m *pagerModel) breadcrumbHeight() int {
 	if m.breadcrumbVisible() {
 		return 1
 	}
 	return 0
+}
+
+// crumbBlankHeight is the blank row between the bar and the
+// text (v2.1.1): present exactly when the bar is, taken from
+// the text viewport only — the TOC panel keeps the height it
+// had in v2.1.0, so its top sits one row above the text's.
+func (m *pagerModel) crumbBlankHeight() int {
+	return m.breadcrumbHeight()
 }
 
 // crumbChain is the heading chain governing the first visible
@@ -227,9 +237,12 @@ func middleCut(text string, width int) string {
 }
 
 // breadcrumbView renders the bar at the viewport's width and
-// returns it with its clickable segment spans. Before the
-// first heading the bar is blank — present, so the layout does
-// not jump, but empty.
+// returns it with its clickable segment spans. The chain is
+// left-aligned to where the text body starts — the rendered
+// column's margin (v2.1.1) — and extends to the screen's right
+// edge, ancestors middle-cutting into the width that remains.
+// Before the first heading the bar is blank — present, so the
+// layout does not jump, but empty.
 func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 	width := m.viewport.Width()
 	if width <= 0 {
@@ -243,11 +256,13 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 	for i, idx := range idxs {
 		chain[i] = m.toc[idx]
 	}
-	pieces := layoutBreadcrumb(chain, idxs, width)
+	offset := min(max(m.margin, 0), width)
+	pieces := layoutBreadcrumb(chain, idxs, width-offset)
 
 	var b strings.Builder
 	var spans []crumbSpan
-	col := 0
+	b.WriteString(strings.Repeat(" ", offset))
+	col := offset
 	for i, p := range pieces {
 		if i > 0 {
 			b.WriteString(crumbAncestorStyleOn + crumbSep + crumbStyleOff)
