@@ -46,6 +46,14 @@ print_location_on_exit: true
 # breadcrumb bar at the top of the pager: the heading chain of the visible
 # text, nearest heading first (false disables)
 breadcrumb: true
+# login-shell mode (zogg as an SSH login shell, browse-only): confinement
+# root (empty means the home directory), a document to open on login
+# (empty means the file listing over the root), web fetching, and the
+# external renderer commands — the last two default off in shell mode
+shell_root: ""
+shell_start: ""
+shell_web: false
+shell_renderers: false
 `
 
 var configCmd = &cobra.Command{

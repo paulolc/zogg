@@ -506,6 +506,9 @@ func (m *stashModel) handleDocumentBrowsing(msg tea.Msg) tea.Cmd {
 
 		// Edit document in EDITOR
 		case "e":
+			if m.common.cfg.ShellMode {
+				break // the editor is a shell escape (B17)
+			}
 			md := m.selectedMarkdown()
 
 			// In case no file is available

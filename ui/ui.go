@@ -72,7 +72,7 @@ func FinalLocation(final tea.Model) string {
 // #fragment on an anchor stop), or the browsed directory's
 // absolute path when quitting from the file listing.
 func (m model) exitLocation() string {
-	if !m.common.cfg.PrintLocationOnExit {
+	if m.common.cfg.ShellMode || !m.common.cfg.PrintLocationOnExit {
 		return ""
 	}
 	if m.state == stateShowDocument {
@@ -189,6 +189,10 @@ type model struct {
 	state    state
 	fatalErr error
 
+	// shellQuit is the logoff confirmation showing (design
+	// B17): quitting a login shell is logging off, so it asks.
+	shellQuit bool
+
 	// Sub-models
 	stash stashModel
 	pager pagerModel
@@ -253,6 +257,12 @@ func newModel(cfg Config, content string) tea.Model {
 	if path == "" && cfg.Resume && cfg.StateFile != "" {
 		if sess := loadSession(cfg.StateFile); sess != nil {
 			cur := sess.Stops[sess.Index]
+			if cfg.ShellMode && !isRemoteURL(cur.Path) && !cfg.servedPath(cur.Path) {
+				// A saved stop outside the shell root is not
+				// resumed into (design B17 confinement).
+				sess = nil
+			}
+			if sess != nil {
 			if isRemoteURL(cur.Path) {
 				// A remote current stop (design B3): the
 				// document loads asynchronously — cache-first,
@@ -280,9 +290,13 @@ func newModel(cfg Config, content string) tea.Model {
 				m.pager.pendingSession = sess
 				return m
 			}
+			}
 		}
 	}
 
+	if path == "" && cfg.ShellMode {
+		path = cfg.ShellStartPath()
+	}
 	if path == "" {
 		path = "."
 	}
@@ -355,6 +369,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.common.styles = newStyles(msg.IsDark())
 		m.stash.stylePaginators(m.common.styles)
 	case tea.KeyPressMsg:
+		if m.shellQuit {
+			// The logoff confirmation (design B17) takes the
+			// key: y logs off, anything else stays.
+			m.shellQuit = false
+			if msg.String() == "y" || msg.String() == "Y" {
+				return m, tea.Quit
+			}
+			return m, nil
+		}
 		switch msg.String() {
 		case "esc":
 			if m.stash.viewState == stashStateLoadingDocument {
@@ -389,6 +412,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 
+			if m.common.cfg.ShellMode {
+				m.shellQuit = true
+				return m, nil
+			}
 			return m, tea.Quit
 
 		case "h", "delete":
@@ -400,8 +427,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+z":
 			return m, tea.Suspend
 
-		// Ctrl+C always quits no matter where in the application you are.
+		// Ctrl+C always quits no matter where in the application you are
+		// — in shell mode it asks first, as logoff does (B17).
 		case "ctrl+c":
+			if m.common.cfg.ShellMode {
+				m.shellQuit = true
+				return m, nil
+			}
 			return m, tea.Quit
 		}
 
@@ -454,6 +486,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case foundLocalFileMsg:
+		if !m.common.cfg.servedPath(gitcha.SearchResult(msg).Path) {
+			// Outside the shell root or hidden (design B17):
+			// not listed.
+			cmds = append(cmds, findNextLocalFile(m))
+			return m, tea.Batch(cmds...)
+		}
 		newMd := localFileToMarkdown(m.common.cwd, gitcha.SearchResult(msg))
 		m.stash.addMarkdowns(newMd)
 		if m.stash.filterApplied() {
@@ -499,6 +537,13 @@ func (m model) View() tea.View {
 		content = m.stash.view()
 	}
 
+	if m.shellQuit {
+		// The logoff confirmation owns the bottom line.
+		lines := strings.Split(content, "\n")
+		lines[len(lines)-1] = " Log off? y/N"
+		content = strings.Join(lines, "\n")
+	}
+
 	v := tea.NewView(content)
 	v.AltScreen = true
 	if m.common.cfg.EnableMouse {
@@ -535,6 +580,9 @@ func findLocalFiles(m commonModel) tea.Cmd {
 			cwd = m.cfg.Path
 			err error
 		)
+		if m.cfg.ShellMode {
+			cwd = m.cfg.shellRoot()
+		}
 
 		if cwd == "" {
 			cwd, err = os.Getwd()

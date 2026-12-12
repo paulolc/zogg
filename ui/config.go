@@ -110,6 +110,29 @@ type Config struct {
 	// default of 50.
 	TocMinMargin int
 
+	// ShellMode is login-shell mode (design B17): browse-only
+	// over a confined root, quit confirms as logoff. Set by
+	// main from --shell or a login-shell argv0.
+	ShellMode bool
+
+	// ShellRoot confines shell mode (design B17); empty
+	// selects the user's home directory.
+	ShellRoot string
+
+	// ShellWeb allows web fetching in shell mode (design
+	// B17); default off.
+	ShellWeb bool
+
+	// ShellStart names the document a shell session opens on
+	// (design B17), relative to the root or absolute; empty
+	// starts at the file browser over the root.
+	ShellStart string
+
+	// ShellRenderers allows the external mermaid/HTML
+	// renderer commands in shell mode (design B17); default
+	// off, since a configured command is command execution.
+	ShellRenderers bool
+
 	// For debugging the UI
 	GlamourEnabled bool `env:"ZOGG_ENABLE_GLAMOUR" envDefault:"true"`
 }

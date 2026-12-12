@@ -61,6 +61,37 @@ old directories are left untouched. `GLOW_`-prefixed environment
 variables are honoured as a fallback for their `ZOGG_` spellings in
 2.0.0 only.
 
+## Login-shell mode
+
+zogg can be a user's login shell under the system sshd: logging in
+lands directly in the browser over a confined root — browse and read,
+nothing else — and quitting asks `Log off? y/N`. There is no built-in
+SSH server and no anonymous access; sshd does transport and
+authentication.
+
+Three equivalent setups:
+
+```bash
+# 1. As the login shell (add zogg's path to /etc/shells first):
+sudo useradd -m -s /usr/local/bin/zogg reader
+
+# 2. sshd ForceCommand, in /etc/ssh/sshd_config:
+#    Match User reader
+#        ForceCommand /usr/local/bin/zogg --shell
+
+# 3. Per-key, in the user's ~/.ssh/authorized_keys:
+#    command="/usr/local/bin/zogg --shell" ssh-ed25519 AAAA...
+```
+
+In shell mode navigation cannot leave the root (`shell_root` in the
+user's `zogg.yml`, default their home; symlinks are resolved and
+checked, hidden files are not shown), the editor and Save As are
+disabled, OS-opener hand-offs are inert, external renderers are off
+unless `shell_renderers: true`, and web fetching is off unless
+`shell_web: true`. `shell_start` names a document to open on login
+instead of the file listing. A command request (`ssh reader@host
+<command>`, scp) is refused: the account is browse-only.
+
 ## Licence
 
 MIT, as upstream glow. See [LICENSE](LICENSE).

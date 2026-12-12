@@ -57,6 +57,12 @@ var (
 	panIndicatorL    string
 	tocMinMargin     int
 	breadcrumb       bool
+	shellMode        bool
+	shellRootFlag    string
+	shellRoot        string
+	shellWeb         bool
+	shellStart       string
+	shellRenderers   bool
 	showAllFiles     bool
 	showLineNumbers  bool
 	preserveNewLines bool
@@ -200,6 +206,13 @@ func validateOptions(cmd *cobra.Command) error {
 	panIndicatorL = viper.GetString("pan_indicator_left")
 	tocMinMargin = viper.GetInt("toc_min_margin")
 	breadcrumb = viper.GetBool("breadcrumb")
+	shellRoot = viper.GetString("shell_root")
+	if shellRootFlag != "" {
+		shellRoot = shellRootFlag
+	}
+	shellWeb = viper.GetBool("shell_web")
+	shellStart = viper.GetString("shell_start")
+	shellRenderers = viper.GetBool("shell_renderers")
 	mouse = viper.GetBool("mouse")
 	pager = viper.GetBool("pager")
 	tui = viper.GetBool("tui")
@@ -255,6 +268,12 @@ func stdinIsPipe() (bool, error) {
 }
 
 func execute(cmd *cobra.Command, args []string) error {
+	// Login-shell mode (design B17): sshd execs zogg with a
+	// PTY and no arguments; the session is the browser over
+	// the confined root, whatever was passed.
+	if shellMode {
+		return runTUI("", "")
+	}
 	// if stdin is a pipe then use stdin for input. note that you can also
 	// explicitly use a - to read from stdin.
 	if yes, err := stdinIsPipe(); err != nil {
@@ -462,6 +481,26 @@ func runTUI(path string, content string) error {
 	cfg.Breadcrumb = breadcrumb
 	cfg.EnableMouse = mouse
 	cfg.PreserveNewLines = preserveNewLines
+	if shellMode {
+		cfg.ShellMode = true
+		cfg.ShellRoot = shellRoot
+		cfg.ShellWeb = shellWeb
+		cfg.ShellStart = shellStart
+		cfg.ShellRenderers = shellRenderers
+		cfg.ShowAllFiles = false
+		// No shell prompt for the exit line to land at.
+		cfg.PrintLocationOnExit = false
+		if !shellRenderers {
+			cfg.MermaidRenderer = ""
+			cfg.HTMLConverter = ""
+		}
+		if content == "" && shellStart != "" {
+			// A configured start document wins over resume;
+			// without one, newModel resumes or falls back to
+			// the root browser.
+			cfg.Path = cfg.ShellStartPath()
+		}
+	}
 
 	// Run Bubble Tea program
 	prog, cleanup := ui.NewProgram(cfg, content)
@@ -480,7 +519,34 @@ func runTUI(path string, content string) error {
 	return nil
 }
 
+// shellInvocation reports whether this process was invoked
+// as a login shell (argv0 "-zogg", as sshd execs a login
+// shell) or with --shell (ForceCommand / authorized_keys),
+// and whether sshd asked it to run a command (-c), which
+// shell mode refuses (design B17).
+func shellInvocation() (shell, command bool) {
+	if strings.HasPrefix(filepath.Base(os.Args[0]), "-") {
+		shell = true
+	}
+	for _, arg := range os.Args[1:] {
+		if arg == "--shell" {
+			shell = true
+		}
+		if arg == "-c" {
+			command = true
+		}
+	}
+	return shell, command
+}
+
 func main() {
+	if shell, command := shellInvocation(); shell {
+		shellMode = true
+		if command {
+			fmt.Fprintln(os.Stderr, "zogg: this account is browse-only; command execution is not available")
+			os.Exit(1)
+		}
+	}
 	closer, err := setupLog()
 	if err != nil {
 		fmt.Println(err)
@@ -519,6 +585,8 @@ func init() {
 	rootCmd.Flags().BoolVarP(&showLineNumbers, "line-numbers", "l", false, "show line numbers (TUI-mode only)")
 	rootCmd.Flags().BoolVarP(&preserveNewLines, "preserve-new-lines", "n", false, "preserve newlines in the output")
 	rootCmd.Flags().BoolVarP(&mouse, "mouse", "m", true, "mouse support (TUI-mode only)")
+	rootCmd.Flags().BoolVar(&shellMode, "shell", false, "login-shell mode: browse-only over a confined root (for sshd)")
+	rootCmd.Flags().StringVar(&shellRootFlag, "shell-root", "", "confinement root for login-shell mode (default: home directory)")
 	_ = rootCmd.Flags().MarkHidden("mouse")
 
 	// Config bindings
@@ -551,6 +619,8 @@ func init() {
 	viper.SetDefault("pan_indicator_left", "< ")
 	viper.SetDefault("toc_min_margin", 50)
 	viper.SetDefault("breadcrumb", true)
+	viper.SetDefault("shell_web", false)
+	viper.SetDefault("shell_renderers", false)
 
 	rootCmd.AddCommand(configCmd, manCmd)
 }

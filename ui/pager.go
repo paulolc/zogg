@@ -889,6 +889,11 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 		if isRemoteURL(link.dest) {
 			return m.followWebLink(link.dest)
 		}
+		if m.common.cfg.ShellMode {
+			// OS-opener hand-offs are inert in shell mode
+			// (design B17).
+			return m.showStatusMessage(pagerStatusMessage{"Cannot open " + link.dest + " in shell mode", true}), true
+		}
 		if err := openExternal(link.dest); err != nil {
 			return m.showStatusMessage(pagerStatusMessage{"Cannot open " + link.dest, true}), true
 		}
@@ -905,6 +910,11 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 			target = filepath.Join(filepath.Dir(m.currentDocument.localPath), pathPart)
 		}
 		target = filepath.Clean(target)
+		if !m.common.cfg.servedPath(target) {
+			// Outside the shell root (design B17): the link
+			// does not resolve.
+			return m.showStatusMessage(pagerStatusMessage{"Cannot open " + link.dest, true}), true
+		}
 		info, err := os.Stat(target)
 		if err != nil || info.IsDir() || !utils.IsMarkdownFile(target) {
 			return m.showStatusMessage(pagerStatusMessage{"Cannot open " + link.dest, true}), true
@@ -957,6 +967,11 @@ func (m *pagerModel) openRemoteCmd(rawURL string, bypassCache bool) tea.Cmd {
 // (design B3). A fragment on the destination lands through the
 // pending-anchor machinery, as a cross-file follow does.
 func (m *pagerModel) followWebLink(dest string) (tea.Cmd, bool) {
+	if !m.common.cfg.webAllowed() {
+		// Web fetching is off in shell mode unless shell_web
+		// enables it (design B17).
+		return m.showStatusMessage(pagerStatusMessage{"Web fetching is disabled in shell mode", true}), true
+	}
 	pathPart, frag := splitFragment(dest)
 	if frag != "" {
 		m.pendingAnchor = frag
@@ -987,6 +1002,9 @@ func (m *pagerModel) followFromRemote(link docLink) (tea.Cmd, bool) {
 				"Cannot open " + dest + " from a remote document", true,
 			}), true
 		default:
+			if m.common.cfg.ShellMode {
+				return m.showStatusMessage(pagerStatusMessage{"Cannot open " + dest + " in shell mode", true}), true
+			}
 			if err := openExternal(dest); err != nil {
 				return m.showStatusMessage(pagerStatusMessage{"Cannot open " + dest, true}), true
 			}
@@ -1233,6 +1251,11 @@ func (m *pagerModel) selectFirstLinkAt(yoff int) {
 
 // openFileCmd loads a local markdown file for the pager.
 func (m *pagerModel) openFileCmd(path, note string) tea.Cmd {
+	if !m.common.cfg.servedPath(path) {
+		// Confinement (design B17): history restores and
+		// follows alike stop at the root boundary.
+		return m.showStatusMessage(pagerStatusMessage{"Cannot open " + path, true})
+	}
 	md := markdown{localPath: path, Note: note}
 	return func() tea.Msg {
 		data, err := os.ReadFile(path)
@@ -1358,6 +1381,10 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			m.viewport.HalfPageUp()
 
 		case "e":
+			if m.common.cfg.ShellMode {
+				// The editor is a shell escape (design B17).
+				return m, m.showStatusMessage(pagerStatusMessage{"Editing is disabled in shell mode", true})
+			}
 			if m.remoteBase != "" {
 				return m, m.showStatusMessage(pagerStatusMessage{"Cannot edit a remote document", true})
 			}
@@ -1411,6 +1438,11 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 
 		case "s":
+			if m.common.cfg.ShellMode {
+				// Save As must not write in shell mode
+				// (design B17).
+				return m, m.showStatusMessage(pagerStatusMessage{"Save As is disabled in shell mode", true})
+			}
 			// Save As (design B16): write the document as
 			// source Markdown or rendered text.
 			m.openSaveAs()
@@ -1543,6 +1575,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 		}
 		m.loads().end(msg.loadID)
+		if m.common.cfg.ShellMode {
+			return m, m.showStatusMessage(pagerStatusMessage{"Cannot open " + msg.url + " in shell mode", true})
+		}
 		if err := openExternal(msg.url); err != nil {
 			return m, m.showStatusMessage(pagerStatusMessage{"Cannot open " + msg.url, true})
 		}

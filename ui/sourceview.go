@@ -170,6 +170,9 @@ func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.copySelection()
 		}
 	case "s":
+		if m.common.cfg.ShellMode {
+			return m.showStatusMessage(pagerStatusMessage{"Save As is disabled in shell mode", true})
+		}
 		// Save As (design B16), defaulting to source form
 		// here.
 		m.openSaveAs()
