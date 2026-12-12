@@ -1638,6 +1638,86 @@ link build. Tests in `ui/saveas_test.go` and
 `ui/breadcrumb_test.go`. The release is zogg 2.2.0; no git
 tag before acceptance.
 
+## v2.3.0 — Source copy, login shell, search (backlog B10, B17, B15)
+
+Three items collapsed into one release at Paulo's order
+(Dec 12, 2026).
+
+Source copy (B10, design settled Dec 12, 2026): the selection
+gesture and visuals are unchanged; copy-on-release copies
+rendered text as before, releasing with Shift held copies the
+Markdown source, and `Y` with a selection active does the
+same as the fallback for terminals that seize Shift+mouse.
+The status bar confirms `copied N source lines`. The mapping
+is structural and whole-source-line: a rendered-line to
+source-range map is built at render time (`ui/sourcemap.go`)
+from the segmented renderer's segment ranges, monotonic word
+alignment within prose segments (generated words — table
+borders, image prefixes — skipped by confirmation scoring),
+code segments mapping to their whole fence, and mermaid art
+mapping through the substitution to the original mermaid
+fence. A selection expands to the union of the source ranges
+it touches: fences whole even when barely touched, table
+rows verbatim and only the selected rows (no header
+prepended), headings with their `#` in original case, links
+as their whole source line with destination, images as their
+`![alt](url)` line. All source, nothing rendered; nothing
+selectable is unmappable. Remote and piped documents map
+against the fetched/converted or piped Markdown; source view
+is unchanged. Frontmatter is outside the rendered body and
+so outside the map. Tests in `ui/sourcemap_test.go`.
+
+Login shell (B17, route settled Dec 12, 2026): zogg as a
+user's login shell under the system sshd — no built-in
+server, no anonymous access; sshd does transport,
+authentication and PTY allocation. Shell mode enters via
+`--shell` (ForceCommand, authorized_keys `command=`) or a
+login-shell argv0 (`-zogg`); a `-c` command request is
+refused in main with one browse-only line and exit 1.
+Confinement (`ui/shell.go`): root from `shell_root`, default
+the home directory; paths are resolved through symlinks and
+checked at the listing, at link-follow and at history
+restore; hidden files and directories are not shown; links
+outside the root do not resolve. Restrictions: editor and
+Save As disabled, OS-opener hand-offs inert, external
+renderers off unless `shell_renderers: true`, web fetching
+off unless `shell_web: true` (Paulo directed it enabled in
+the setup to be created). Quit and Ctrl+C confirm
+`Log off? y/N`; print-location-on-exit is suppressed;
+resume and history persist in the user's own
+`~/.config/zogg`, a saved stop outside the root not resumed
+into; start is the browser over the root or the
+`shell_start` document. The three sshd setups are documented
+in the README; the `shell_*` keys in the default config.
+Account creation on lifthrasir follows delivery. Tests in
+`ui/shell_test.go` and `shell_test.go`.
+
+Search (B15, settled Dec 9 and Dec 12, 2026): `/` opens a
+bottom input line with incremental highlighting as typed —
+every occurrence on a yellow ground, the current one green
+bold — Enter confirms to the nearest occurrence at or after
+the current view, Esc from the input cancels restoring the
+pre-search scroll and pan. `n`/`N` step while active, wrap
+with a `Search wrapped` status notice; the status bar shows
+`3/17` and the string; no occurrences reports and changes
+nothing. Smart-case: an all-lowercase query matches any case,
+a query with capitals is case-sensitive. The string is
+remembered for the session and pre-fills the next `/`;
+leaving the document clears the active search, the string
+kept; starting a search clears any text selection, and a
+text selection paints over highlights. Esc precedence:
+load-cancel, input-cancel, active-search clear, source-view
+exit, history Previous (a showing status message dismisses
+before the search clears). Search works in source view over
+the source text; toggling view clears it. Breadcrumb and
+navbar are unchanged, occurrence jumps update the current
+section as any scroll does, and an off-window occurrence
+auto-pans minimally. Jumps are not history stops. The search
+is over rendered text including code blocks; hidden link
+destinations are not searched. Tests in `ui/search_test.go`.
+
+The release is zogg 2.3.0; no git tag before acceptance.
+
 ## Commands
 
 ```

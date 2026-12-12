@@ -2006,6 +2006,8 @@ func (m pagerModel) helpView() (s string) {
 	s += "t        toc panel           " + "shift+wheel pan sideways" + "\n"
 	s += "v        view source         " + "esc      cancel loading" + "\n"
 	s += "s        save as             " + "tab      toggle save form" + "\n"
+	s += "/        search              " + "n/N      next/previous match" + "\n"
+	s += "Y        copy source         " + "shift+drag-release copy source" + "\n"
 
 	s = indent(s, 2)
 

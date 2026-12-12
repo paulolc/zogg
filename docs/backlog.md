@@ -26,14 +26,6 @@ Still to be implemented:
 - **B8 — Sidenotes:** Tufte-style margin notes; source syntax
   under discussion — standard footnotes `[^label]`, or Paulo's
   `[&label]` with `[&>right]` / `[&<left]` side markers.
-- **B10 — Source copy:** copy a selection's Markdown source
-  rather than its rendering (Shift on release, or `Y`;
-  design settled Dec 12, 2026).
-- **B15 — In-page search:** `/` finds text in the rendered
-  page, highlights every occurrence, `n`/`N` move between them.
-- **B17 — SSH login shell:** zogg as a user's login shell
-  under the system sshd; quitting is logoff, with confirmation
-  (route settled Dec 12, 2026).
 - **Also noted:** one-line undescribed items carried from the
   mdh plan (link-catalog diagnostics, `--root` confinement,
   broken-link styling, `--ascii`, `mdh.style`, `mdhed`).
@@ -78,6 +70,12 @@ Already implemented:
 - **B18 — Rename glowex to zogg:** binary, repo, config and
   caches renamed, with first-run migration from the glow-era
   directories (v2.0.0).
+- **B10 — Source copy:** Shift-release or `Y` copies a
+  selection's Markdown source, structurally mapped (v2.3.0).
+- **B15 — In-page search:** `/` incremental search,
+  smart-case, `n`/`N`, source-view search (v2.3.0).
+- **B17 — SSH login shell:** browse-only login shell under
+  system sshd, confined root, logoff confirmation (v2.3.0).
 
 ## Still to be implemented
 
@@ -118,16 +116,6 @@ at the backlog item it belongs to.
   stack? Do markers join the link walk, and what does following one
   do? How do sidenotes share the margin with `max-indent` and with
   B1's panel, which owns the left margin?
-- **B15 (in-page search):** design settled Dec 9 and
-  Dec 12, 2026. Awaiting implementation order.
-- **B17 (zogg as SSH login shell):** route settled Dec 12,
-  2026 — a login shell under the system sshd, not a built-in
-  server; quit confirms, as logoff; web fetching configurable,
-  default off, enabled in the configuration to be set up.
-  Still to confirm: confinement root, `-c` command refusal,
-  and which keys/features shell mode disables (editor, Save
-  As, OS-opener hand-offs, external renderers). Order holds
-  B16 → B10 → B17 → B15; create the `zogg` user at the end.
 
 ### B2 — Collapsible sections and subsections
 
@@ -293,163 +281,6 @@ whether markers join the link walk and what following one does
 (highlight the note? jump in fallback mode only?); interaction
 with `max-indent`, which already competes for the same margin
 space, and with B1's panel on the left.
-
-### B10 — Source copy for a selection
-
-Status: designed (Paulo, Dec 8, 2026, parked low-priority;
-revived and design settled Dec 12, 2026), not yet implemented.
-
-Copy the Markdown source corresponding to a rendered selection,
-instead of the rendered text the v1.3.x selection copies. Raised
-and set aside during the v1.3.1 discussion: the natural gesture,
-Shift+drag, is intercepted by mainstream terminals for their own
-native selection and never reaches the app, so the gesture would
-have to be Ctrl+drag (forwarded by xterm and Windows Terminal, the
-modifier visible in the mouse event). The substantive problem is
-the mapping: rendering wraps lines, inserts section indentation,
-draws table borders, hides link destinations, and uppercases H1
-text, so a rendered range has no exact source counterpart; plain
-paragraphs admit a heuristic match, tables, code blocks, and
-headings degrade or fail. Needs its own design — gesture
-confirmation per terminal, mapping rules, failure behaviour —
-before any implementation.
-
-Settled (Paulo, Dec 12, 2026). B19 changed the landscape:
-source-view selection already copies Markdown verbatim, so B10
-is only about selecting in the rendered view and receiving
-source. Paulo's rulings: **gesture and visuals of selection
-stay exactly the same**; granularity may be coarse; a
-selection covering part of a fenced block copies the **entire
-block**; tables may be **partially copied by rows, rows only**;
-**all source, nothing rendered** in the copy. Copy form is
-chosen at release: **releasing the mouse button with Shift
-held copies the Markdown source**; releasing without Shift
-copies rendered text, as today. `Y` with a selection active
-also copies source (terminal-independent fallback, mirroring
-`y`); status bar confirms `copied N source lines`.
-
-Mapping is structural, whole-source-line granularity: a
-rendered selection expands to the union of source blocks/lines
-it touches. Fenced blocks (code and mermaid art alike) expand
-to the whole fence. Table body rows map one-to-one to source
-rows — selected rows verbatim, no header prepended; frame
-borders and the header separator are generated and attach to
-the table. Generated blank lines attach to the adjacent
-block. Images map to their `![alt](url)` source line;
-headings to their `#` line in original case; links to their
-whole source line, destination included. Frontmatter is not
-rendered or selectable. With block expansion nothing
-selectable is unmappable, so there is no failure path and
-rendered text is never silently substituted. Remote/piped
-documents map against the fetched/converted Markdown. In
-source view, selection and `Y` behave as today.
-
-Open risk to verify in implementation: whether Paulo's
-terminal forwards a Shift-modified release when the press and
-drag were unshifted (some terminals seize Shift+mouse for
-native selection mid-drag). If it does not, `Y` is the
-gesture and Shift-release is best-effort where supported.
-
-### B15 — In-page search (`/`)
-
-Status: proposed (Paulo, Dec 9, 2026; questions settled the
-same day, Paulo accepting Ada's recommendations).
-
-Pressing `/` opens a dialog to input a search string; confirming
-it searches the open document, highlights every occurrence in
-the rendered page, and next/previous keys step through the
-occurrences, scrolling each into view — the vim/less pattern.
-
-Working description: `/` opens the input (a bottom input line,
-in the status area); typing edits the string, Enter confirms and
-searches, Esc cancels and restores the previous state. The
-search runs over the document's rendered text — what is on the
-page is what is searched, code blocks included, hidden link
-destinations excluded. Occurrences are painted through the same
-fragment-styling machinery as links and the text selection, in a
-style distinct from both; the current occurrence is
-distinguished from the rest (as the selected link is
-distinguished from unselected ones). Next/previous move the
-current occurrence and scroll it into view; the status bar
-shows the position (`3/17`) and the search string. A search with
-no occurrences reports so in the status bar and changes nothing.
-
-Settled (Paulo, Dec 9, 2026): the dialog is the bottom input
-line. Search is incremental — occurrences highlight as the
-string is typed; Enter confirms and moves to the nearest
-occurrence at or after the current view, and Esc from the input
-cancels and restores the pre-search state. Next/previous are
-`n`/`N`, live for as long as a search is active; Esc with an
-active search clears the search first, before it can mean
-history Previous (the standing dismiss-first pattern). Case is
-smart-case: insensitive unless the string contains an uppercase
-letter. Movement wraps around at the first/last occurrence,
-with a status notice when it wraps. Highlights are
-per-document; the search string is remembered for the session
-and pre-fills the next `/`. Search jumps are not history stops.
-
-Settled further (Paulo, Dec 12, 2026, accepting Ada's
-recommendations):
-
-- Leaving the document clears the active search (highlights
-  and `n`/`N`); only the string is remembered, pre-filling the
-  next `/`. Returning via history starts clean.
-- Starting a search clears any text selection (standing rule);
-  while the input is open, keys edit the input, not the walk.
-- Esc precedence: load-cancel, then search-input cancel, then
-  active-search clear, then source-view exit, then history
-  Previous — one layer per Esc.
-- Search works in source view over the source text as shown;
-  toggling back to rendered clears it.
-- Occurrence styling is distinct from links and selection,
-  current occurrence distinguished; a text selection over
-  highlights wins visually, search persists underneath.
-- Breadcrumb/navbar unchanged; occurrence jumps update the
-  current section as scrolling does; navbar walk entry during
-  an active search is allowed and search persists.
-- An off-window occurrence auto-pans minimally, as an
-  off-window link selection does.
-
-### B17 — zogg as an SSH login shell
-
-Status: proposed (Paulo, Dec 9, 2026); route settled
-Dec 12, 2026, remaining design points to confirm.
-
-Settled (Paulo, Dec 12, 2026): zogg runs as a shell when a
-user logs in over SSH — not a full-fledged built-in server.
-The system sshd does transport, authentication and PTY
-allocation. Quitting zogg is effectively logoff, so quit
-asks for confirmation. Web fetching (B3) in shell mode is
-optional and configurable, default off; Paulo directed that
-it be added enabled in the configuration set up for this,
-and that a user `zogg` be created with zogg as its default
-shell. Sequencing settled Dec 12, 2026: order holds (B16, B10,
-B17, B15); create the `zogg` account at the end, once shell
-mode exists — Paulo: "you can create the zogg user in the
-end".
-
-Proposed, not yet confirmed by Paulo: invocation via the
-login-shell field in `/etc/passwd` (listed in `/etc/shells`),
-sshd `ForceCommand`, or `command=` in `authorized_keys`, all
-landing in the same shell mode (`--shell` flag or `-zogg`
-argv0); `zogg -c <command>` (exec/scp requests) refused with
-a browse-only message; root configured in the user's
-`zogg.yml` (`shell_root`, default home), navigation confined
-to it with symlinks resolved and checked, hidden files not
-shown, links outside the root not resolving; editor key,
-Save As (B16) and OS-opener hand-offs disabled, external
-renderers following config but defaulting off; print location
-on exit suppressed; resume/history persistence as local, in
-the user's own `~/.config/zogg`; start at the file browser
-over the root, or a configured `shell_start` document.
-
-Considered and set aside Dec 12, 2026: a built-in SSH server
-(Charm's wish library) with optional no-auth public browsing.
-That was the original Dec 9 framing — `zogg serve --root
-<dir> --addr :<port>`, anonymous sessions leaving no on-disk
-state, session/idle/rate bounds — and it remains the only
-route to public no-auth access, which the login-shell route
-does not offer.
 
 ### Also noted (from the mdh plan; one line each, undescribed)
 
@@ -1486,4 +1317,191 @@ fallback in 2.0.0 and dropped in 2.1.0. No compatibility
 shim. The glamour fork keeps its name and module path.
 Historical documents keep saying glowex where they describe
 the past.
+
+### B10 — Source copy for a selection
+
+Status: done (v2.3.0, Dec 12, 2026; proposed Dec 8, 2026,
+parked, revived and design settled Dec 12, 2026).
+
+Copy the Markdown source corresponding to a rendered selection,
+instead of the rendered text the v1.3.x selection copies. Raised
+and set aside during the v1.3.1 discussion: the natural gesture,
+Shift+drag, is intercepted by mainstream terminals for their own
+native selection and never reaches the app, so the gesture would
+have to be Ctrl+drag (forwarded by xterm and Windows Terminal, the
+modifier visible in the mouse event). The substantive problem is
+the mapping: rendering wraps lines, inserts section indentation,
+draws table borders, hides link destinations, and uppercases H1
+text, so a rendered range has no exact source counterpart; plain
+paragraphs admit a heuristic match, tables, code blocks, and
+headings degrade or fail. Needs its own design — gesture
+confirmation per terminal, mapping rules, failure behaviour —
+before any implementation.
+
+Settled (Paulo, Dec 12, 2026). B19 changed the landscape:
+source-view selection already copies Markdown verbatim, so B10
+is only about selecting in the rendered view and receiving
+source. Paulo's rulings: **gesture and visuals of selection
+stay exactly the same**; granularity may be coarse; a
+selection covering part of a fenced block copies the **entire
+block**; tables may be **partially copied by rows, rows only**;
+**all source, nothing rendered** in the copy. Copy form is
+chosen at release: **releasing the mouse button with Shift
+held copies the Markdown source**; releasing without Shift
+copies rendered text, as today. `Y` with a selection active
+also copies source (terminal-independent fallback, mirroring
+`y`); status bar confirms `copied N source lines`.
+
+Mapping is structural, whole-source-line granularity: a
+rendered selection expands to the union of source blocks/lines
+it touches. Fenced blocks (code and mermaid art alike) expand
+to the whole fence. Table body rows map one-to-one to source
+rows — selected rows verbatim, no header prepended; frame
+borders and the header separator are generated and attach to
+the table. Generated blank lines attach to the adjacent
+block. Images map to their `![alt](url)` source line;
+headings to their `#` line in original case; links to their
+whole source line, destination included. Frontmatter is not
+rendered or selectable. With block expansion nothing
+selectable is unmappable, so there is no failure path and
+rendered text is never silently substituted. Remote/piped
+documents map against the fetched/converted Markdown. In
+source view, selection and `Y` behave as today.
+
+Open risk to verify in implementation: whether Paulo's
+terminal forwards a Shift-modified release when the press and
+drag were unshifted (some terminals seize Shift+mouse for
+native selection mid-drag). If it does not, `Y` is the
+gesture and Shift-release is best-effort where supported.
+
+As built (v2.3.0): Shift held at mouse release copies source;
+`Y` with a selection active does the same; status bar confirms
+`copied N source lines`. The map is built at render time:
+segment ranges from the segmented renderer, monotonic word
+alignment within prose segments, code segments mapping to
+their whole fence, mermaid art mapping through the
+substitution to the original mermaid fence. Selection expands
+to the union of touched source ranges, fences whole, table
+rows verbatim only. Whether Paulo's terminal forwards a
+Shift-modified release remains his test; `Y` is the fallback.
+
+### B15 — In-page search (`/`)
+
+Status: done (v2.3.0, Dec 12, 2026; proposed Dec 9, 2026,
+design settled Dec 9 and Dec 12, 2026).
+
+Pressing `/` opens a dialog to input a search string; confirming
+it searches the open document, highlights every occurrence in
+the rendered page, and next/previous keys step through the
+occurrences, scrolling each into view — the vim/less pattern.
+
+Working description: `/` opens the input (a bottom input line,
+in the status area); typing edits the string, Enter confirms and
+searches, Esc cancels and restores the previous state. The
+search runs over the document's rendered text — what is on the
+page is what is searched, code blocks included, hidden link
+destinations excluded. Occurrences are painted through the same
+fragment-styling machinery as links and the text selection, in a
+style distinct from both; the current occurrence is
+distinguished from the rest (as the selected link is
+distinguished from unselected ones). Next/previous move the
+current occurrence and scroll it into view; the status bar
+shows the position (`3/17`) and the search string. A search with
+no occurrences reports so in the status bar and changes nothing.
+
+Settled (Paulo, Dec 9, 2026): the dialog is the bottom input
+line. Search is incremental — occurrences highlight as the
+string is typed; Enter confirms and moves to the nearest
+occurrence at or after the current view, and Esc from the input
+cancels and restores the pre-search state. Next/previous are
+`n`/`N`, live for as long as a search is active; Esc with an
+active search clears the search first, before it can mean
+history Previous (the standing dismiss-first pattern). Case is
+smart-case: insensitive unless the string contains an uppercase
+letter. Movement wraps around at the first/last occurrence,
+with a status notice when it wraps. Highlights are
+per-document; the search string is remembered for the session
+and pre-fills the next `/`. Search jumps are not history stops.
+
+Settled further (Paulo, Dec 12, 2026, accepting Ada's
+recommendations):
+
+- Leaving the document clears the active search (highlights
+  and `n`/`N`); only the string is remembered, pre-filling the
+  next `/`. Returning via history starts clean.
+- Starting a search clears any text selection (standing rule);
+  while the input is open, keys edit the input, not the walk.
+- Esc precedence: load-cancel, then search-input cancel, then
+  active-search clear, then source-view exit, then history
+  Previous — one layer per Esc.
+- Search works in source view over the source text as shown;
+  toggling back to rendered clears it.
+- Occurrence styling is distinct from links and selection,
+  current occurrence distinguished; a text selection over
+  highlights wins visually, search persists underneath.
+- Breadcrumb/navbar unchanged; occurrence jumps update the
+  current section as scrolling does; navbar walk entry during
+  an active search is allowed and search persists.
+- An off-window occurrence auto-pans minimally, as an
+  off-window link selection does.
+
+As built (v2.3.0): as settled above. Occurrences paint on a
+yellow ground, the current one green bold; the input line
+shows the live count; wrap reports `Search wrapped` in the
+status bar. Esc layers: load-cancel, input-cancel,
+active-search clear, source-view exit, history Previous (a
+showing status message still dismisses before the search
+clears).
+
+### B17 — zogg as an SSH login shell
+
+Status: done (v2.3.0, Dec 12, 2026; proposed Dec 9, 2026,
+route settled Dec 12, 2026). The `zogg` account on lifthrasir
+is created after delivery, as settled.
+
+Settled (Paulo, Dec 12, 2026): zogg runs as a shell when a
+user logs in over SSH — not a full-fledged built-in server.
+The system sshd does transport, authentication and PTY
+allocation. Quitting zogg is effectively logoff, so quit
+asks for confirmation. Web fetching (B3) in shell mode is
+optional and configurable, default off; Paulo directed that
+it be added enabled in the configuration set up for this,
+and that a user `zogg` be created with zogg as its default
+shell. Sequencing settled Dec 12, 2026: order holds (B16, B10,
+B17, B15); create the `zogg` account at the end, once shell
+mode exists — Paulo: "you can create the zogg user in the
+end".
+
+Design as built (v2.3.0): invocation via the
+login-shell field in `/etc/passwd` (listed in `/etc/shells`),
+sshd `ForceCommand`, or `command=` in `authorized_keys`, all
+landing in the same shell mode (`--shell` flag or `-zogg`
+argv0); `zogg -c <command>` (exec/scp requests) refused with
+a browse-only message; root configured in the user's
+`zogg.yml` (`shell_root`, default home), navigation confined
+to it with symlinks resolved and checked, hidden files not
+shown, links outside the root not resolving; editor key,
+Save As (B16) and OS-opener hand-offs disabled, external
+renderers following config but defaulting off; print location
+on exit suppressed; resume/history persistence as local, in
+the user's own `~/.config/zogg`; start at the file browser
+over the root, or a configured `shell_start` document.
+
+Considered and set aside Dec 12, 2026: a built-in SSH server
+(Charm's wish library) with optional no-auth public browsing.
+That was the original Dec 9 framing — `zogg serve --root
+<dir> --addr :<port>`, anonymous sessions leaving no on-disk
+state, session/idle/rate bounds — and it remains the only
+route to public no-auth access, which the login-shell route
+does not offer.
+
+As built (v2.3.0): `--shell` flag or login-shell argv0;
+`-c` refused in main with a browse-only line and exit 1;
+`shell_root`/`shell_start`/`shell_web`/`shell_renderers`
+config keys documented in the default config; confinement
+checks resolved paths and hidden components at listing,
+follow and history-restore; editor, Save As and OS-opener
+inert; quit (and Ctrl+C) confirm `Log off? y/N`;
+print-on-exit suppressed; README documents the three sshd
+setups. Account creation is Ada's step after delivery.
 
