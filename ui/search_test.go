@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"fmt"
 	"strings"
 	"testing"
@@ -181,3 +182,36 @@ func TestSearchClearsTextSelection(t *testing.T) {
 	}
 }
 
+
+// Typing in the search input must not trip the top-level q/h
+// keys (found by PTY: "alpha" unloaded the document on h).
+func TestSearchTypingOwnsKeyboard(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/doc.md"
+	if err := os.WriteFile(path, []byte("# T\n\nalpha beta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{GlamourEnabled: true, GlamourStyle: "dark", Path: path, Resume: false}
+	m := newModel(cfg, "").(model)
+	m.common.width, m.common.height = 100, 24
+	m.pager.setSize(100, 24)
+	b, err := glamourRender(m.pager, "# T\n\nalpha beta\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.pager.onContentRendered(contentRenderedMsg{
+		content: b.content, links: b.links, anchors: b.anchors,
+		headings: b.headings, margin: b.margin,
+		srcMap: b.srcMap, srcLines: b.srcLines, width: m.pager.viewport.Width(),
+	})
+	for _, r := range "/alphaq" {
+		m2, _ := m.Update(key(r))
+		m = m2.(model)
+		if m.state != stateShowDocument {
+			t.Fatalf("typing %q left the document", r)
+		}
+	}
+	if m.pager.search.input.Value() != "alphaq" {
+		t.Errorf("search input = %q, want alphaq", m.pager.search.input.Value())
+	}
+}

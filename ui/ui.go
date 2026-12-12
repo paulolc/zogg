@@ -378,6 +378,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.state == stateShowDocument && (m.pager.saveAs != nil || (m.pager.search != nil && m.pager.search.editing)) &&
+			msg.String() != "ctrl+c" {
+			// A modal bottom input (Save As B16, search B15)
+			// owns the keyboard: typed q/h must not quit or
+			// unload the document. Ctrl+C still quits (or
+			// confirms logoff) below.
+			var cmd tea.Cmd
+			m.pager, cmd = m.pager.update(msg)
+			return m, cmd
+		}
 		switch msg.String() {
 		case "esc":
 			if m.stash.viewState == stashStateLoadingDocument {
