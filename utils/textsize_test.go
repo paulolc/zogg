@@ -152,6 +152,12 @@ func TestDetectTextSizingEnvOverride(t *testing.T) {
 	if !TextSizingEnabled() {
 		t.Error("expected detection to be forced on")
 	}
+	// The pre-rename GLOW_ spelling was dropped in 2.1.0.
+	t.Setenv("ZOGG_TEXT_SIZING", "")
+	t.Setenv("GLOW_TEXT_SIZING", "on")
+	if TextSizingEnabled() {
+		t.Error("GLOW_TEXT_SIZING still honoured after 2.1.0")
+	}
 }
 
 func TestGlamourStyleTextSizing(t *testing.T) {
@@ -178,9 +184,16 @@ func TestGlamourStyleTextSizing(t *testing.T) {
 	}
 
 	textSizingDetected = sync.OnceValue(detectTextSizing)
-	// The pre-rename spelling is honoured as a fallback (2.0.0).
+	// The pre-rename GLOW_ spelling was dropped in 2.1.0:
+	// it no longer enables sizing.
 	t.Setenv("ZOGG_TEXT_SIZING", "")
 	t.Setenv("GLOW_TEXT_SIZING", "on")
+	if out := render(t); strings.Contains(out, markerPrefix) {
+		t.Errorf("GLOW_TEXT_SIZING still honoured after 2.1.0, got %q", out)
+	}
+
+	textSizingDetected = sync.OnceValue(detectTextSizing)
+	t.Setenv("ZOGG_TEXT_SIZING", "on")
 	out := render(t)
 	if strings.Contains(out, markerOpen(1)) {
 		t.Errorf("expected no H1 markers (background color), got %q", out)

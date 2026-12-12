@@ -148,9 +148,13 @@ func newStyles(isDark bool) Styles {
 	s.dividerDot = s.darkGrayFg.SetString(" • ")
 	s.dividerBar = s.darkGrayFg.SetString(" │ ")
 
+	// The logo is reverse video with respect to the status
+	// bar's colours (v2.1.0): the bar's background as its
+	// foreground, the bar's note foreground as its
+	// background — upstream glow's yellow on fuchsia is gone.
 	s.logoStyle = lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#ECFD65")).
-		Background(s.fuchsia).
+		Foreground(statusBarBg).
+		Background(statusBarNoteFg).
 		Bold(true)
 
 	s.stashSpinnerStyle = lipgloss.NewStyle().

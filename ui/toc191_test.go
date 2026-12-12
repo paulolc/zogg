@@ -121,16 +121,15 @@ func TestToc191EntryLandsOnCurrentSection(t *testing.T) {
 		t.Errorf("entered row shows the current-section style under the selection: %q", line)
 	}
 	// Moving the selection off the current entry uncovers the
-	// white, bold, underlined mark on it.
+	// underlined mark on it (v2.1.0: plain underline, no
+	// longer white and bold).
 	m, _ = m.update(kDown)
 	if m.tocSel != cur+1 {
 		t.Fatalf("down in the panel: tocSel = %d, want %d", m.tocSel, cur+1)
 	}
 	line = strings.Split(m.View(), "\n")[row]
-	for _, code := range []string{"\x1b[38;5;255m", "\x1b[1m", "\x1b[4m"} {
-		if !strings.Contains(line, code) {
-			t.Errorf("current row lacks style %q after the selection moved off: %q", code, line)
-		}
+	if !strings.Contains(line, "\x1b[4m") {
+		t.Errorf("current row lacks the underline after the selection moved off: %q", line)
 	}
 	if strings.Contains(line, "\x1b[7m") {
 		t.Errorf("current row still reverse-video after the selection moved off: %q", line)

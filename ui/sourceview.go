@@ -74,6 +74,9 @@ func (m *pagerModel) enterSourceView() {
 	// expand them to the usual stop.
 	m.sourceContent = strings.ReplaceAll(m.documentSource(), "\t", "    ")
 	m.sourceView = true
+	// The breadcrumb bar describes the rendering; its row is
+	// returned while the source shows (design B12).
+	m.applyBreadcrumbSize()
 	m.hoff = 0
 	m.maxLineWidth = widestLineWidth(m.sourceContent)
 	m.refreshContent()
@@ -89,6 +92,10 @@ func (m *pagerModel) exitSourceView() {
 	}
 	m.sourceView = false
 	m.sourceContent = ""
+	// The breadcrumb bar returns with the rendering and
+	// retakes its row (design B12), before the saved position
+	// is restored into the resized viewport.
+	m.applyBreadcrumbSize()
 	if m.savedView != nil {
 		m.selIdx = m.savedView.selIdx
 		m.hoff = m.savedView.hoff

@@ -181,6 +181,12 @@ type pagerModel struct {
 	tocPress    tocPressKind
 	tocPressRow int
 
+	// Breadcrumb bar press (design B12): a press on the bar's
+	// row and the segment it landed on (-1 for none), completed
+	// on release like a panel press.
+	crumbPress    bool
+	crumbPressIdx int
+
 	// Loading state (v1.10.0; ui/loading.go): the tracker is a
 	// pointer shared by every copy of the model. renderCtx is
 	// the in-flight render's context, set by renderCmd and
@@ -207,16 +213,17 @@ func newPagerModel(common *commonModel) pagerModel {
 	vp := viewport.New()
 
 	m := pagerModel{
-		common:      common,
-		state:       pagerStateBrowse,
-		viewport:    vp,
-		selIdx:      -1,
-		histIdx:     -1,
-		tocSel:      -1,
-		tocSavedSel: -1,
-		tocHover:    -1,
-		tocCur:      -2,
-		loadState:   &loadTracker{},
+		common:        common,
+		state:         pagerStateBrowse,
+		viewport:      vp,
+		selIdx:        -1,
+		histIdx:       -1,
+		tocSel:        -1,
+		tocSavedSel:   -1,
+		tocHover:      -1,
+		tocCur:        -2,
+		crumbPressIdx: -1,
+		loadState:     &loadTracker{},
 	}
 	m.initWatcher()
 	return m
@@ -224,13 +231,26 @@ func newPagerModel(common *commonModel) pagerModel {
 
 func (m *pagerModel) setSize(w, h int) {
 	m.viewport.SetWidth(w)
-	m.viewport.SetHeight(h - statusBarHeight)
+	// The breadcrumb bar (design B12) takes a row from the
+	// viewport when it is present; the TOC panel, painted
+	// inside the viewport, shrinks with it.
+	m.viewport.SetHeight(h - statusBarHeight - m.breadcrumbHeight())
 
 	if m.showHelp {
 		if pagerHelpHeight == 0 {
 			pagerHelpHeight = strings.Count(m.helpView(), "\n")
 		}
 		m.viewport.SetHeight(m.viewport.Height() - (statusBarHeight + pagerHelpHeight))
+	}
+}
+
+// applyBreadcrumbSize re-derives the viewport height after a
+// change that can show or hide the breadcrumb bar — a render
+// installing fresh headings, entering or leaving source view
+// (design B12) — so the bar's row is taken or returned at once.
+func (m *pagerModel) applyBreadcrumbSize() {
+	if m.common != nil && m.common.height > 0 {
+		m.setSize(m.common.width, m.common.height)
 	}
 }
 
@@ -385,6 +405,9 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	m.toc = msg.headings
 	m.tocHover = -1 // the entries are a fresh render's (design B1, v1.9.2)
 	m.margin = msg.margin
+	// The breadcrumb bar's presence follows the headings
+	// (design B12): take or return its row.
+	m.applyBreadcrumbSize()
 	if navigated {
 		m.resetTocPanel()
 	}
@@ -1448,7 +1471,14 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 		}
 		if msg.Button == tea.MouseLeft {
-			m.pressAt(msg.X, msg.Y)
+			// The breadcrumb bar's row (design B12) claims
+			// its presses; below it, screen rows translate
+			// into viewport rows past the bar.
+			if m.breadcrumbVisible() && msg.Y == 0 {
+				m.crumbPressAt(msg.X)
+				return m, nil
+			}
+			m.pressAt(msg.X, msg.Y-m.breadcrumbHeight())
 			return m, nil
 		}
 
@@ -1456,16 +1486,34 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.sourceView {
 			return m, nil
 		}
+		if m.crumbPress {
+			// Motion during a breadcrumb press is not a
+			// text drag (design B12).
+			return m, nil
+		}
 		if msg.Button == tea.MouseLeft {
-			m.dragTo(msg.X, msg.Y)
+			// A press-less motion is how some terminals
+			// report the press itself (v1.3.0); on the
+			// breadcrumb row it is a breadcrumb press.
+			if m.breadcrumbVisible() && msg.Y == 0 &&
+				!m.tsel.pressSet && m.tocPress == tocPressNone {
+				m.crumbPressAt(msg.X)
+				return m, nil
+			}
+			m.dragTo(msg.X, msg.Y-m.breadcrumbHeight())
 			return m, nil
 		}
 		if msg.Button == tea.MouseNone {
 			// No-button motion is hover (design B1, v1.9.2):
 			// it marks the table-of-contents entry under the
 			// pointer and does nothing else — no scroll, no
-			// selection pruning.
-			m.tocHoverAt(msg.X, msg.Y)
+			// selection pruning. Over the breadcrumb bar
+			// there is no panel entry to mark.
+			if m.breadcrumbVisible() && msg.Y == 0 {
+				m.tocHover = -1
+				return m, nil
+			}
+			m.tocHoverAt(msg.X, msg.Y-m.breadcrumbHeight())
 			return m, nil
 		}
 
@@ -1473,7 +1521,13 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.sourceView {
 			return m, nil
 		}
-		if cmd, ok := m.releaseAt(msg.X, msg.Y); ok {
+		if m.crumbPress {
+			if cmd, ok := m.crumbReleaseAt(msg.X); ok {
+				return m, cmd
+			}
+			return m, nil
+		}
+		if cmd, ok := m.releaseAt(msg.X, msg.Y-m.breadcrumbHeight()); ok {
 			return m, cmd
 		}
 
@@ -1482,6 +1536,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// viewport, which scrolls vertically. Bubbletea reports the
 	// shift modifier on the wheel message (Mouse.Mod).
 	case tea.MouseWheelMsg:
+		// The wheel over the breadcrumb bar (design B12)
+		// does nothing: the bar is frozen, and the text
+		// under it is not what the pointer is on.
+		if m.breadcrumbVisible() && msg.Y == 0 {
+			return m, nil
+		}
 		// The wheel over the open table-of-contents panel
 		// scrolls the panel alone (design B1); the text never
 		// moves. The panel is hidden in source view (B19).
@@ -1581,6 +1641,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 
 func (m pagerModel) View() string {
 	var b strings.Builder
+	// The breadcrumb bar (design B12) is frozen at the top,
+	// full width, above the viewport whose row it took.
+	if m.breadcrumbVisible() {
+		bar, _ := m.breadcrumbView()
+		fmt.Fprint(&b, bar+"\n")
+	}
 	// The table-of-contents panel is composited over the
 	// viewport's painted lines (design B1), after the pan
 	// transform, so it stays fixed while the text pans.

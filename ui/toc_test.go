@@ -240,15 +240,14 @@ func TestTocHighlightTracksScrolling(t *testing.T) {
 	if cur+1 < len(m.toc) && m.toc[cur+1].line <= top {
 		t.Errorf("entry %d also governs the top line; current = %d is not the deepest", cur+1, cur)
 	}
-	// The highlighted entry is painted white, bold and
-	// underlined (v1.9.1) at its panel row — two rows below
-	// its entry index, past the box's border and padding row.
+	// The current entry is underlined (v2.1.0; white, bold
+	// and underlined in v1.9.1) at its panel row — two rows
+	// below its entry index, past the box's border and title
+	// row.
 	row := cur - m.tocOffset + 2
 	line := strings.Split(m.View(), "\n")[row]
-	for _, code := range []string{"\x1b[38;5;255m", "\x1b[1m", "\x1b[4m"} {
-		if !strings.Contains(line, code) {
-			t.Errorf("panel row %d lacks the current-section style %q: %q", row, code, line)
-		}
+	if !strings.Contains(line, "\x1b[4m") {
+		t.Errorf("panel row %d lacks the current-section underline: %q", row, line)
 	}
 	if !strings.Contains(plainOf(line), m.toc[cur].text) {
 		t.Errorf("panel row %d = %q, want the current entry %q", row, plainOf(line), m.toc[cur].text)

@@ -25,7 +25,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   target document, and http(s) links load in the pager — HTML converted
   to Markdown by an external converter you configure.
 - A table-of-contents side panel tracks the visible section and is
-  itself walkable.
+  itself walkable; a breadcrumb bar at the top shows the heading
+  chain governing the visible text, nearest heading first
+  (`breadcrumb: false` disables it).
 - Horizontal panning (`less -S` style) for wide tables, code and
   diagrams; Mermaid blocks render as text art through an external
   renderer (figurehead by default).

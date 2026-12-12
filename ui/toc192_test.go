@@ -435,26 +435,30 @@ func TestToc192EmptyAreaClickCollapses(t *testing.T) {
 
 // --- item 7: hover ---
 
-func TestToc192HoverDoubleUnderline(t *testing.T) {
+func TestToc192HoverBolds(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
 	hover := func(m pagerModel, x, y int) pagerModel {
 		m, _ = m.update(tea.MouseMotionMsg{X: x, Y: y, Button: tea.MouseNone})
 		return m
 	}
 	// Entry row 2 on screen row 4 (Beta, below the current
-	// section): a plain entry gaining the double underline.
+	// section): a plain entry gaining the hover bold (v2.1.0;
+	// a double underline in v1.9.2).
 	m = hover(m, 5, 4)
 	if m.tocHover != 2 {
 		t.Fatalf("tocHover = %d, want entry 2", m.tocHover)
 	}
-	if line := strings.Split(m.View(), "\n")[4]; !strings.Contains(line, "\x1b[4:2m") {
-		t.Errorf("the hovered entry's row lacks the double underline: %q", line)
+	if line := strings.Split(m.View(), "\n")[4]; !strings.Contains(line, tocHoverStyleOn) {
+		t.Errorf("the hovered entry's row lacks the hover bold: %q", line)
+	}
+	if line := strings.Split(m.View(), "\n")[4]; strings.Contains(line, "\x1b[4:2m") {
+		t.Errorf("the hovered entry's row still double-underlines: %q", line)
 	}
 	if m.tocSel != -1 || m.selIdx != -1 {
 		t.Errorf("hover moved a selection (tocSel=%d selIdx=%d)", m.tocSel, m.selIdx)
 	}
-	// The current section's entry: white and bold, its single
-	// underline doubled. Scroll first so a current section
+	// The current section's entry hovered: bold plus its
+	// underline (v2.1.0). Scroll first so a current section
 	// exists, then hover its row.
 	s := renderTocPager(t, tocLongBody(12), 300, 14)
 	for i := 0; i < 3; i++ {
@@ -469,16 +473,16 @@ func TestToc192HoverDoubleUnderline(t *testing.T) {
 	if s.tocHover != cur {
 		t.Fatalf("tocHover = %d, want the current entry %d", s.tocHover, cur)
 	}
-	if line := strings.Split(s.View(), "\n")[row]; !strings.Contains(line, tocCurrentHoverStyle) {
-		t.Errorf("the hovered current entry lacks the double-underline style: %q", line)
+	if line := strings.Split(s.View(), "\n")[row]; !strings.Contains(line, tocCurrentHoverOn) {
+		t.Errorf("the hovered current entry lacks bold plus underline: %q", line)
 	}
 	// Off the panel, the hover clears.
 	m = hover(m, 120, 4)
 	if m.tocHover != -1 {
 		t.Errorf("tocHover = %d over the text, want -1", m.tocHover)
 	}
-	if line := strings.Split(m.View(), "\n")[4]; strings.Contains(line, "\x1b[4:2m") {
-		t.Errorf("a double underline survived the pointer leaving: %q", line)
+	if got := m.tocEntryText(2, m.tocPanelWidth()-4); strings.Contains(got, "\x1b[1m") {
+		t.Errorf("the hover bold survived the pointer leaving: %q", got)
 	}
 	// A collapsed panel has no hover.
 	n := renderTocPager(t, tocBody, 100, 24)

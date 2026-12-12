@@ -56,6 +56,7 @@ var (
 	panIndicatorR    string
 	panIndicatorL    string
 	tocMinMargin     int
+	breadcrumb       bool
 	showAllFiles     bool
 	showLineNumbers  bool
 	preserveNewLines bool
@@ -198,6 +199,7 @@ func validateOptions(cmd *cobra.Command) error {
 	panIndicatorR = viper.GetString("pan_indicator_right")
 	panIndicatorL = viper.GetString("pan_indicator_left")
 	tocMinMargin = viper.GetInt("toc_min_margin")
+	breadcrumb = viper.GetBool("breadcrumb")
 	mouse = viper.GetBool("mouse")
 	pager = viper.GetBool("pager")
 	tui = viper.GetBool("tui")
@@ -457,6 +459,7 @@ func runTUI(path string, content string) error {
 	cfg.PanIndicatorRight = panIndicatorR
 	cfg.PanIndicatorLeft = panIndicatorL
 	cfg.TocMinMargin = tocMinMargin
+	cfg.Breadcrumb = breadcrumb
 	cfg.EnableMouse = mouse
 	cfg.PreserveNewLines = preserveNewLines
 
@@ -547,16 +550,17 @@ func init() {
 	viper.SetDefault("pan_indicator_right", " >")
 	viper.SetDefault("pan_indicator_left", "< ")
 	viper.SetDefault("toc_min_margin", 50)
+	viper.SetDefault("breadcrumb", true)
 
 	rootCmd.AddCommand(configCmd, manCmd)
 }
 
 func tryLoadConfigFromDefaultPlaces() {
-	// zogg (v2.0.0 rename, design B18): honour GLOW_-prefixed
-	// environment variables as a fallback, and copy the
-	// glow-era config/state/caches into their zogg homes
-	// before anything reads them.
-	applyLegacyEnvFallback()
+	// zogg (v2.0.0 rename, design B18): copy the glow-era
+	// config/state/caches into their zogg homes before
+	// anything reads them. The GLOW_ environment fallback
+	// that 2.0.0 honoured was dropped in 2.1.0, as scheduled:
+	// ZOGG_ is the only prefix.
 
 	scope := gap.NewScope(gap.User, "zogg")
 	dirs, err := scope.ConfigDirs()

@@ -116,27 +116,3 @@ func TestMigrateLegacyDirsPartial(t *testing.T) {
 		t.Errorf("config invented: %v", err)
 	}
 }
-
-// TestLegacyEnvFallback: GLOW_ spellings fill unset ZOGG_
-// variables and never override set ones.
-func TestLegacyEnvFallback(t *testing.T) {
-	t.Setenv("GLOW_WIDTH", "100")
-	t.Setenv("GLOW_STYLE", "dark")
-	t.Setenv("ZOGG_STYLE", "light")
-	// Ensure the ZOGG_ target starts unset regardless of the
-	// ambient environment.
-	if v, ok := os.LookupEnv("ZOGG_WIDTH"); ok {
-		t.Setenv("ZOGG_WIDTH", v)
-		_ = os.Unsetenv("ZOGG_WIDTH")
-		defer func() { _ = os.Setenv("ZOGG_WIDTH", v) }()
-	}
-
-	applyLegacyEnvFallback()
-
-	if got := os.Getenv("ZOGG_WIDTH"); got != "100" {
-		t.Errorf("ZOGG_WIDTH = %q, want fallback 100", got)
-	}
-	if got := os.Getenv("ZOGG_STYLE"); got != "light" {
-		t.Errorf("ZOGG_STYLE = %q, want set value to win", got)
-	}
-}

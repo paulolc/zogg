@@ -43,6 +43,9 @@ html_converter: ""
 html_converter_timeout: 15
 # print the full path or address being shown to stdout after quitting
 print_location_on_exit: true
+# breadcrumb bar at the top of the pager: the heading chain of the visible
+# text, nearest heading first (false disables)
+breadcrumb: true
 `
 
 var configCmd = &cobra.Command{

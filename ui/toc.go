@@ -47,6 +47,14 @@ import (
 // as Esc-dismiss does. An entry under the mouse is
 // double-underlined.
 //
+// v2.1.0 refinements (Paulo, Dec 12, 2026): a "Table of
+// Contents" title sits in the box's top padding row, entries
+// scrolling beneath it; the marks change — hover bolds (the
+// double underline goes), the walk entry is inverse video, and
+// the current section, when not under the walk, is underlined
+// plainly. Inverse wins outright where marks combine; hover
+// over the current section is bold plus underline.
+//
 // v1.9.3 refinements: on Left, the horizontal pan has priority
 // over entering the panel — the walk enters only at the pan's
 // left limit, so a rightward pan can always be undone by
@@ -98,6 +106,11 @@ const (
 	tocPressBlank
 	tocPressDismiss
 	tocPressHandle
+	// tocPressTitle is a press on the panel's "Table of
+	// Contents" title row (v2.1.0): claimed, and a no-op —
+	// the title is not empty area, so it does not collapse
+	// the panel.
+	tocPressTitle
 )
 
 // tocMinMargin resolves the panel's default-open threshold:
@@ -502,6 +515,9 @@ func (m *pagerModel) tocPressAt(x, y int) bool {
 		switch {
 		case m.tocHandleAt(x, y):
 			m.tocPress = tocPressHandle
+		case m.tocPanelWidth() >= 5 && y == 1 && x > 0 && x < m.tocPanelWidth()-1:
+			// The title row (v2.1.0): claimed, a no-op.
+			m.tocPress = tocPressTitle
 		case m.tocPanelWidth() >= 5 && (x == 0 || x == m.tocPanelWidth()-1):
 			// The box's border columns are empty area even
 			// on an entry's row (v1.9.2); the entry's row
@@ -566,39 +582,38 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 	case tocPressDismiss:
 		m.collapseTocPanel()
 		return nil, true
+	case tocPressTitle:
+		// The title row: claimed, nothing happens (v2.1.0).
+		return nil, true
 	}
 	return nil, false
 }
 
-// The current section's entry is white, bold and underlined
-// (v1.9.1; colour 255, the colour Paulo's stylesheet gives
-// links). The walk selection stays reverse video and covers
-// this style where the two marks coincide.
+// The entry marks (v2.1.0, replacing v1.9.1's white-bold-
+// underline current section and v1.9.2's double-underline
+// hover): the walk entry is inverse video; the current
+// section, when not under the walk, is underlined plainly; a
+// hovered entry is bold. Inverse wins outright where marks
+// combine — a walked entry that is also current or hovered
+// shows inverse only — and hover over the current section is
+// bold plus underline.
 //
 // The collapse/expand handle chars — the strip's `>` and the
 // open panel's `<` — are white and bold but NOT underlined
 // (v1.9.3): they are controls, not links, and lose the
 // underline the link style gave them in v1.9.1/v1.9.2.
 const (
-	tocCurrentStyleOn  = "\x1b[38;5;255m\x1b[1m\x1b[4m"
-	tocCurrentStyleOff = "\x1b[0m"
-	tocHandleStyleOn   = "\x1b[38;5;255m\x1b[1m"
-)
-
-// A hovered entry gains a double underline over its normal
-// styling (v1.9.2): the mark a hyperlink carries, for the
-// mouse. On the current section's entry the double underline
-// replaces its single one; elsewhere it is added around the
-// entry's own styling and cancelled with SGR 24, which ends
-// underlining without disturbing the rest.
-const (
-	tocHoverOn           = "\x1b[4:2m"
-	tocHoverOff          = "\x1b[24m"
-	tocCurrentHoverStyle = "\x1b[38;5;255m\x1b[1m\x1b[4:2m"
+	tocCurrentStyleOn = "\x1b[4m"
+	tocHoverStyleOn   = "\x1b[1m"
+	tocCurrentHoverOn = "\x1b[1m\x1b[4m"
+	tocStyleOff       = "\x1b[0m"
+	tocHandleStyleOn  = "\x1b[38;5;255m\x1b[1m"
+	tocTitleStyleOn   = "\x1b[1m"
 )
 
 // tocHoverAt records the entry under a no-button mouse motion
-// (v1.9.2): hover is a mouse-only visual — it never moves the
+// (v1.9.2; the mark is bold since v2.1.0): hover is a
+// mouse-only visual — it never moves the
 // walk selection — and it clears when the pointer leaves the
 // entry, the panel, or the panel closes.
 func (m *pagerModel) tocHoverAt(x, y int) {
@@ -654,7 +669,7 @@ func (m pagerModel) paintTocPanel(view string) string {
 // handle.
 func (m pagerModel) tocHandleCell(row, h, pw int) string {
 	if pw >= 5 && row == h/2 && row != 0 && row != h-1 {
-		return tocHandleStyleOn + "<" + tocCurrentStyleOff
+		return tocHandleStyleOn + "<" + tocStyleOff
 	}
 	return " "
 }
@@ -680,7 +695,14 @@ func (m pagerModel) tocBoxRow(row, h, pw int) string {
 		return "\x1b[0m┌" + strings.Repeat("─", inner) + "┐\x1b[0m"
 	case row == h-1:
 		return "\x1b[0m└" + strings.Repeat("─", inner) + "┘\x1b[0m"
-	case row == 1 || row == h-2:
+	case row == 1:
+		// The "Table of Contents" title (v2.1.0) sits in
+		// the top padding row, aligned with the entries
+		// beneath it and truncated plainly at the box's
+		// edge; entries scroll under it. The handle cell
+		// keeps its place on the middle row.
+		return "\x1b[0m│ " + tocTitleText(max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
+	case row == h-2:
 		return "\x1b[0m│" + strings.Repeat(" ", inner-1) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	default:
 		return "\x1b[0m│ " + m.tocEntryText(row-2, max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
@@ -689,10 +711,11 @@ func (m pagerModel) tocBoxRow(row, h, pw int) string {
 
 // tocEntryText renders one entry row's text at the given width:
 // the entry indented by level, truncated plainly at the edge
-// and padded to the width. The entry the walk is on is reverse
-// video, as a selected link is; the current section's entry is
-// white, bold and underlined; the entry under the mouse is
-// double-underlined (v1.9.2).
+// and padded to the width. The entry the walk is on is inverse
+// video, as a selected link is, and that mark wins outright;
+// the current section's entry is underlined; the entry under
+// the mouse is bold — bold plus underline on the current
+// section (v2.1.0).
 func (m pagerModel) tocEntryText(erow, w int) string {
 	idx := m.tocOffset + erow
 	if idx < 0 || idx >= len(m.toc) {
@@ -708,22 +731,35 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 	hovered := idx == m.tocHover
 	switch {
 	case idx == m.tocSel:
-		s := revVideoOn + plain + revVideoOff
-		if hovered {
-			s = tocHoverOn + s + tocHoverOff
-		}
-		return s
+		// Inverse wins outright (v2.1.0): no underline or
+		// bold inside it, current and hovered or not.
+		return revVideoOn + plain + revVideoOff
 	case idx == m.tocCurrent():
 		if hovered {
-			return tocCurrentHoverStyle + plain + tocCurrentStyleOff
+			return tocCurrentHoverOn + plain + tocStyleOff
 		}
-		return tocCurrentStyleOn + plain + tocCurrentStyleOff
+		return tocCurrentStyleOn + plain + tocStyleOff
 	default:
 		if hovered {
-			return tocHoverOn + plain + tocHoverOff
+			return tocHoverStyleOn + plain + tocStyleOff
 		}
 		return plain
 	}
+}
+
+// tocTitle is the panel's title (v2.1.0).
+const tocTitle = "Table of Contents"
+
+// tocTitleText renders the title bold at the given width,
+// truncated plainly and padded, as an entry row is.
+func tocTitleText(w int) string {
+	plain := tocTitle
+	if width := runewidth.StringWidth(plain); width > w {
+		plain = cellSlice(plain, 0, w)
+	} else if width < w {
+		plain += strings.Repeat(" ", w-width)
+	}
+	return tocTitleStyleOn + plain + tocStyleOff
 }
 
 // tocStripRow renders one row of the collapsed panel's box
@@ -737,7 +773,7 @@ func tocStripRow(row, h int) string {
 	case h > 1 && row == h-1:
 		return "\x1b[0m└─┘\x1b[0m"
 	case row == h/2:
-		return "\x1b[0m│" + tocHandleStyleOn + ">" + tocCurrentStyleOff + "│\x1b[0m"
+		return "\x1b[0m│" + tocHandleStyleOn + ">" + tocStyleOff + "│\x1b[0m"
 	default:
 		return "\x1b[0m│ │\x1b[0m"
 	}

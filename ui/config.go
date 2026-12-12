@@ -98,6 +98,12 @@ type Config struct {
 	// an explicitly empty value disables it.
 	PanIndicatorLeft string
 
+	// Breadcrumb shows the breadcrumb bar at the top of the
+	// pager (design B12): the heading chain governing the
+	// first visible line, nearest heading first. Default true
+	// (wired by main); `breadcrumb: false` disables it.
+	Breadcrumb bool
+
 	// TocMinMargin is the left-margin width in columns at or
 	// above which the table-of-contents panel opens by default
 	// in the margin (design B1); values below 1 select the

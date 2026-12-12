@@ -1,0 +1,312 @@
+package ui
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	runewidth "github.com/mattn/go-runewidth"
+)
+
+// Breadcrumb bar (design B12, settled Dec 12, 2026): a one-line
+// bar frozen at the top of the pager showing the heading chain
+// governing the first visible line. The nearest (deepest)
+// heading comes first, in full, white and bold; its ancestors
+// follow in ascending order, dimmed and clickable, separated by
+// " > ". Ancestors absorb all the compression: each may be
+// abbreviated by cutting its middle, the remaining width shared
+// by water-filling, so the chain fits to the edge of the
+// screen. The bar takes a row from the viewport (the TOC
+// panel's height shrinks with it), is present whenever the
+// document has headings — blank before the first heading, so
+// the layout never jumps while scrolling — and is absent for
+// headingless documents and in source view, the row returned.
+// It never shifts with horizontal panning (design B9), and its
+// segments do not join the keyboard walk.
+
+const (
+	crumbSep      = " > "
+	crumbEllipsis = "..."
+	// crumbMinCut is the narrowest middle-cut abbreviation:
+	// one cell of head, the ellipsis, one of tail.
+	crumbMinCut = 5
+)
+
+// The nearest heading is white and bold — the colour Paulo's
+// stylesheet gives links — and ancestors are dimmed.
+const (
+	crumbNearestStyleOn  = "\x1b[38;5;255m\x1b[1m"
+	crumbAncestorStyleOn = "\x1b[2m"
+	crumbStyleOff        = "\x1b[0m"
+)
+
+// breadcrumbVisible reports whether the bar currently takes its
+// row: enabled in config, the document has headings, and the
+// rendering (not the source) is showing.
+func (m *pagerModel) breadcrumbVisible() bool {
+	return m.common != nil && m.common.cfg.Breadcrumb &&
+		len(m.toc) > 0 && !m.sourceView
+}
+
+// breadcrumbHeight is the row the bar takes from the viewport,
+// or 0 when it is absent.
+func (m *pagerModel) breadcrumbHeight() int {
+	if m.breadcrumbVisible() {
+		return 1
+	}
+	return 0
+}
+
+// crumbChain is the heading chain governing the first visible
+// line, as indices into m.toc: the nearest heading first, then
+// its ancestors in ascending order. It is empty before the
+// document's first heading. Ancestors derive from the heading
+// list alone: scanning back from the nearest heading, each
+// heading of strictly lower level than everything collected so
+// far is an ancestor.
+func (m *pagerModel) crumbChain() []int {
+	cur := m.tocCurrent()
+	if cur < 0 {
+		return nil
+	}
+	chain := []int{cur}
+	level := m.toc[cur].level
+	for i := cur - 1; i >= 0 && level > 1; i-- {
+		if m.toc[i].level < level {
+			chain = append(chain, i)
+			level = m.toc[i].level
+		}
+	}
+	return chain
+}
+
+// crumbSpan is one clickable segment of the laid-out bar: the
+// screen cells [start, end) it occupies and the toc entry it
+// jumps to.
+type crumbSpan struct {
+	start, end int
+	idx        int
+}
+
+// crumbPiece is one laid-out segment's display text.
+type crumbPiece struct {
+	idx     int // toc index; -1 for the dropped-ancestors marker
+	text    string
+	nearest bool
+}
+
+// layoutBreadcrumb fits the chain into width cells and returns
+// the display pieces in order. The nearest heading is shown in
+// full unless it alone exceeds the width, in which case it is
+// middle-cut and the ancestors are dropped. Ancestors share
+// the remaining width by water-filling; when even minimal
+// middle-cuts do not fit, the highest ancestors drop behind a
+// trailing " > ..." marker — nearest and parent are the last
+// to go.
+func layoutBreadcrumb(chain []tocEntry, idxs []int, width int) []crumbPiece {
+	if len(chain) == 0 || width <= 0 {
+		return nil
+	}
+	nearest := chain[0].text
+	if runewidth.StringWidth(nearest) > width {
+		return []crumbPiece{{idx: idxs[0], text: middleCut(nearest, width), nearest: true}}
+	}
+	pieces := []crumbPiece{{idx: idxs[0], text: nearest, nearest: true}}
+	ancestors := chain[1:]
+	if len(ancestors) == 0 {
+		return pieces
+	}
+	remaining := width - runewidth.StringWidth(nearest)
+
+	// How many ancestors fit, nearest first? Each shown
+	// ancestor costs a separator plus at least its minimal
+	// display (its full text when that is narrower than a
+	// middle-cut); dropping any ancestor costs the trailing
+	// marker. Keep the most ancestors that fit.
+	shown := 0
+	for k := len(ancestors); k >= 0; k-- {
+		cost := 0
+		for _, a := range ancestors[:k] {
+			cost += len(crumbSep) + min(runewidth.StringWidth(a.text), crumbMinCut)
+		}
+		if k < len(ancestors) {
+			cost += len(crumbSep) + len(crumbEllipsis)
+		}
+		if cost <= remaining {
+			shown = k
+			break
+		}
+	}
+	dropped := shown < len(ancestors)
+	budget := remaining - len(crumbSep)*shown
+	if dropped {
+		budget -= len(crumbSep) + len(crumbEllipsis)
+	}
+	widths := waterFill(ancestors[:shown], budget)
+	for i := 0; i < shown; i++ {
+		text := ancestors[i].text
+		if runewidth.StringWidth(text) > widths[i] {
+			text = middleCut(text, widths[i])
+		}
+		pieces = append(pieces, crumbPiece{idx: idxs[1+i], text: text})
+	}
+	if dropped {
+		pieces = append(pieces, crumbPiece{idx: -1, text: crumbEllipsis})
+	}
+	return pieces
+}
+
+// waterFill shares budget cells among the ancestors: each takes
+// the lesser of its natural width and an equal share, and what
+// a short ancestor leaves unused is redistributed among those
+// still cut, until the budget is spent or every ancestor is
+// whole. Remainder cells go to the nearest ancestors first.
+func waterFill(ancestors []tocEntry, budget int) []int {
+	widths := make([]int, len(ancestors))
+	natural := make([]int, len(ancestors))
+	for i, a := range ancestors {
+		natural[i] = runewidth.StringWidth(a.text)
+	}
+	left := budget
+	for {
+		// Ancestors not yet whole.
+		var open []int
+		for i := range ancestors {
+			if widths[i] < natural[i] {
+				open = append(open, i)
+			}
+		}
+		if len(open) == 0 || left <= 0 {
+			break
+		}
+		share := left / len(open)
+		if share == 0 {
+			// Fewer cells than open ancestors: one each,
+			// nearest first.
+			for _, i := range open {
+				if left == 0 {
+					break
+				}
+				widths[i]++
+				left--
+			}
+			break
+		}
+		progressed := false
+		for _, i := range open {
+			give := min(share, natural[i]-widths[i])
+			if give > 0 {
+				widths[i] += give
+				left -= give
+				progressed = true
+			}
+		}
+		if !progressed {
+			break
+		}
+	}
+	return widths
+}
+
+// middleCut abbreviates text to width cells by cutting its
+// middle: head and tail kept, "..." between, the head taking
+// the extra cell when the kept width is odd. Text that fits is
+// returned whole; a width too narrow for the ellipsis form
+// truncates plainly.
+func middleCut(text string, width int) string {
+	if runewidth.StringWidth(text) <= width {
+		return text
+	}
+	if width <= len(crumbEllipsis) {
+		return cellSlice(text, 0, max(0, width))
+	}
+	keep := width - len(crumbEllipsis)
+	head := (keep + 1) / 2
+	tail := keep - head
+	total := runewidth.StringWidth(text)
+	return cellSlice(text, 0, head) + crumbEllipsis + cellSlice(text, total-tail, total)
+}
+
+// breadcrumbView renders the bar at the viewport's width and
+// returns it with its clickable segment spans. Before the
+// first heading the bar is blank — present, so the layout does
+// not jump, but empty.
+func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
+	width := m.viewport.Width()
+	if width <= 0 {
+		return "", nil
+	}
+	idxs := m.crumbChain()
+	if len(idxs) == 0 {
+		return strings.Repeat(" ", width), nil
+	}
+	chain := make([]tocEntry, len(idxs))
+	for i, idx := range idxs {
+		chain[i] = m.toc[idx]
+	}
+	pieces := layoutBreadcrumb(chain, idxs, width)
+
+	var b strings.Builder
+	var spans []crumbSpan
+	col := 0
+	for i, p := range pieces {
+		if i > 0 {
+			b.WriteString(crumbAncestorStyleOn + crumbSep + crumbStyleOff)
+			col += len(crumbSep)
+		}
+		w := runewidth.StringWidth(p.text)
+		if p.nearest {
+			b.WriteString(crumbNearestStyleOn + p.text + crumbStyleOff)
+		} else {
+			b.WriteString(crumbAncestorStyleOn + p.text + crumbStyleOff)
+		}
+		if p.idx >= 0 {
+			spans = append(spans, crumbSpan{start: col, end: col + w, idx: p.idx})
+		}
+		col += w
+	}
+	if col < width {
+		b.WriteString(strings.Repeat(" ", width-col))
+	}
+	return b.String(), spans
+}
+
+// crumbSegmentAt returns the toc index of the breadcrumb
+// segment covering screen column x, or -1.
+func (m *pagerModel) crumbSegmentAt(x int) int {
+	_, spans := m.breadcrumbView()
+	for _, s := range spans {
+		if x >= s.start && x < s.end {
+			return s.idx
+		}
+	}
+	return -1
+}
+
+// crumbPressAt records a left-button press on the breadcrumb
+// row. The press is claimed — it never starts a text selection
+// — whether or not it landed on a segment.
+func (m *pagerModel) crumbPressAt(x int) {
+	m.crumbPress = true
+	m.crumbPressIdx = m.crumbSegmentAt(x)
+}
+
+// crumbReleaseAt completes a press claimed by crumbPressAt: a
+// release on the same segment follows it, jumping to its
+// heading as a normal anchor history stop, by heading line so
+// duplicate headings land on their own instance — the TOC
+// follow's semantics. The second result reports the press was
+// consumed.
+func (m *pagerModel) crumbReleaseAt(x int) (tea.Cmd, bool) {
+	if !m.crumbPress {
+		return nil, false
+	}
+	idx := m.crumbPressIdx
+	m.crumbPress = false
+	m.crumbPressIdx = -1
+	if idx >= 0 && m.crumbSegmentAt(x) == idx {
+		m.tocSel = -1 // the walk is in the text now (design B1)
+		m.clearTextSelection()
+		return m.followTocEntry(idx)
+	}
+	return nil, true
+}

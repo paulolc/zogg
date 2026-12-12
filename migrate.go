@@ -17,41 +17,6 @@ import (
 // the new directory is absent, so it can never overwrite
 // anything zogg itself has written.
 
-// legacyEnvKeys are the environment variable suffixes that
-// carried the GLOW_ prefix before the rename. In 2.0.0 the
-// GLOW_ spelling is honoured as a fallback when the ZOGG_
-// spelling is unset; the fallback is dropped in 2.1.0. The
-// list covers the variables read directly (CONFIG_HOME,
-// TEXT_SIZING, ENABLE_GLAMOUR) and every viper key, uppercased
-// as viper's AutomaticEnv derived it (max-indent becomes
-// MAX_INDENT: the hyphenated form was never a usable variable
-// name).
-var legacyEnvKeys = []string{
-	"CONFIG_HOME", "TEXT_SIZING", "ENABLE_GLAMOUR",
-	"PAGER", "TUI", "STYLE", "WIDTH", "MAX_INDENT", "DEBUG",
-	"MOUSE", "PRESERVENEWLINES", "SHOWLINENUMBERS", "ALL",
-	"IMPLICIT_LINKS", "HISTORY_SIZE", "RESUME",
-	"MERMAID_RENDERER", "MERMAID_RENDERER_TIMEOUT",
-	"HTML_CONVERTER", "HTML_CONVERTER_TIMEOUT",
-	"PRINT_LOCATION_ON_EXIT", "WEB_CACHE", "PAN_STEP",
-	"PAN_INDICATOR_RIGHT", "PAN_INDICATOR_LEFT", "TOC_MIN_MARGIN",
-}
-
-// applyLegacyEnvFallback copies each GLOW_<key> into
-// ZOGG_<key> when the latter is unset, so every reader —
-// viper's AutomaticEnv included — only ever looks for the new
-// spelling.
-func applyLegacyEnvFallback() {
-	for _, key := range legacyEnvKeys {
-		if _, ok := os.LookupEnv("ZOGG_" + key); ok {
-			continue
-		}
-		if v, ok := os.LookupEnv("GLOW_" + key); ok {
-			_ = os.Setenv("ZOGG_"+key, v)
-		}
-	}
-}
-
 // migrateLegacyDirs copies the glow-era config/state and
 // caches into the zogg directories. configDir and cacheDir
 // are zogg's directories; the legacy ones are their "glow"

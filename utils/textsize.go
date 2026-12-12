@@ -28,14 +28,12 @@ var textSizingDetected = sync.OnceValue(detectTextSizing)
 
 // TextSizingEnabled reports whether the terminal supports kitty's text
 // sizing protocol (OSC 66), auto-detecting support on first call and caching
-// the result. Set GLOW_TEXT_SIZING to on/off to override detection; the
+// the result. Set ZOGG_TEXT_SIZING to on/off to override detection; the
 // override is read on every call, so it takes effect even after the
-// auto-detection has been cached.
+// auto-detection has been cached. (The pre-rename GLOW_ spelling was
+// honoured in 2.0.0 and dropped in 2.1.0.)
 func TextSizingEnabled() bool {
 	override := os.Getenv("ZOGG_TEXT_SIZING")
-	if override == "" {
-		override = os.Getenv("GLOW_TEXT_SIZING")
-	}
 	switch strings.ToLower(strings.TrimSpace(override)) {
 	case "0", "false", "off", "no":
 		return false
