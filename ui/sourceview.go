@@ -139,6 +139,10 @@ func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.panStep(dirLeft)
 	case "right":
 		m.panStep(dirRight)
+	case "s":
+		// Save As (design B16), defaulting to source form
+		// here.
+		m.openSaveAs()
 	case "?":
 		m.toggleHelp()
 	case "shift+left":

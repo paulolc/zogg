@@ -186,6 +186,7 @@ type pagerModel struct {
 	// on release like a panel press.
 	crumbPress    bool
 	crumbPressIdx int
+	crumbHover    int // breadcrumb segment under the mouse; -1 when none (v2.2.0)
 
 	// Loading state (v1.10.0; ui/loading.go): the tracker is a
 	// pointer shared by every copy of the model. renderCtx is
@@ -205,6 +206,10 @@ type pagerModel struct {
 	sourceContent string
 	savedView     *savedRenderedView
 
+	// Save As dialog (design B16; ui/saveas.go), non-nil
+	// while the bottom input line is open.
+	saveAs *saveAsState
+
 	watcher *fsnotify.Watcher
 }
 
@@ -223,6 +228,7 @@ func newPagerModel(common *commonModel) pagerModel {
 		tocHover:      -1,
 		tocCur:        -2,
 		crumbPressIdx: -1,
+		crumbHover:    -1,
 		loadState:     &loadTracker{},
 	}
 	m.initWatcher()
@@ -323,6 +329,7 @@ func (m *pagerModel) unload() {
 	m.sourceView = false
 	m.sourceContent = ""
 	m.savedView = nil
+	m.saveAs = nil
 	m.unwatchFile()
 }
 
@@ -406,6 +413,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	// same document keeps the reader's manual choice.
 	m.toc = msg.headings
 	m.tocHover = -1 // the entries are a fresh render's (design B1, v1.9.2)
+	m.crumbHover = -1
 	m.margin = msg.margin
 	// The breadcrumb bar's presence follows the headings
 	// (design B12): take or return its row.
@@ -1225,6 +1233,11 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		// The Save As dialog (design B16) is modal: it takes
+		// every key, Esc included, before anything else.
+		if m.saveAs != nil {
+			return m, m.saveAsKey(msg)
+		}
 		// Esc during a load cancels it (v1.10.0), landing back
 		// where the reader was; it outranks the dismissals
 		// below because the spinner is what the status bar is
@@ -1338,6 +1351,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		case "t":
 			// Toggle the table-of-contents panel (design B1).
 			m.toggleTocPanel()
+			return m, nil
+
+		case "s":
+			// Save As (design B16): write the document as
+			// source Markdown or rendered text.
+			m.openSaveAs()
 			return m, nil
 
 		case "v":
@@ -1468,6 +1487,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// the prune below then clears a selection whose link left the
 	// page.
 	case tea.MouseClickMsg:
+		if m.saveAs != nil {
+			return m, nil // the Save As dialog is modal (design B16)
+		}
 		if m.sourceView {
 			// No links to follow in the source (design B19).
 			return m, nil
@@ -1485,6 +1507,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 
 	case tea.MouseMotionMsg:
+		if m.saveAs != nil {
+			return m, nil // the Save As dialog is modal (design B16)
+		}
 		if m.sourceView {
 			return m, nil
 		}
@@ -1513,13 +1538,18 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// there is no panel entry to mark.
 			if m.breadcrumbVisible() && msg.Y == 0 {
 				m.tocHover = -1
+				m.crumbHoverAt(msg.X)
 				return m, nil
 			}
+			m.crumbHover = -1
 			m.tocHoverAt(msg.X, msg.Y-m.breadcrumbHeight())
 			return m, nil
 		}
 
 	case tea.MouseReleaseMsg:
+		if m.saveAs != nil {
+			return m, nil // the Save As dialog is modal (design B16)
+		}
 		if m.sourceView {
 			return m, nil
 		}
@@ -1706,6 +1736,13 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		percentToStringMagnitude float64 = 100.0
 	)
 
+	// The Save As dialog (design B16) owns the bottom line
+	// while it is open.
+	if m.saveAs != nil {
+		fmt.Fprint(b, m.saveAsView())
+		return
+	}
+
 	showStatusMessage := m.state == pagerStateStatusMessage
 	styles := m.common.styles
 
@@ -1853,6 +1890,7 @@ func (m pagerModel) helpView() (s string) {
 	s += "drag     select text         " + "y       copy selection" + "\n"
 	s += "t        toc panel           " + "shift+wheel pan sideways" + "\n"
 	s += "v        view source         " + "esc      cancel loading" + "\n"
+	s += "s        save as             " + "tab      toggle save form" + "\n"
 
 	s = indent(s, 2)
 

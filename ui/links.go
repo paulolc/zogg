@@ -610,10 +610,33 @@ func buildLinkBuild(content string, links []glamour.Link, a *sourceAnalysis, mar
 				// A document-level heading also becomes a
 				// table-of-contents entry (design B1), at the
 				// same rendered line its anchor resolved to.
+				// The entry also carries the heading as
+				// rendered (styled CAPS), the last line it
+				// occupies, and its indentation relative to
+				// the text column, for the breadcrumb bar
+				// (v2.2.0).
+				line := pm.lineOfPlain[pos]
+				endLine := line
+				if end > pos {
+					endLine = pm.lineOfPlain[end-1]
+				}
+				indent := 0
+				if line >= 0 && line < len(plainLines) {
+					byteInLine := pos - lineStart[line]
+					if byteInLine > len(plainLines[line]) {
+						byteInLine = len(plainLines[line])
+					}
+					if byteInLine > 0 {
+						indent = runewidth.StringWidth(plainLines[line][:byteInLine]) - margin
+					}
+				}
 				out.headings = append(out.headings, tocEntry{
-					line:  pm.lineOfPlain[pos],
-					level: h.level,
-					text:  h.text,
+					line:       line,
+					level:      h.level,
+					text:       h.text,
+					renderText: text,
+					endLine:    endLine,
+					indent:     max(0, indent),
 				})
 			}
 		}

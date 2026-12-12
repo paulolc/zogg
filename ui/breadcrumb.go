@@ -10,9 +10,15 @@ import (
 // Breadcrumb bar (design B12, settled Dec 12, 2026): a one-line
 // bar frozen at the top of the pager showing the heading chain
 // governing the first visible line. The nearest (deepest)
-// heading comes first, in full, white and bold; its ancestors
-// follow in ascending order, dimmed and clickable, separated by
-// " > ". Ancestors absorb all the compression: each may be
+// heading comes first, in full, white and bold, retaining its
+// styled CAPS and its rendered indentation (v2.2.0); its
+// ancestors follow in ascending order as authored, dimmed,
+// underlined and clickable, separated by " > " (hover white
+// bold, v2.2.0). The nearest heading and the heading itself
+// are never visible together (v2.2.0): the bar takes a heading
+// up only the moment it scrolls out of sight, so while the
+// governing heading is on screen the nearest segment is its
+// parent. Ancestors absorb all the compression: each may be
 // abbreviated by cutting its middle, the remaining width shared
 // by water-filling, so the chain fits to the edge of the
 // screen. The bar takes a row from the viewport, with a blank
@@ -34,10 +40,13 @@ const (
 )
 
 // The nearest heading is white and bold — the colour Paulo's
-// stylesheet gives links — and ancestors are dimmed.
+// stylesheet gives links. Ancestors are dimmed and underlined
+// to hint clickability; hovered, they are white and bold, as
+// navbar entries are (v2.2.0), the underline retained.
 const (
 	crumbNearestStyleOn  = "\x1b[38;5;255m\x1b[1m"
-	crumbAncestorStyleOn = "\x1b[2m"
+	crumbAncestorStyleOn = "\x1b[2m\x1b[4m"
+	crumbHoverStyleOn    = "\x1b[38;5;255m\x1b[1m\x1b[4m"
 	crumbStyleOff        = "\x1b[0m"
 )
 
@@ -68,13 +77,25 @@ func (m *pagerModel) crumbBlankHeight() int {
 
 // crumbChain is the heading chain governing the first visible
 // line, as indices into m.toc: the nearest heading first, then
-// its ancestors in ascending order. It is empty before the
-// document's first heading. Ancestors derive from the heading
-// list alone: scanning back from the nearest heading, each
-// heading of strictly lower level than everything collected so
-// far is an ancestor.
+// its ancestors in ascending order. The nearest heading is
+// the deepest heading that has scrolled wholly out of sight
+// (v2.2.0): while the governing heading itself is on screen,
+// the nearest segment is its parent — the bar never repeats a
+// heading the reader can see. It is empty before the first
+// heading has scrolled away. Ancestors derive from the
+// heading list alone: scanning back from the nearest heading,
+// each heading of strictly lower level than everything
+// collected so far is an ancestor. The navbar's
+// current-section mark (tocCurrent) is unchanged.
 func (m *pagerModel) crumbChain() []int {
-	cur := m.tocCurrent()
+	top := m.viewport.YOffset()
+	cur := -1
+	for i, e := range m.toc {
+		if max(e.endLine, e.line) >= top {
+			break
+		}
+		cur = i
+	}
 	if cur < 0 {
 		return nil
 	}
@@ -116,7 +137,10 @@ func layoutBreadcrumb(chain []tocEntry, idxs []int, width int) []crumbPiece {
 	if len(chain) == 0 || width <= 0 {
 		return nil
 	}
-	nearest := chain[0].text
+	nearest := chain[0].renderText
+	if nearest == "" {
+		nearest = chain[0].text
+	}
 	if runewidth.StringWidth(nearest) > width {
 		return []crumbPiece{{idx: idxs[0], text: middleCut(nearest, width), nearest: true}}
 	}
@@ -256,7 +280,10 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 	for i, idx := range idxs {
 		chain[i] = m.toc[idx]
 	}
-	offset := min(max(m.margin, 0), width)
+	// The nearest segment carries its heading's indentation
+	// relative to the text column (v2.2.0), so it sits where
+	// the heading sat; ancestors follow it.
+	offset := min(max(m.margin+chain[0].indent, 0), width)
 	pieces := layoutBreadcrumb(chain, idxs, width-offset)
 
 	var b strings.Builder
@@ -269,9 +296,12 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 			col += len(crumbSep)
 		}
 		w := runewidth.StringWidth(p.text)
-		if p.nearest {
+		switch {
+		case p.nearest:
 			b.WriteString(crumbNearestStyleOn + p.text + crumbStyleOff)
-		} else {
+		case p.idx >= 0 && p.idx == m.crumbHover:
+			b.WriteString(crumbHoverStyleOn + p.text + crumbStyleOff)
+		default:
 			b.WriteString(crumbAncestorStyleOn + p.text + crumbStyleOff)
 		}
 		if p.idx >= 0 {
@@ -295,6 +325,13 @@ func (m *pagerModel) crumbSegmentAt(x int) int {
 		}
 	}
 	return -1
+}
+
+// crumbHoverAt records the segment under a no-button mouse
+// motion on the bar's row (v2.2.0): ancestors hover white
+// bold, as navbar entries do.
+func (m *pagerModel) crumbHoverAt(x int) {
+	m.crumbHover = m.crumbSegmentAt(x)
 }
 
 // crumbPressAt records a left-button press on the breadcrumb

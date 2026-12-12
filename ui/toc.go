@@ -88,6 +88,21 @@ type tocEntry struct {
 	line  int
 	level int
 	text  string
+	// renderText is the heading as rendered — stylesheet
+	// uppercase applied (v2.2.0): the breadcrumb's nearest
+	// segment retains the styled CAPS, ancestors stay as
+	// authored. Empty falls back to text.
+	renderText string
+	// endLine is the last rendered line the heading text
+	// occupies (a wrapped heading spans several); the
+	// breadcrumb takes the heading up only once it has
+	// scrolled wholly out of sight (v2.2.0).
+	endLine int
+	// indent is the heading text's column relative to the
+	// text column's left edge — its section indentation as
+	// rendered; the breadcrumb's nearest segment carries it
+	// (v2.2.0).
+	indent int
 }
 
 // tocOverride is the reader's manual panel choice for the

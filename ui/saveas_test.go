@@ -1,0 +1,218 @@
+package ui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// Tests for design B16 (Save As), settled Dec 12, 2026.
+
+const saveBody = `# Mixed Case Title
+
+Some prose with [a link](https://example.com/page).
+
+| Name | Value |
+| ---- | ----- |
+| one  | 1     |
+| two  | 2     |
+
+` + "```mermaid\ngraph TD\n  A --> B\n```\n"
+
+func TestSaveAsDefaultsAndToggle(t *testing.T) {
+	m := renderCrumbPager(t, saveBody, 100, 24)
+	dir := filepath.Dir(m.currentDocument.localPath)
+
+	// Document view: rendered form armed, .txt default in the
+	// document's own directory.
+	m, _ = m.update(key('s'))
+	if m.saveAs == nil {
+		t.Fatal("s did not open the Save As dialog")
+	}
+	if !m.saveAs.rendered {
+		t.Error("document view should arm the rendered form")
+	}
+	if got, want := m.saveAs.input.Value(), filepath.Join(dir, "doc.txt"); got != want {
+		t.Errorf("default target = %q, want %q", got, want)
+	}
+	// The dialog owns the bottom line and names the form.
+	if view := plainOf(m.View()); !strings.Contains(view, "Save rendered:") {
+		t.Errorf("dialog line missing from view: %q", view)
+	}
+	// Tab toggles to source, extension following.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.saveAs.rendered {
+		t.Error("Tab did not toggle to source form")
+	}
+	if got, want := m.saveAs.input.Value(), filepath.Join(dir, "doc.md"); got != want {
+		t.Errorf("source target = %q, want %q", got, want)
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if !m.saveAs.rendered || !strings.HasSuffix(m.saveAs.input.Value(), "doc.txt") {
+		t.Errorf("Tab back: rendered=%v target=%q", m.saveAs.rendered, m.saveAs.input.Value())
+	}
+	// Esc cancels, writing nothing.
+	m, _ = m.update(kEsc)
+	if m.saveAs != nil {
+		t.Error("Esc did not cancel the dialog")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "doc.txt")); !os.IsNotExist(err) {
+		t.Error("cancelled dialog wrote a file")
+	}
+
+	// Source view: source form armed.
+	m.enterSourceView()
+	m, _ = m.update(key('s'))
+	if m.saveAs == nil || m.saveAs.rendered {
+		t.Error("source view should arm the source form")
+	}
+	m, _ = m.update(kEsc)
+	m.exitSourceView()
+}
+
+func TestSaveAsRenderedPreservesTextual(t *testing.T) {
+	m := renderCrumbPager(t, saveBody, 100, 24)
+	dir := filepath.Dir(m.currentDocument.localPath)
+	target := filepath.Join(dir, "doc.txt")
+
+	m, _ = m.update(key('s'))
+	m, _ = m.update(kEnter)
+	if m.saveAs != nil {
+		t.Fatal("dialog still open after Enter")
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(data)
+	// No escapes at all.
+	if strings.Contains(got, "\x1b") {
+		t.Errorf("rendered save carries escapes: %q", got)
+	}
+	// Caps preserved, table frame preserved, link text kept.
+	for _, want := range []string{"MIXED CASE TITLE", "┏", "┃", "┗", "a link"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("rendered save lacks %q:\n%s", want, got)
+		}
+	}
+	// Centring margin removed: the heading starts its line
+	// (section indentation inside the column may remain, the
+	// 10-cell margin may not).
+	for _, ln := range strings.Split(got, "\n") {
+		if strings.Contains(ln, "MIXED CASE TITLE") &&
+			strings.HasPrefix(ln, strings.Repeat(" ", 10)) {
+			t.Errorf("margin not removed: %q", ln)
+		}
+		if ln != strings.TrimRight(ln, " ") {
+			t.Errorf("trailing padding kept: %q", ln)
+		}
+	}
+	if !strings.HasSuffix(got, "\n") || strings.HasSuffix(got, "\n\n") {
+		t.Errorf("rendered save should end with one newline: %q", got[len(got)-10:])
+	}
+	// Status bar confirms, naming the path.
+	if m.state != pagerStateStatusMessage || !strings.Contains(m.statusMessage, target) {
+		t.Errorf("status = %q, want Saved %s", m.statusMessage, target)
+	}
+}
+
+func TestSaveAsSourceAndOverwrite(t *testing.T) {
+	m := renderCrumbPager(t, saveBody, 100, 24)
+	dir := filepath.Dir(m.currentDocument.localPath)
+	target := filepath.Join(dir, "copy.md")
+
+	m, _ = m.update(key('s'))
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab}) // source form
+	m.saveAs.input.SetValue(target)
+	m, _ = m.update(kEnter)
+	data, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != saveBody {
+		t.Errorf("source save = %q, want the document source", data)
+	}
+
+	// Saving again over it asks first; n returns to editing,
+	// nothing written.
+	if err := os.WriteFile(target, []byte("sentinel"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = m.update(key('s'))
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m.saveAs.input.SetValue(target)
+	m, _ = m.update(kEnter)
+	if m.saveAs == nil || !m.saveAs.overwrite {
+		t.Fatal("existing target did not prompt overwrite")
+	}
+	if view := plainOf(m.View()); !strings.Contains(view, "overwrite? y/N") {
+		t.Errorf("overwrite prompt missing: %q", view)
+	}
+	m, _ = m.update(key('n'))
+	if m.saveAs == nil || m.saveAs.overwrite {
+		t.Error("n should return to editing")
+	}
+	if data, _ := os.ReadFile(target); string(data) != "sentinel" {
+		t.Error("declined overwrite wrote the file")
+	}
+	// Enter again, then y: written.
+	m, _ = m.update(kEnter)
+	m, _ = m.update(key('y'))
+	if m.saveAs != nil {
+		t.Error("dialog still open after overwrite y")
+	}
+	if data, _ := os.ReadFile(target); string(data) != saveBody {
+		t.Error("confirmed overwrite did not write")
+	}
+}
+
+func TestSaveAsRemoteAndPipedDefaults(t *testing.T) {
+	m := renderCrumbPager(t, saveBody, 100, 24)
+	cwd := m.common.cwd
+
+	m.remoteBase = "https://example.com/guides/augustine.html"
+	dir, stem, ext := m.saveAsDefaultName()
+	if dir != cwd || stem != "augustine" || ext != ".md" {
+		t.Errorf("remote default = %q %q %q, want cwd/augustine/.md", dir, stem, ext)
+	}
+	m.remoteBase = "https://example.com/"
+	if _, stem, _ := m.saveAsDefaultName(); stem != "index" {
+		t.Errorf("remote root stem = %q, want index", stem)
+	}
+
+	m.remoteBase = ""
+	m.currentDocument.localPath = ""
+	dir, stem, ext = m.saveAsDefaultName()
+	if dir != cwd || stem != "zogg" || ext != ".md" {
+		t.Errorf("piped default = %q %q %q, want cwd/zogg/.md", dir, stem, ext)
+	}
+}
+
+func TestSaveAsWriteError(t *testing.T) {
+	m := renderCrumbPager(t, saveBody, 100, 24)
+	m, _ = m.update(key('s'))
+	m.saveAs.input.SetValue(filepath.Join(m.common.cwd, "no-such-dir", "x.txt"))
+	m, _ = m.update(kEnter)
+	if m.saveAs != nil {
+		t.Error("failed write should close the dialog")
+	}
+	if m.state != pagerStateStatusMessage ||
+		!strings.Contains(m.statusMessage, "Cannot save") {
+		t.Errorf("status = %q, want a Cannot save error", m.statusMessage)
+	}
+}
+
+func TestSwapSaveExt(t *testing.T) {
+	if got := swapSaveExt("/a/b/doc.md", true, ".md"); got != "/a/b/doc.txt" {
+		t.Errorf("swap to rendered = %q", got)
+	}
+	if got := swapSaveExt("/a/b/doc.txt", false, ".markdown"); got != "/a/b/doc.markdown" {
+		t.Errorf("swap to source = %q", got)
+	}
+	if got := swapSaveExt("/a/b/doc", true, ".md"); got != "/a/b/doc.txt" {
+		t.Errorf("swap extensionless = %q", got)
+	}
+}

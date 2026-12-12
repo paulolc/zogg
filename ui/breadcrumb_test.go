@@ -104,16 +104,24 @@ func TestBreadcrumbChainConstruction(t *testing.T) {
 	}}
 	m.viewport.SetHeight(10)
 	m.viewport.SetContent(strings.Repeat("x\n", 40))
+	// v2.2.0: the nearest heading is the deepest one that has
+	// scrolled wholly out of sight — while a heading is on
+	// screen the nearest segment is its parent.
 	cases := []struct {
 		yoff int
 		want []int
 	}{
-		{0, []int{0}},
-		{9, []int{2, 1, 0}},
+		{0, nil},             // One itself is visible: no nearest
+		{1, []int{0}},        // One scrolled away
+		{9, []int{1, 0}},     // Three visible: nearest is Two
+		{10, []int{2, 1, 0}}, // Three gone
 		{14, []int{2, 1, 0}}, // still governed by Three
-		{15, []int{3, 0}},    // Two B's parent is One, not Two
-		{20, []int{4, 3, 0}}, // skipped level: Four under Two B
-		{25, []int{5}},
+		{15, []int{2, 1, 0}}, // Two B visible: nearest stays Three
+		{16, []int{3, 0}},    // Two B's parent is One, not Two
+		{20, []int{3, 0}},    // Four visible
+		{21, []int{4, 3, 0}}, // skipped level: Four under Two B
+		{25, []int{4, 3, 0}}, // One B visible
+		{26, []int{5}},
 	}
 	for _, c := range cases {
 		m.viewport.SetYOffset(c.yoff)
@@ -277,33 +285,63 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	if deep < 0 {
 		t.Fatal("fixture: deep heading not in toc")
 	}
+	// v2.2.0: with the deep heading itself at the top of the
+	// viewport it is visible, so the nearest segment is its
+	// parent — bar and heading never show together.
 	m.viewport.SetYOffset(m.toc[deep].line)
 	bar = plainOf(strings.Split(m.View(), "\n")[0])
-	// The chain is left-aligned to the text body (v2.1.1):
-	// margin 10 at width 100 (column 80, centred).
-	want := strings.Repeat(" ", 10) +
-		"Biographical Nomenclature > Overview and Identity > Complete Guide to Augustine"
+	if strings.Contains(bar, "Biographical") {
+		t.Errorf("bar repeats the visible heading: %q", bar)
+	}
+	if !strings.Contains(bar, "Overview and Identity > Complete Guide to Augustine") {
+		t.Errorf("bar with deep heading visible = %q, want parent nearest", bar)
+	}
+	// One line further and the heading has scrolled away: it
+	// becomes the nearest segment, carrying its rendered
+	// indentation (margin 10 at width 100, plus the heading's
+	// own indent relative to the text column).
+	m.viewport.SetYOffset(m.toc[deep].line + 1)
+	bar = plainOf(strings.Split(m.View(), "\n")[0])
+	offset := m.margin + m.toc[deep].indent
+	// The indent eats into the width, so the highest
+	// ancestor middle-cuts to fit the screen edge.
+	want := strings.Repeat(" ", offset) +
+		"Biographical Nomenclature > Overview and Identity > Complete Gui...o Augustine"
 	if !strings.HasPrefix(bar, want) {
 		t.Errorf("bar = %q, want prefix %q", bar, want)
 	}
 	if m.margin != 10 {
 		t.Errorf("fixture margin = %d, want 10", m.margin)
 	}
+	if m.toc[deep].indent <= 0 {
+		t.Errorf("deep heading indent = %d, want its section indentation", m.toc[deep].indent)
+	}
 	// Segment hit-testing follows the offset.
-	if got := m.crumbSegmentAt(m.margin - 1); got != -1 {
-		t.Errorf("segment at margin-1 = %d, want -1", got)
+	if got := m.crumbSegmentAt(offset - 1); got != -1 {
+		t.Errorf("segment at offset-1 = %d, want -1", got)
 	}
-	if got := m.crumbSegmentAt(m.margin); got != deep {
-		t.Errorf("segment at margin = %d, want nearest %d", got, deep)
+	if got := m.crumbSegmentAt(offset); got != deep {
+		t.Errorf("segment at offset = %d, want nearest %d", got, deep)
 	}
-	// Nearest is white bold; ancestors dimmed.
+	// Nearest is white bold; ancestors dimmed and underlined
+	// (v2.2.0), hover white bold.
 	raw := strings.Split(m.View(), "\n")[0]
 	if !strings.Contains(raw, crumbNearestStyleOn+"Biographical Nomenclature") {
 		t.Errorf("nearest heading not white bold: %q", raw)
 	}
-	if !strings.Contains(raw, crumbAncestorStyleOn) {
-		t.Errorf("ancestors not dimmed: %q", raw)
+	if !strings.Contains(raw, crumbAncestorStyleOn+"Overview and Identity") {
+		t.Errorf("ancestors not dimmed+underlined: %q", raw)
 	}
+	if !strings.Contains(crumbAncestorStyleOn, "\x1b[4m") {
+		t.Errorf("ancestor style %q lacks underline", crumbAncestorStyleOn)
+	}
+	parent := deep - 1
+	m.crumbHover = parent
+	raw = strings.Split(m.View(), "\n")[0]
+	if !strings.Contains(raw, crumbHoverStyleOn+"Overview and Identity") {
+		t.Errorf("hovered ancestor not white bold: %q", raw)
+	}
+	m.crumbHover = -1
 
 	// Headingless: no bar, no row taken.
 	n := renderCrumbPager(t, "Just prose.\n\nMore prose.\n", 100, 24)
@@ -351,7 +389,7 @@ func TestBreadcrumbClickJumps(t *testing.T) {
 			deep = i
 		}
 	}
-	m.viewport.SetYOffset(m.toc[deep].line)
+	m.viewport.SetYOffset(m.toc[deep].line + 1)
 	// Click the parent segment ("Overview and Identity").
 	bar := plainOf(strings.Split(m.View(), "\n")[0])
 	x := strings.Index(bar, "Overview")
@@ -370,14 +408,14 @@ func TestBreadcrumbClickJumps(t *testing.T) {
 	}
 	// The jump is a history stop: Esc returns.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.viewport.YOffset() != m.toc[deep].line {
+	if m.viewport.YOffset() != m.toc[deep].line+1 {
 		t.Errorf("Esc after breadcrumb jump: YOffset = %d, want %d",
-			m.viewport.YOffset(), m.toc[deep].line)
+			m.viewport.YOffset(), m.toc[deep].line+1)
 	}
 	// A press released off the segment does not jump.
 	m, _ = m.update(tea.MouseClickMsg{X: x + 2, Y: 0, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseReleaseMsg{X: 0, Y: 0, Button: tea.MouseLeft})
-	if m.viewport.YOffset() != m.toc[deep].line {
+	if m.viewport.YOffset() != m.toc[deep].line+1 {
 		t.Errorf("release off segment jumped: YOffset = %d", m.viewport.YOffset())
 	}
 }
@@ -539,5 +577,48 @@ func TestBreadcrumbBlankRow(t *testing.T) {
 	}
 	if got := plainOf(n.View()); !strings.Contains(got, "Just prose") {
 		t.Errorf("headingless view lacks the text: %q", got)
+	}
+}
+
+// TestBreadcrumbCapsAndHover (v2.2.0): the nearest segment
+// retains the styled CAPS while ancestors stay as authored,
+// and a no-button motion over an ancestor hovers it white
+// bold.
+func TestBreadcrumbCapsAndHover(t *testing.T) {
+	m := renderCrumbPager(t, crumbBody, 200, 24)
+	// Overview (H2) at the top: visible, so the nearest
+	// segment is its parent, the H1, in rendered CAPS.
+	m.viewport.SetYOffset(m.toc[1].line)
+	bar := plainOf(strings.Split(m.View(), "\n")[0])
+	if !strings.Contains(bar, "COMPLETE GUIDE TO AUGUSTINE") {
+		t.Errorf("nearest H1 not in styled CAPS: %q", bar)
+	}
+	if strings.Contains(bar, "Overview") {
+		t.Errorf("bar repeats the visible H2: %q", bar)
+	}
+	// Deep section gone: nearest as authored (dark style does
+	// not uppercase H3), ancestors as authored — the H1
+	// ancestor is not CAPS.
+	deep := 2
+	m.viewport.SetYOffset(m.toc[deep].line + 1)
+	bar = plainOf(strings.Split(m.View(), "\n")[0])
+	if !strings.Contains(bar, "Complete Guide to Augustine") ||
+		strings.Contains(bar, "COMPLETE") {
+		t.Errorf("ancestor H1 should stay as authored: %q", bar)
+	}
+	// Hover motion over the parent segment.
+	x := strings.Index(bar, "Overview")
+	m, _ = m.update(tea.MouseMotionMsg{X: x + 2, Y: 0, Button: tea.MouseNone})
+	if m.crumbHover != 1 {
+		t.Errorf("crumbHover = %d, want parent 1", m.crumbHover)
+	}
+	raw := strings.Split(m.View(), "\n")[0]
+	if !strings.Contains(raw, crumbHoverStyleOn+"Overview and Identity") {
+		t.Errorf("hovered ancestor not white bold: %q", raw)
+	}
+	// Motion off the bar clears the hover.
+	m, _ = m.update(tea.MouseMotionMsg{X: x + 2, Y: 5, Button: tea.MouseNone})
+	if m.crumbHover != -1 {
+		t.Errorf("crumbHover after leaving bar = %d, want -1", m.crumbHover)
 	}
 }
