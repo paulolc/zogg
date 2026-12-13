@@ -501,25 +501,26 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 	}
 }
 
-func TestStatusBarLogoReverseVideo(t *testing.T) {
-	styles := newStyles(true)
-	logo := zoggLogoView(styles)
-	// No yellow (#ECFD65) on fuchsia (#EE6FF8): lipgloss emits
-	// truecolor sequences for those hex values.
-	for _, banned := range []string{"236;253;101", "238;111;248"} {
-		if strings.Contains(logo, banned) {
-			t.Errorf("logo still carries upstream colour %s: %q", banned, logo)
+func TestStatusBarLogoBlackOnWhite(t *testing.T) {
+	// v2.4.3 (Paulo, Dec 13, 2026): black text on the
+	// brightest white background (colour 255), replacing the
+	// reverse-video-of-the-status-bar scheme.
+	for _, isDark := range []bool{true, false} {
+		logo := zoggLogoView(newStyles(isDark))
+		// Foreground black (ANSI 30 or palette 38;5;0,
+		// depending on the resolved profile), background
+		// colour 255 exactly.
+		if !strings.Contains(logo, "38;5;0") &&
+			!strings.Contains(logo, ";30;") &&
+			!strings.Contains(logo, "[30;") {
+			t.Errorf("isDark=%v logo foreground not black: %q", isDark, logo)
 		}
-	}
-	// Reverse of the status bar: bar background #242424 as
-	// foreground, note foreground #7D7D7D as background.
-	for _, want := range []string{"38;2;36;36;36", "48;2;125;125;125"} {
-		if !strings.Contains(logo, want) {
-			t.Errorf("logo lacks reverse-video colour %s: %q", want, logo)
+		if !strings.Contains(logo, "48;5;255") {
+			t.Errorf("isDark=%v logo background not 255: %q", isDark, logo)
 		}
-	}
-	if plainOf(logo) != " Zogg " {
-		t.Errorf("logo text = %q", plainOf(logo))
+		if plainOf(logo) != " Zogg " {
+			t.Errorf("logo text = %q", plainOf(logo))
+		}
 	}
 }
 

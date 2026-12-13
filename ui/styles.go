@@ -158,13 +158,14 @@ func newStyles(isDark bool) Styles {
 	s.dividerDot = s.darkGrayFg.SetString(" • ")
 	s.dividerBar = s.darkGrayFg.SetString(" │ ")
 
-	// The logo is reverse video with respect to the status
-	// bar's colours (v2.1.0): the bar's background as its
-	// foreground, the bar's note foreground as its
-	// background — upstream glow's yellow on fuchsia is gone.
+	// The logo (v2.4.3, Paulo Dec 13, 2026): black text on
+	// the brightest white background (colour 255), in the
+	// status bar and the stash header alike — both render
+	// through zoggLogoView. It replaces the
+	// reverse-video-of-the-bar scheme of v2.1.0.
 	s.logoStyle = lipgloss.NewStyle().
-		Foreground(statusBarBg).
-		Background(statusBarNoteFg).
+		Foreground(lipgloss.Color("0")).
+		Background(lipgloss.Color("255")).
 		Bold(true)
 
 	s.stashSpinnerStyle = lipgloss.NewStyle().

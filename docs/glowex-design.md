@@ -2175,3 +2175,16 @@ suggestions. The fixed-height dropdown area avoids stale
 rows from the renderer's scroll-region optimisation (the
 v2.4.1 search dropdown's lesson). Tests: breadcrumb in
 `ui/v242_test.go`, dropdown in `ui/opendialog_test.go`.
+
+## v2.4.3 — Logo black on brightest white
+
+Paulo, Dec 13, 2026 (from his amber-on-black screenshot): the
+` Zogg ` logo at the status bar's bottom-left is black text on
+the brightest white background (colour 255), bold — replacing
+v2.1.0's reverse-video-of-the-status-bar scheme. The stash
+header logo renders through the same `zoggLogoView`, so it
+matches. Nothing else changes: a first instruction not to
+override the terminal's foreground/background outside the
+status bar was withdrawn the same morning — stylesheet-forced
+colours are fine ("I forgot the stylesheet. Of course if its
+the stylesheet that is forcing the colors then it is ok").
