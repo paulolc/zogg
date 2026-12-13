@@ -330,8 +330,10 @@ Also done in v2.1.0 (Paulo, Dec 12, 2026): the **status-bar
 logo** (bottom-left ` Zogg `) is **reverse video with
 respect to the status bar's colours**, no longer yellow on
 pink. Amended v2.4.3 (Paulo, Dec 13, 2026): the logo is
-**black text on the brightest white background** (colour
-255), bold, in the status bar and the stash header alike.
+**black text on the brightest white background**, bold, in
+the status bar and the stash header alike; v2.4.4 makes it
+explicit RGB `#000000` on `#ffffff`, since palette colour 0
+resolved amber through Paulo's terminal theme.
 
 v2.1.0 adjustments (Paulo, Dec 12, 2026, from his screenshot
 of the delivered breadcrumb and navbar; done in v2.1.1):

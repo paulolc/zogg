@@ -159,13 +159,16 @@ func newStyles(isDark bool) Styles {
 	s.dividerBar = s.darkGrayFg.SetString(" │ ")
 
 	// The logo (v2.4.3, Paulo Dec 13, 2026): black text on
-	// the brightest white background (colour 255), in the
-	// status bar and the stash header alike — both render
-	// through zoggLogoView. It replaces the
-	// reverse-video-of-the-bar scheme of v2.1.0.
+	// the brightest white background, in the status bar and
+	// the stash header alike — both render through
+	// zoggLogoView. It replaces the reverse-video-of-the-bar
+	// scheme of v2.1.0. Explicit RGB (v2.4.4): palette
+	// colour 0 resolves through the terminal theme, which
+	// rendered amber on Paulo's; #000000/#ffffff override
+	// the palette on truecolor terminals.
 	s.logoStyle = lipgloss.NewStyle().
-		Foreground(lipgloss.Color("0")).
-		Background(lipgloss.Color("255")).
+		Foreground(lipgloss.Color("#000000")).
+		Background(lipgloss.Color("#ffffff")).
 		Bold(true)
 
 	s.stashSpinnerStyle = lipgloss.NewStyle().

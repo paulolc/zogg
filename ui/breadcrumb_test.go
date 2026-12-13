@@ -503,20 +503,17 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 
 func TestStatusBarLogoBlackOnWhite(t *testing.T) {
 	// v2.4.3 (Paulo, Dec 13, 2026): black text on the
-	// brightest white background (colour 255), replacing the
-	// reverse-video-of-the-status-bar scheme.
+	// brightest white background, replacing the
+	// reverse-video-of-the-status-bar scheme. v2.4.4:
+	// explicit RGB, because palette colour 0 resolves
+	// through the terminal theme (amber on Paulo's).
 	for _, isDark := range []bool{true, false} {
 		logo := zoggLogoView(newStyles(isDark))
-		// Foreground black (ANSI 30 or palette 38;5;0,
-		// depending on the resolved profile), background
-		// colour 255 exactly.
-		if !strings.Contains(logo, "38;5;0") &&
-			!strings.Contains(logo, ";30;") &&
-			!strings.Contains(logo, "[30;") {
-			t.Errorf("isDark=%v logo foreground not black: %q", isDark, logo)
+		if !strings.Contains(logo, "38;2;0;0;0") {
+			t.Errorf("isDark=%v logo foreground not RGB black: %q", isDark, logo)
 		}
-		if !strings.Contains(logo, "48;5;255") {
-			t.Errorf("isDark=%v logo background not 255: %q", isDark, logo)
+		if !strings.Contains(logo, "48;2;255;255;255") {
+			t.Errorf("isDark=%v logo background not RGB white: %q", isDark, logo)
 		}
 		if plainOf(logo) != " Zogg " {
 			t.Errorf("logo text = %q", plainOf(logo))

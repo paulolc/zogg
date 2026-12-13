@@ -2188,3 +2188,14 @@ override the terminal's foreground/background outside the
 status bar was withdrawn the same morning — stylesheet-forced
 colours are fine ("I forgot the stylesheet. Of course if its
 the stylesheet that is forcing the colors then it is ok").
+
+## v2.4.4 — Logo in explicit RGB
+
+v2.4.3 not accepted (Paulo, Dec 13, 2026, screenshot): the logo
+rendered yellow/amber on white, because palette colour 0
+resolves through the terminal theme. The logo style now uses
+explicit truecolor RGB — foreground `#000000`, background
+`#ffffff`, bold — overriding the palette ("Zogg should
+override the default terminal colors and be black over white
+not yellow/amber over white"). On lower colour profiles the
+renderer downsamples to the nearest palette entries.
