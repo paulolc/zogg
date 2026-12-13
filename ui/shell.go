@@ -8,8 +8,9 @@ import (
 
 // Login-shell mode (design B17, settled Dec 12, 2026): zogg
 // as a user's login shell under the system sshd — logging in
-// lands in the browser over a confined root, quitting is
-// logoff (confirmed), and nothing else is reachable. System
+// lands in the browser over a confined root, exiting is
+// confirmed with the same EXIT/STAY dialog as normal mode
+// (v2.4.5), and nothing else is reachable. System
 // sshd does transport, authentication and PTY allocation;
 // zogg only needs shell mode: confinement, command refusal
 // (in main), and restrictions. The built-in SSH server route

@@ -72,7 +72,8 @@ variables are honoured as a fallback for their `ZOGG_` spellings in
 
 zogg can be a user's login shell under the system sshd: logging in
 lands directly in the browser over a confined root — browse and read,
-nothing else — and quitting asks `Log off? y/N`. There is no built-in
+nothing else — and exiting asks `Exit Zogg?` (the same EXIT/STAY
+dialog as normal mode). There is no built-in
 SSH server and no anonymous access; sshd does transport and
 authentication.
 
@@ -100,7 +101,7 @@ instead of the file listing. A command request (`ssh reader@host
 <command>`, scp) is refused: the account is browse-only. History is
 ephemeral by default in shell mode (`session_persistence` above):
 concurrent ssh users share the one account, so each session's stack
-lives in RAM and is discarded at logoff unless the account config
+lives in RAM and is discarded at exit unless the account config
 explicitly selects `disk`.
 
 ## Licence

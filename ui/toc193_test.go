@@ -147,7 +147,7 @@ func TestToc193HandleCharsNotUnderlined(t *testing.T) {
 	if strings.Contains(row, "\x1b[4m") {
 		t.Errorf("strip `>` is underlined: %q", row)
 	}
-	// The panel's `<`: white and bold, no underline — while
+	// The panel's `<`: bold in the default terminal colour, no underline — while
 	// the current-section style keeps its underline.
 	m := renderTocPager(t, tocBody, 300, 24)
 	line := strings.Split(m.View(), "\n")[m.viewport.Height()/2]

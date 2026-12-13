@@ -9,7 +9,7 @@ import (
 
 // Tests for the v1.9.1 navbar refinements to design B1:
 // the Left chain into the panel, entry landing on the current
-// section, the white-bold-underline current-section style, the
+// section, the bold-default-colour-underline current-section style, the
 // boxed panel and strip, title-first jumps, and selection
 // restore on exit.
 
@@ -122,7 +122,7 @@ func TestToc191EntryLandsOnCurrentSection(t *testing.T) {
 	}
 	// Moving the selection off the current entry uncovers the
 	// underlined mark on it (v2.1.0: plain underline, no
-	// longer white and bold).
+	// longer bold in the default terminal colour).
 	m, _ = m.update(kDown)
 	if m.tocSel != cur+1 {
 		t.Fatalf("down in the panel: tocSel = %d, want %d", m.tocSel, cur+1)
@@ -263,15 +263,18 @@ func TestToc191StripArrowStyledAsLink(t *testing.T) {
 	if !strings.Contains(line, ">") {
 		t.Fatalf("strip middle row has no `>`: %q", line)
 	}
-	// The style contract was amended in v1.9.3: the handle
-	// chars are white and bold but NOT underlined. (Asserted
-	// on the strip row itself — the painted line's text half
-	// legitimately carries underlines of its own.)
+	// The style contract: v1.9.3 removed the underline,
+	// v2.4.5 the forced white — the handle chars are bold in
+	// the default terminal colour, no fg colour SGR, NOT
+	// underlined. (Asserted on the strip row itself — the
+	// painted line's text half legitimately carries
+	// underlines of its own.)
 	row := tocStripRow(h/2, h)
-	for _, code := range []string{"\x1b[38;5;255m", "\x1b[1m"} {
-		if !strings.Contains(row, code) {
-			t.Errorf("strip `>` lacks the handle style %q: %q", code, row)
-		}
+	if !strings.Contains(row, "\x1b[1m") {
+		t.Errorf("strip `>` lacks bold: %q", row)
+	}
+	if strings.Contains(row, "38;") {
+		t.Errorf("strip `>` carries a fg colour: %q", row)
 	}
 	if strings.Contains(row, "\x1b[4m") {
 		t.Errorf("strip `>` is underlined; v1.9.3 removed the underline: %q", row)

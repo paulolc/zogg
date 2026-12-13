@@ -143,9 +143,16 @@ func styleConfigFor(style string, isCode bool) (ansi.StyleConfig, error) {
 			style = styles.DarkStyle
 		}
 		if cfg, ok := styles.DefaultStyles[style]; ok {
-			return *cfg, nil
+			out := *cfg
+			defaultHeadingBold(&out)
+			return out, nil
 		}
-		return styleConfigFromFile(style)
+		cfg, err := styleConfigFromFile(style)
+		if err != nil {
+			return cfg, err
+		}
+		defaultHeadingBold(&cfg)
+		return cfg, nil
 	}
 
 	// If we are rendering a pure code block, we need to modify the style to
@@ -184,4 +191,25 @@ func styleConfigFromFile(path string) (ansi.StyleConfig, error) {
 		return ansi.StyleConfig{}, fmt.Errorf("glamour: error parsing style file: %w", err)
 	}
 	return styleConfig, nil
+}
+
+// defaultHeadingBold gives headings their default weight
+// (v2.4.5): a heading whose effective style — the base
+// heading block cascaded with its level block, as glamour
+// resolves it — does not specify bold renders bold. No
+// foreground colour is ever injected: with an empty
+// stylesheet the (uppercase) headers render bold in the
+// terminal's default foreground, and a stylesheet-specified
+// heading colour (Paulo's amber) or an explicit bold:false
+// still wins untouched.
+func defaultHeadingBold(cfg *ansi.StyleConfig) {
+	blocks := []*ansi.StyleBlock{
+		&cfg.H1, &cfg.H2, &cfg.H3, &cfg.H4, &cfg.H5, &cfg.H6,
+	}
+	for _, block := range blocks {
+		if block.Bold == nil && cfg.Heading.Bold == nil {
+			bold := true
+			block.Bold = &bold
+		}
+	}
 }

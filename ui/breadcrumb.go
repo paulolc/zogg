@@ -10,11 +10,12 @@ import (
 // Breadcrumb bar (design B12, settled Dec 12, 2026): a one-line
 // bar frozen at the top of the pager showing the heading chain
 // governing the first visible line. The nearest (deepest)
-// heading comes first, in full, white and bold, retaining its
-// styled CAPS and its rendered indentation (v2.2.0); its
-// ancestors follow in ascending order as authored, dimmed,
-// underlined and clickable, separated by " > " (hover white
-// bold, v2.2.0). The nearest heading and the heading itself
+// heading comes first, in full, bold in the default
+// terminal colour (v2.4.5), retaining its styled CAPS and
+// its rendered indentation (v2.2.0); its ancestors follow in
+// ascending order as authored, dimmed, underlined and
+// clickable, separated by " > " (hover bold, v2.2.0).
+// The nearest heading and the heading itself
 // are never visible together (v2.2.0): the bar takes a heading
 // up only the moment it scrolls out of sight, so while the
 // governing heading is on screen the nearest segment is its
@@ -39,14 +40,16 @@ const (
 	crumbMinCut = 5
 )
 
-// The nearest heading is white and bold — the colour Paulo's
-// stylesheet gives links. Ancestors are dimmed and underlined
-// to hint clickability; hovered, they are white and bold, as
-// navbar entries are (v2.2.0), the underline retained.
+// The nearest heading is bold in the default terminal
+// colour (v2.4.5; white bold before — no foreground colour
+// SGR). Ancestors are dimmed and underlined to hint
+// clickability; hovered, they are bold in the default
+// colour, as navbar entries are (v2.2.0), the underline
+// retained.
 const (
-	crumbNearestStyleOn  = "\x1b[38;5;255m\x1b[1m"
+	crumbNearestStyleOn  = "\x1b[1m"
 	crumbAncestorStyleOn = "\x1b[2m\x1b[4m"
-	crumbHoverStyleOn    = "\x1b[38;5;255m\x1b[1m\x1b[4m"
+	crumbHoverStyleOn    = "\x1b[1m\x1b[4m"
 	// The separator is not a link (v2.4.1): dimmed like the
 	// ancestors it sits between, but never underlined — the
 	// underline covers the hyperlinked segment text only.
@@ -332,7 +335,7 @@ func (m *pagerModel) crumbSegmentAt(x int) int {
 }
 
 // crumbHoverAt records the segment under a no-button mouse
-// motion on the bar's row (v2.2.0): ancestors hover white
+// motion on the bar's row (v2.2.0): ancestors hover bold
 // bold, as navbar entries do.
 func (m *pagerModel) crumbHoverAt(x int) {
 	m.crumbHover = m.crumbSegmentAt(x)

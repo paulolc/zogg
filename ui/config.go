@@ -121,7 +121,8 @@ type Config struct {
 	TocMinMargin int
 
 	// ShellMode is login-shell mode (design B17): browse-only
-	// over a confined root, quit confirms as logoff. Set by
+	// over a confined root; exiting confirms with the
+	// EXIT/STAY dialog (v2.4.5). Set by
 	// main from --shell or a login-shell argv0.
 	ShellMode bool
 

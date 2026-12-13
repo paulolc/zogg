@@ -1594,8 +1594,17 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// the prune below then clears a selection whose link left the
 	// page.
 	case tea.MouseClickMsg:
-		if m.saveAs != nil || (m.search != nil && m.search.editing) {
-			return m, nil // modal input (designs B16, B15)
+		if m.saveAs != nil {
+			// The Save As dialog claims the mouse (B16,
+			// v2.4.5 buttons): a click activates a button
+			// or refocuses the input.
+			if msg.Button == tea.MouseLeft {
+				return m, m.saveAsClick(msg.X, msg.Y)
+			}
+			return m, nil
+		}
+		if m.search != nil && m.search.editing {
+			return m, nil // modal input (design B15)
 		}
 		if m.sourceView {
 			// No links to follow in the source (design B19).
@@ -1987,7 +1996,7 @@ func (m pagerModel) helpView() (s string) {
 		"e       edit this document",
 		"r       reload this document",
 		"esc     previous page (history)",
-		"q       quit",
+		"q       exit",
 	}
 
 	s += "\n"
@@ -2004,7 +2013,7 @@ func (m pagerModel) helpView() (s string) {
 
 	s += "\n"
 	s += "↑↓←→    move between links   " + "enter   follow link" + "\n"
-	s += "esc      previous page       " + "shift+→ forward" + "   " + "q       quit" + "\n"
+	s += "esc      previous page       " + "shift+→ forward" + "   " + "q       exit" + "\n"
 	s += "mouse    wheel scrolls       " + "click   follow link" + "\n"
 	s += "drag     select text         " + "y       copy selection" + "\n"
 	s += "t        toc panel           " + "shift+wheel pan sideways" + "\n"

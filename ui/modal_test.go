@@ -2,57 +2,97 @@ package ui
 
 import (
 	"strings"
+	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"testing"
 
 	"github.com/mattn/go-runewidth"
 	"github.com/muesli/reflow/ansi"
 )
 
-// Tests for v2.3.3: Save As (B16) and the logoff
-// confirmation (B17) as centred modal dialogs.
+// Tests for the v2.4.5 dialog design (Paulo, Dec 13, 2026;
+// docs/dialog-wireframes.md "Chosen design"): rounded
+// frame, title centred in CAPS in the top border, body
+// left-aligned, equal-width rounded buttons splitting the
+// dialog width with the default/focused in reverse video,
+// shortcut letters underlined, no help text, terminal
+// default colours, Esc closes — and the EXIT/STAY exit
+// dialog in both modes, replacing the shell-only logoff
+// confirmation. The centred-modal machinery is v2.3.3's.
 
 func TestModalBoxGeometry(t *testing.T) {
-	styles := newStyles(true)
-	box := modalBox(styles, 20, "Title",
-		[]modalRow{"body"}, "hint")
-	// Border, title, blank, body, blank, hint, border.
-	if len(box) != 7 {
-		t.Fatalf("box rows = %d, want 7", len(box))
+	box := modalBox(38, "EXIT", []modalRow{"Exit Zogg?"},
+		exitButtons, 1)
+	// Top border, blank, body, blank, three button rows,
+	// bottom border.
+	if len(box) != 8 {
+		t.Fatalf("box rows = %d, want 8", len(box))
 	}
 	for i, line := range box {
-		if w := ansi.PrintableRuneWidth(line); w != 24 {
-			t.Errorf("row %d width = %d, want 24 (inner 20 + padding + borders)", i, w)
+		if w := ansi.PrintableRuneWidth(line); w != 42 {
+			t.Errorf("row %d width = %d, want 42 (inner 38 + padding + borders)", i, w)
 		}
-		// Opaque ground on every row.
-		if !strings.Contains(line, styles.modalOn) {
-			t.Errorf("row %d lacks the modal ground: %q", i, line)
-		}
-	}
-	plain := plainOf(strings.Join(box, "\n"))
-	for _, want := range []string{"┌", "│ Title", "│ body", "│ hint", "└"} {
-		if !strings.Contains(plain, want) {
-			t.Errorf("box missing %q:\n%s", want, plain)
+		// Terminal default colours: no fg/bg colour SGR
+		// anywhere in the dialog.
+		if strings.Contains(line, "38;") || strings.Contains(line, "48;") {
+			t.Errorf("row %d carries a colour SGR: %q", i, line)
 		}
 	}
-	// No body: one blank row, not two.
-	if got := len(modalBox(styles, 20, "T", nil, "h")); got != 5 {
-		t.Errorf("bodyless box rows = %d, want 5", got)
+	plain := strings.Split(plainOf(strings.Join(box, "\n")), "\n")
+	// Title centred in CAPS in the top border.
+	if !strings.HasPrefix(plain[0], "╭") || !strings.HasSuffix(plain[0], "╮") ||
+		!strings.Contains(plain[0], "─ EXIT ─") {
+		t.Errorf("top border = %q, want rounded with centred EXIT", plain[0])
 	}
-	// An exactly-fitting hint is not truncated.
-	box = logoffModal(styles, 100)
-	if plain := plainOf(strings.Join(box, "\n")); !strings.Contains(plain, "y: log off · N: stay") {
-		t.Errorf("logoff hint truncated:\n%s", plain)
+	if idx := runewidth.StringWidth(plain[0][:strings.Index(plain[0], "EXIT")]); idx != (42-4)/2 {
+		t.Errorf("title starts at cell %d, want centred %d: %q",
+			idx, (42-4)/2, plain[0])
+	}
+	// Body left-aligned.
+	if want := "│ Exit Zogg?" + strings.Repeat(" ", 42-13) + "│"; plain[2] != want {
+		t.Errorf("body row = %q, want %q", plain[2], want)
+	}
+	// Buttons: equal width splitting the inner width
+	// ((38-2)/2 = 18 each), rounded, labels centred.
+	if want := "│ ╭" + strings.Repeat("─", 16) + "╮  ╭" +
+		strings.Repeat("─", 16) + "╮ │"; plain[4] != want {
+		t.Errorf("button top row = %q, want %q", plain[4], want)
+	}
+	if !strings.Contains(plain[5], "EXIT") || !strings.Contains(plain[5], "STAY") {
+		t.Errorf("button label row = %q", plain[5])
+	}
+	if !strings.HasPrefix(plain[7], "╰") || !strings.HasSuffix(plain[7], "╯") {
+		t.Errorf("bottom border = %q, want rounded", plain[7])
+	}
+	// STAY (focused) is reverse video, EXIT is not; shortcut
+	// letters are underlined.
+	labelRow := box[5]
+	stayAt := strings.Index(labelRow, "TAY")
+	revAt := strings.Index(labelRow, revVideoOn)
+	if revAt < 0 || revAt > stayAt {
+		t.Errorf("focused STAY not reverse video: %q", labelRow)
+	}
+	if strings.Count(labelRow, revVideoOn) != 1 {
+		t.Errorf("exactly one button reverse: %q", labelRow)
+	}
+	for _, want := range []string{"\x1b[4mE\x1b[24mXIT", "\x1b[4mS\x1b[24mTAY"} {
+		if !strings.Contains(labelRow, want) {
+			t.Errorf("shortcut not underlined (%q): %q", want, labelRow)
+		}
+	}
+	// No help text, no quit/logoff wording.
+	joined := plainOf(strings.Join(box, "\n"))
+	for _, banned := range []string{"esc", "enter", "quit", "log off", "y:"} {
+		if strings.Contains(strings.ToLower(joined), banned) {
+			t.Errorf("dialog contains help/quit wording %q:\n%s", banned, joined)
+		}
 	}
 }
 
 func TestOverlayModalCentres(t *testing.T) {
-	styles := newStyles(true)
-	// A 100x24 frame of background text.
 	frame := strings.TrimSuffix(strings.Repeat(
 		strings.Repeat("x", 100)+"\n", 24), "\n")
-	box := logoffModal(styles, 100)
+	box := exitModal(100, 1)
 	out := plainOf(overlayModal(frame, 100, 24, box))
 	lines := strings.Split(out, "\n")
 	if len(lines) != 24 {
@@ -62,11 +102,9 @@ func TestOverlayModalCentres(t *testing.T) {
 	wantX := (100 - boxW) / 2
 	wantY := (24 - len(box)) / 2
 	top := lines[wantY]
-	if got := strings.Index(top, "┌"); got != wantX {
+	if got := strings.Index(top, "╭"); got != wantX {
 		t.Errorf("box left edge at cell %d, want %d (centred)", got, wantX)
 	}
-	// Background visible on both sides of the box, and the
-	// rows above and below untouched.
 	if !strings.HasPrefix(top, strings.Repeat("x", wantX)) ||
 		!strings.HasSuffix(top, strings.Repeat("x", 100-wantX-boxW)) {
 		t.Errorf("background not preserved around box: %q", top)
@@ -76,33 +114,37 @@ func TestOverlayModalCentres(t *testing.T) {
 		t.Error("rows outside the box were disturbed")
 	}
 	// Short background lines pad out to the box.
-	short := overlayModal("hi\nthere", 40, 10, box)
+	short := overlayModal("hi\nthere", 100, 10, box)
 	sl := strings.Split(plainOf(short), "\n")
 	y := (10 - len(box)) / 2
-	if got := strings.Index(sl[y], "┌"); got != (40-boxW)/2 {
-		t.Errorf("short-frame box left edge = %d, want %d", got, (40-boxW)/2)
+	if got := strings.Index(sl[y], "╭"); got != (100-boxW)/2 {
+		t.Errorf("short-frame box left edge = %d, want %d", got, (100-boxW)/2)
+	}
+	// Narrow terminal: the box clamps to the screen.
+	narrow := exitModal(24, 1)
+	for i, line := range narrow {
+		if w := ansi.PrintableRuneWidth(line); w > 24 {
+			t.Errorf("narrow row %d width %d exceeds 24: %q", i, w,
+				plainOf(line))
+		}
+	}
+	if plain := plainOf(strings.Join(narrow, "\n")); !strings.Contains(plain, "EXIT") ||
+		!strings.Contains(plain, "STAY") {
+		t.Errorf("narrow dialog lost its buttons:\n%s", plain)
 	}
 }
 
 func TestModalInnerWidthClamps(t *testing.T) {
-	// Desired width wins on a wide screen, capped at 64 by
-	// the caller; the screen margin caps it further.
-	if got := modalInnerWidth(120, 64, "Save rendered", "hint"); got != 64 {
+	if got := modalInnerWidth(120, 64, "SAVE RENDERED"); got != 64 {
 		t.Errorf("wide screen inner = %d, want 64", got)
 	}
-	if got := modalInnerWidth(60, 64, "Save rendered", "hint"); got != 54 {
+	if got := modalInnerWidth(60, 64, "SAVE RENDERED"); got != 54 {
 		t.Errorf("60-wide inner = %d, want 54 (one cell margin each side)", got)
 	}
-	// Title/hint widen the box past a narrow desire.
-	if got := modalInnerWidth(120, 5, "Save rendered",
-		"tab: form · enter: save · esc: cancel"); got != 37 {
-		t.Errorf("hint-driven inner = %d, want 37", got)
-	}
-	// Tiny screen: box never exceeds it.
-	if got := modalInnerWidth(20, 64, "Save rendered", "hint"); got != 16 {
+	if got := modalInnerWidth(20, 64, "SAVE RENDERED"); got != 16 {
 		t.Errorf("20-wide inner = %d, want 16", got)
 	}
-	if got := modalInnerWidth(3, 64, "T", "h"); got != 1 {
+	if got := modalInnerWidth(3, 64, "T"); got != 1 {
 		t.Errorf("3-wide inner = %d, want 1", got)
 	}
 }
@@ -115,41 +157,38 @@ func TestSaveAsModalCentredAndOverwrite(t *testing.T) {
 	}
 	view := plainOf(m.View())
 	lines := strings.Split(view, "\n")
-	// The box top border sits at the centred row, its left
-	// edge at the centred column.
 	box := m.saveAsModal()
 	wantY := (36 - len(box)) / 2
 	wantX := (120 - ansi.PrintableRuneWidth(box[0])) / 2
 	found := -1
 	for i, ln := range lines {
-		if strings.Contains(ln, "┌") && strings.Contains(ln, "┐") &&
-			strings.Contains(ln, "─") && i > 0 {
-			// The modal's top border, not a table frame:
-			// it is the row above the title.
-			if i+1 < len(lines) && strings.Contains(lines[i+1], "Save rendered") {
-				found = i
-			}
+		if strings.Contains(ln, "╭") && strings.Contains(ln, "SAVE RENDERED") {
+			found = i
 		}
 	}
 	if found != wantY {
 		t.Errorf("modal top at row %d, want %d (centred in 36)", found, wantY)
 	}
-	if got := runewidth.StringWidth(lines[found][:strings.Index(lines[found], "┌")]); got != wantX {
+	if got := runewidth.StringWidth(lines[found][:strings.Index(lines[found], "╭")]); got != wantX {
 		t.Errorf("modal left edge at cell %d, want %d (centred in 120)", got, wantX)
 	}
-	for _, want := range []string{"Save rendered", "doc.txt",
-		"tab: form · enter: save · esc: cancel"} {
+	for _, want := range []string{"SAVE RENDERED", "doc.txt", "SAVE", "CANCEL"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("modal missing %q", want)
+		}
+	}
+	for _, banned := range []string{"tab: form", "esc: cancel", "Save rendered"} {
+		if strings.Contains(view, banned) {
+			t.Errorf("modal still shows help/old title %q", banned)
 		}
 	}
 	// The status bar is still there underneath.
 	if !strings.Contains(view, "Zogg") {
 		t.Error("status bar gone under the modal")
 	}
-	// Enter on an existing target: overwrite prompt inside
-	// the same modal. doc.txt does not exist yet; save once
-	// first, reopen, and ask again.
+	// Enter on an existing target: the overwrite state in
+	// the same modal, CANCEL the default. Save once first,
+	// reopen, and ask again.
 	m, _ = m.update(kEnter)
 	if m.saveAs != nil {
 		t.Fatal("Enter did not save and close")
@@ -159,17 +198,21 @@ func TestSaveAsModalCentredAndOverwrite(t *testing.T) {
 	if m.saveAs == nil || !m.saveAs.overwrite {
 		t.Fatal("second save did not prompt overwrite")
 	}
+	if m.saveAs.button != 1 || !m.saveAs.buttonsFocused {
+		t.Error("overwrite state: CANCEL should be the focused default")
+	}
 	view = plainOf(m.View())
-	for _, want := range []string{"Save rendered", "doc.txt exists",
-		"overwrite? y/N", "y: overwrite"} {
+	for _, want := range []string{"SAVE RENDERED", "doc.txt exists",
+		"OVERWRITE", "CANCEL"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("overwrite modal missing %q:\n%s", want, view)
 		}
 	}
-	// n returns to editing, Esc cancels — semantics unchanged.
-	m, _ = m.update(key('n'))
-	if m.saveAs == nil || m.saveAs.overwrite {
-		t.Error("n did not return to editing")
+	// Enter activates the CANCEL default: back to editing,
+	// nothing overwritten. Esc then cancels the dialog.
+	m, _ = m.update(kEnter)
+	if m.saveAs == nil || m.saveAs.overwrite || m.saveAs.buttonsFocused {
+		t.Error("Enter on CANCEL default did not return to editing")
 	}
 	m, _ = m.update(kEsc)
 	if m.saveAs != nil {
@@ -186,44 +229,238 @@ func TestSaveAsModalSmallTerminal(t *testing.T) {
 			t.Errorf("row %d width %d exceeds 60-cell terminal: %q", i, w, ln)
 		}
 	}
-	if !strings.Contains(view, "Save rendered") ||
-		!strings.Contains(view, "esc: cancel") {
+	if !strings.Contains(view, "SAVE RENDERED") ||
+		!strings.Contains(view, "CANCEL") {
 		t.Errorf("small-terminal modal incomplete:\n%s", view)
 	}
 }
 
-func TestLogoffModalOverListingAndPager(t *testing.T) {
-	root, _ := shellFixture(t)
+// exitFixture is a model over an empty listing, sized.
+func exitFixture(t *testing.T, shell bool) model {
+	t.Helper()
 	cfg := Config{
-		GlamourEnabled: true, GlamourStyle: "dark",
-		ShellMode: true, ShellRoot: root, Resume: false,
+		GlamourEnabled: true, GlamourStyle: "dark", Resume: false,
+	}
+	if shell {
+		root, _ := shellFixture(t)
+		cfg.ShellMode, cfg.ShellRoot = true, root
+	} else {
+		cfg.Path = t.TempDir()
 	}
 	m := newModel(cfg, "").(model)
 	m.common.width, m.common.height = 120, 36
 	m.stash.setSize(120, 36)
 	m.pager.setSize(120, 36)
+	return m
+}
 
-	m2, _ := m.Update(key('q'))
+func TestExitDialogBothModes(t *testing.T) {
+	for _, shell := range []bool{false, true} {
+		m := exitFixture(t, shell)
+		// q opens the dialog; it never exits directly.
+		m2, cmd := m.Update(key('q'))
+		m = m2.(model)
+		if !m.exitDlg || cmd != nil {
+			t.Fatalf("shell=%v: q did not open the exit dialog", shell)
+		}
+		if m.exitButton != 1 {
+			t.Errorf("shell=%v: default button = %d, want STAY (1)",
+				shell, m.exitButton)
+		}
+		view := plainOf(m.View().Content)
+		for _, want := range []string{"EXIT", "Exit Zogg?", "STAY"} {
+			if !strings.Contains(view, want) {
+				t.Errorf("shell=%v: dialog missing %q:\n%s", shell, want, view)
+			}
+		}
+		for _, banned := range []string{"Log off", "quit", "y:"} {
+			if strings.Contains(view, banned) {
+				t.Errorf("shell=%v: dialog shows %q", shell, banned)
+			}
+		}
+		// Enter on the STAY default stays.
+		m2, cmd = m.Update(kEnter)
+		m = m2.(model)
+		if m.exitDlg || cmd != nil {
+			t.Errorf("shell=%v: Enter on STAY did not stay", shell)
+		}
+		// Esc from the listing opens it; Esc in it stays.
+		m2, _ = m.Update(kEsc)
+		m = m2.(model)
+		if !m.exitDlg {
+			t.Fatalf("shell=%v: Esc from listing did not open the dialog", shell)
+		}
+		m2, _ = m.Update(kEsc)
+		m = m2.(model)
+		if m.exitDlg {
+			t.Errorf("shell=%v: Esc in dialog did not stay", shell)
+		}
+		// S stays, E exits.
+		m2, _ = m.Update(key('q'))
+		m = m2.(model)
+		m2, cmd = m.Update(key('s'))
+		m = m2.(model)
+		if m.exitDlg || cmd != nil {
+			t.Errorf("shell=%v: S did not stay", shell)
+		}
+		m2, _ = m.Update(key('q'))
+		m = m2.(model)
+		if _, cmd = m.Update(key('e')); cmd == nil {
+			t.Errorf("shell=%v: E did not exit", shell)
+		}
+		// Arrow to EXIT, Enter exits.
+		m2, _ = m.Update(key('q'))
+		m = m2.(model)
+		m2, _ = m.Update(kLeft)
+		m = m2.(model)
+		if m.exitButton != 0 {
+			t.Errorf("shell=%v: Left did not focus EXIT", shell)
+		}
+		if _, cmd = m.Update(kEnter); cmd == nil {
+			t.Errorf("shell=%v: Enter on EXIT did not exit", shell)
+		}
+		// Ctrl+C opens it too.
+		m2, _ = m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+		m = m2.(model)
+		if !m.exitDlg {
+			t.Errorf("shell=%v: Ctrl+C did not open the dialog", shell)
+		}
+		// A click on STAY stays; the dialog claims the mouse.
+		box := exitModal(m.common.width, m.exitButton)
+		boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
+		bw := dialogButtonWidth(ansi.PrintableRuneWidth(box[0]) - 4)
+		m2, cmd = m.Update(tea.MouseClickMsg{
+			X: boxX + 2 + bw + 2 + bw/2, Y: boxY + len(box) - 3,
+			Button: tea.MouseLeft,
+		})
+		m = m2.(model)
+		if m.exitDlg || cmd != nil {
+			t.Errorf("shell=%v: click on STAY did not stay", shell)
+		}
+		// A click on EXIT exits.
+		m2, _ = m.Update(key('q'))
+		m = m2.(model)
+		if _, cmd = m.Update(tea.MouseClickMsg{
+			X: boxX + 2 + bw/2, Y: boxY + len(box) - 3,
+			Button: tea.MouseLeft,
+		}); cmd == nil {
+			t.Errorf("shell=%v: click on EXIT did not exit", shell)
+		}
+	}
+}
+
+func TestExitDialogEscFilterFirst(t *testing.T) {
+	m := exitFixture(t, false)
+	// While filtering, Esc clears the filter first.
+	m.stash.filterState = filtering
+	m2, _ := m.Update(kEsc)
 	m = m2.(model)
-	view := plainOf(m.View().Content)
-	lines := strings.Split(view, "\n")
-	box := logoffModal(m.common.styles, 120)
-	wantY := (36 - len(box)) / 2
-	if wantY >= len(lines) || !strings.Contains(lines[wantY], "┌") {
-		t.Errorf("logoff modal top not at centred row %d:\n%s", wantY, view)
+	if m.exitDlg {
+		t.Error("Esc while filtering opened the exit dialog")
 	}
-	if !strings.Contains(view, "Log off?") {
-		t.Error("logoff title missing over listing")
+	if m.stash.filterState == filtering {
+		t.Error("Esc while filtering did not clear the filter")
 	}
-	// Mouse is claimed while the modal shows.
-	m2, cmd := m.Update(tea.MouseClickMsg{X: 5, Y: 5, Button: tea.MouseLeft})
-	if cmd != nil || !m2.(model).shellQuit {
-		t.Error("mouse not claimed by logoff modal")
+	// A second Esc, filter gone, opens the dialog.
+	m2, _ = m.Update(kEsc)
+	if !m2.(model).exitDlg {
+		t.Error("Esc after filter clear did not open the dialog")
 	}
-	// n stays, and the modal goes.
-	m2, _ = m.Update(key('n'))
-	m = m2.(model)
-	if strings.Contains(plainOf(m.View().Content), "Log off?") {
-		t.Error("logoff modal still showing after n")
+}
+
+// TestDialogButtonFocusSaveOpen (v2.4.5): Down from the
+// input focuses the buttons, Left/Right move, shortcut
+// letters activate while focused, Up returns to the input,
+// Tab keeps its role while the input is focused, and button
+// clicks activate.
+func TestDialogButtonFocusSaveOpen(t *testing.T) {
+	down := tea.KeyPressMsg{Code: tea.KeyDown}
+	up := tea.KeyPressMsg{Code: tea.KeyUp}
+
+	// Save As.
+	m := renderCrumbPager(t, saveBody, 120, 36)
+	m, _ = m.update(key('s'))
+	if m.saveAs.buttonsFocused {
+		t.Fatal("Save As should start with the input focused")
+	}
+	m, _ = m.update(down)
+	if !m.saveAs.buttonsFocused || m.saveAs.button != 0 {
+		t.Fatalf("Down: buttonsFocused=%v button=%d, want buttons/SAVE",
+			m.saveAs.buttonsFocused, m.saveAs.button)
+	}
+	m, _ = m.update(kRight)
+	if m.saveAs.button != 1 {
+		t.Error("Right did not move to CANCEL")
+	}
+	m, _ = m.update(up)
+	if m.saveAs.buttonsFocused {
+		t.Error("Up did not return to the input")
+	}
+	// Tab still toggles the form from the input.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.saveAs.rendered {
+		t.Error("Tab from input did not toggle the form")
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	// Shortcut letter while buttons focused: C cancels.
+	m, _ = m.update(down)
+	m, _ = m.update(key('c'))
+	if m.saveAs != nil {
+		t.Error("C while buttons focused did not cancel")
+	}
+	// Clicking CANCEL closes; clicking SAVE saves.
+	m, _ = m.update(key('s'))
+	box := m.saveAsModal()
+	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
+	bw := dialogButtonWidth(ansi.PrintableRuneWidth(box[0]) - 4)
+	m, _ = m.update(tea.MouseClickMsg{
+		X: boxX + 2 + bw + 2 + bw/2, Y: boxY + len(box) - 3,
+		Button: tea.MouseLeft,
+	})
+	if m.saveAs != nil {
+		t.Error("click on CANCEL did not close Save As")
+	}
+	m, _ = m.update(key('s'))
+	m, _ = m.update(tea.MouseClickMsg{
+		X: boxX + 2 + bw/2, Y: boxY + len(box) - 3,
+		Button: tea.MouseLeft,
+	})
+	if m.saveAs != nil {
+		t.Error("click on SAVE did not save and close")
+	}
+
+	// Open: empty input has no dropdown, Down goes straight
+	// to the buttons; O submits (rejected empty, dialog
+	// stays with the reason), C cancels.
+	om := exitFixture(t, false)
+	om.openOpenDialog()
+	if plain := plainOf(strings.Join(om.openDialogModal(), "\n")); !strings.Contains(plain, "OPEN") ||
+		!strings.Contains(plain, "CANCEL") || strings.Contains(plain, "tab:") {
+		t.Errorf("Open dialog frame/buttons/help wrong:\n%s", plain)
+	}
+	om.openDialogKey(down)
+	if !om.openDlg.buttonsFocused || om.openDlg.button != 0 {
+		t.Fatal("Open Down with no dropdown did not focus OPEN")
+	}
+	om.openDialogKey(up)
+	if om.openDlg.buttonsFocused {
+		t.Error("Open Up did not return to the input")
+	}
+	om.openDialogKey(down)
+	om.openDialogKey(key('c'))
+	if om.openDlg != nil {
+		t.Error("C while buttons focused did not cancel Open")
+	}
+	// Clicking CANCEL closes Open too.
+	om.openOpenDialog()
+	obox := om.openDialogModal()
+	oboxX, oboxY := dialogOrigin(obox, om.common.width, om.common.height)
+	obw := dialogButtonWidth(ansi.PrintableRuneWidth(obox[0]) - 4)
+	om2, _ := om.Update(tea.MouseClickMsg{
+		X: oboxX + 2 + obw + 2 + obw/2, Y: oboxY + len(obox) - 3,
+		Button: tea.MouseLeft,
+	})
+	if om2.(model).openDlg != nil {
+		t.Error("click on CANCEL did not close Open")
 	}
 }

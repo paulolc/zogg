@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/mattn/go-runewidth"
+	"github.com/muesli/reflow/ansi"
 )
 
 // Save As (design B16, settled Dec 12, 2026): `s` opens a
@@ -36,6 +37,35 @@ type saveAsState struct {
 	// sourceExt is the extension the source form's default
 	// name carries, restored when Tab toggles back.
 	sourceExt string
+	// buttonsFocused is the focus (v2.4.5): the input by
+	// default, the buttons after Down (Up returns). button
+	// is the focused/default button in reverse video —
+	// 0 SAVE (OVERWRITE in the overwrite state), 1 CANCEL;
+	// CANCEL is the overwrite state's default.
+	buttonsFocused bool
+	button         int
+}
+
+// saveAsButtons are the dialog's buttons in its two states
+// (v2.4.5).
+func (st *saveAsState) buttons() [2]dialogButton {
+	if st.overwrite {
+		return [2]dialogButton{{"OVERWRITE"}, {"CANCEL"}}
+	}
+	return [2]dialogButton{{"SAVE"}, {"CANCEL"}}
+}
+
+// focusButtons moves focus from the input to the buttons,
+// blurring the input so its cursor leaves.
+func (st *saveAsState) focusButtons() {
+	st.buttonsFocused = true
+	st.input.Blur()
+}
+
+// focusInput returns focus to the path input.
+func (st *saveAsState) focusInput() {
+	st.buttonsFocused = false
+	st.input.Focus()
 }
 
 // openSaveAs arms the dialog with the settled defaults: the
@@ -98,50 +128,116 @@ func (m *pagerModel) saveAsDefaultName() (dir, stem, ext string) {
 }
 
 // saveAsKey handles one key press while the dialog is open.
-// The dialog is modal: keys edit the path, Tab toggles the
-// form, Enter writes (confirming overwrite first when the
-// target exists), Esc cancels.
+// The dialog is modal (v2.4.5 dialog design): the input has
+// focus by default — keys edit the path, Tab toggles the
+// form, Enter saves (confirming overwrite first when the
+// target exists), Esc cancels, Down focuses the buttons.
+// With the buttons focused Left/Right and Tab/Shift+Tab
+// move, Enter activates, the shortcut letters (S/C, O/C in
+// the overwrite state) activate directly, and Up returns to
+// the input. The overwrite state defaults to CANCEL with
+// the buttons focused, so Enter there returns to editing
+// the path rather than overwriting; Esc closes the dialog.
 func (m *pagerModel) saveAsKey(msg tea.KeyPressMsg) tea.Cmd {
 	st := m.saveAs
 	if st == nil {
 		return nil
 	}
-	if st.overwrite {
+	if msg.String() == keyEsc {
+		m.saveAs = nil
+		return nil
+	}
+	if st.buttonsFocused {
 		switch msg.String() {
-		case "y", "Y":
-			return m.saveAsWrite()
-		case keyEsc:
-			m.saveAs = nil
+		case "up":
+			if !st.overwrite {
+				st.focusInput()
+			}
+		case "left", "right", "tab", "shift+tab":
+			st.button = 1 - st.button
+		case keyEnter:
+			return m.saveAsActivate(st.button)
 		default:
-			// Any other key — `n`, Enter (the default) —
-			// returns to editing the path.
-			st.overwrite = false
+			// Shortcut letters activate their button.
+			for i, b := range st.buttons() {
+				if strings.ToLower(msg.String()) == b.shortcut() {
+					return m.saveAsActivate(i)
+				}
+			}
 		}
 		return nil
 	}
 	switch msg.String() {
-	case keyEsc:
-		m.saveAs = nil
+	case "down":
+		st.focusButtons()
 		return nil
 	case "tab", "shift+tab":
 		st.rendered = !st.rendered
 		st.input.SetValue(swapSaveExt(st.input.Value(), st.rendered, st.sourceExt))
 		st.input.CursorEnd()
 		return nil
-	case "enter":
-		target := expandSavePath(strings.TrimSpace(st.input.Value()))
-		if target == "" {
-			return nil
-		}
-		if _, err := os.Stat(target); err == nil {
-			st.overwrite = true
-			return nil
-		}
-		return m.saveAsWrite()
+	case keyEnter:
+		return m.saveAsActivate(0)
 	}
 	var cmd tea.Cmd
 	st.input, cmd = st.input.Update(msg)
 	return cmd
+}
+
+// saveAsActivate presses button i: SAVE writes (entering
+// the overwrite state first when the target exists),
+// OVERWRITE writes, CANCEL closes the dialog — or, in the
+// overwrite state, returns to editing the path.
+func (m *pagerModel) saveAsActivate(i int) tea.Cmd {
+	st := m.saveAs
+	if i == 1 {
+		if st.overwrite {
+			st.overwrite = false
+			st.button = 0
+			st.focusInput()
+			return nil
+		}
+		m.saveAs = nil
+		return nil
+	}
+	if st.overwrite {
+		return m.saveAsWrite()
+	}
+	target := expandSavePath(strings.TrimSpace(st.input.Value()))
+	if target == "" {
+		return nil
+	}
+	if _, err := os.Stat(target); err == nil {
+		// The overwrite state: CANCEL the default, buttons
+		// focused, so a stray Enter cannot overwrite.
+		st.overwrite = true
+		st.button = 1
+		st.focusButtons()
+		return nil
+	}
+	return m.saveAsWrite()
+}
+
+// saveAsClick activates the button under a mouse click, or
+// refocuses the input when its row is clicked (v2.4.5). The
+// geometry mirrors overlayModal's centring of saveAsModal.
+func (m *pagerModel) saveAsClick(x, y int) tea.Cmd {
+	st := m.saveAs
+	if st == nil {
+		return nil
+	}
+	box := m.saveAsModal()
+	if i := dialogButtonAt(box, m.common.width, m.common.height, x, y); i >= 0 {
+		st.button = i
+		return m.saveAsActivate(i)
+	}
+	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
+	// The input row: top border, blank, then the body.
+	if !st.overwrite && y == boxY+2 &&
+		x > boxX && x < boxX+ansi.PrintableRuneWidth(box[0]) {
+		st.focusInput()
+	}
+	return nil
 }
 
 // swapSaveExt changes a target path's extension to the armed
@@ -212,46 +308,43 @@ func (m *pagerModel) renderedText() string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// saveAsModal renders the dialog as a centred modal box
-// (v2.3.3): the title names the armed form, the body is the
-// path being edited with its cursor, the hint names the
-// keys. The overwrite confirmation shows inside the same
-// modal, the target left-truncated so its tail — the
-// informative part — survives. The box is sized to the path,
+// saveAsModal renders the dialog in the v2.4.5 design: the
+// title SAVE RENDERED / SAVE SOURCE centred in CAPS in the
+// top border, the path input in the frame, SAVE/CANCEL
+// buttons, no help text. The overwrite state keeps the
+// title, shows the target (left-truncated so its tail — the
+// informative part — survives) and OVERWRITE/CANCEL buttons
+// with CANCEL the default. The box is sized to the path,
 // capped so a long path scrolls in the input instead of
 // widening the dialog across the screen.
 func (m pagerModel) saveAsModal() []string {
 	st := m.saveAs
-	form := "source"
+	title := "SAVE SOURCE"
 	if st.rendered {
-		form = "rendered"
+		title = "SAVE RENDERED"
 	}
-	title := "Save " + form
 	if st.overwrite {
-		const hint = "y: overwrite · n/enter: back · esc: cancel"
 		target := strings.TrimSpace(st.input.Value())
 		inner := modalInnerWidth(m.common.width,
-			min(runewidth.StringWidth(target)+len(" exists"), 64),
-			title, hint)
+			max(min(runewidth.StringWidth(target)+len(" exists"), 64), 38),
+			title)
 		shown := target
 		if runewidth.StringWidth(shown)+len(" exists") > inner {
 			shown = ellipsis + tailToWidth(shown,
 				max(inner-len(" exists")-1, 0))
 		}
-		return modalBox(m.common.styles, inner, title, []modalRow{
+		return modalBox(inner, title, []modalRow{
 			modalRow(shown + " exists"),
-			"overwrite? y/N",
-		}, hint)
+		}, st.buttons(), st.button)
 	}
-	const hint = "tab: form · enter: save · esc: cancel"
 	inner := modalInnerWidth(m.common.width,
-		min(runewidth.StringWidth(st.input.Value())+1, 64),
-		title, hint)
+		max(min(runewidth.StringWidth(st.input.Value())+1, 64), 38),
+		title)
 	// The input scrolls within the box: its display width is
 	// the box's inner width, whatever the path's length. One
 	// cell is reserved for the cursor at the value's end,
 	// which the input renders past its set width.
 	st.input.SetWidth(max(inner-1, 1))
-	return modalBox(m.common.styles, inner, title,
-		[]modalRow{modalRow(st.input.View())}, hint)
+	return modalBox(inner, title,
+		[]modalRow{modalRow(st.input.View())}, st.buttons(), st.button)
 }

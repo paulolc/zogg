@@ -162,7 +162,7 @@ func TestShellRestrictions(t *testing.T) {
 	}
 }
 
-func TestShellQuitConfirm(t *testing.T) {
+func TestShellExitConfirm(t *testing.T) {
 	root, _ := shellFixture(t)
 	cfg := Config{
 		GlamourEnabled: true, GlamourStyle: "dark",
@@ -171,28 +171,29 @@ func TestShellQuitConfirm(t *testing.T) {
 	m := newModel(cfg, "").(model)
 	m.common.width, m.common.height = 100, 24
 
-	// q asks first.
+	// q asks first — the same EXIT dialog as normal mode
+	// (v2.4.5), no logoff wording.
 	m2, cmd := m.Update(key('q'))
 	m = m2.(model)
-	if !m.shellQuit || cmd != nil {
-		t.Fatalf("q did not ask (shellQuit=%v cmd=%v)", m.shellQuit, cmd)
+	if !m.exitDlg || cmd != nil {
+		t.Fatalf("q did not ask (exitDlg=%v cmd=%v)", m.exitDlg, cmd)
 	}
-	if view := plainOf(m.View().Content); !strings.Contains(view, "│ Log off?") ||
-		!strings.Contains(view, "y: log off · N: stay") {
-		t.Errorf("logoff modal missing: %q", view)
+	if view := plainOf(m.View().Content); !strings.Contains(view, "Exit Zogg?") ||
+		!strings.Contains(view, "STAY") || strings.Contains(view, "Log off") {
+		t.Errorf("exit dialog missing: %q", view)
 	}
-	// n stays.
-	m2, _ = m.Update(key('n'))
+	// S stays.
+	m2, _ = m.Update(key('s'))
 	m = m2.(model)
-	if m.shellQuit {
-		t.Error("n did not cancel logoff")
+	if m.exitDlg {
+		t.Error("S did not stay")
 	}
-	// q then y quits.
+	// q then E exits.
 	m2, _ = m.Update(key('q'))
 	m = m2.(model)
-	_, cmd = m.Update(key('y'))
+	_, cmd = m.Update(key('e'))
 	if cmd == nil {
-		t.Error("y did not quit")
+		t.Error("E did not exit")
 	}
 	// Print-on-exit suppressed.
 	if loc := m.exitLocation(); loc != "" {

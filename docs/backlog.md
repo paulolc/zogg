@@ -10,6 +10,21 @@ values: `proposed` (described, awaiting refinement), `noted`
 (one line, not yet described), `designed`, `in progress`,
 `done`.
 
+`BXX` items are features. Fixes and small adjustments are not
+backlog items: they queue for the next patch release in the
+section below (Paulo, Dec 13, 2026). Nothing is implemented
+or released without Paulo's explicit notice.
+
+## Next patch release queue
+
+Fixes and small adjustments awaiting Paulo's explicit notice
+to build the next patch release:
+
+- (empty — the Dec 13, 2026 queue, default terminal colour
+  and dialog design, was delivered in v2.4.5 on Paulo's
+  explicit notice the same day; see "Fixes and small
+  adjustments — v2.4.5" under Already implemented.)
+
 ## Contents
 
 Still to be implemented:
@@ -76,8 +91,8 @@ Already implemented:
 - **B15 — In-page search:** `/` incremental search,
   smart-case, `n`/`N`, source-view search (v2.3.0).
 - **B17 — SSH login shell:** browse-only login shell under
-  system sshd, confined root, logoff confirmation (v2.3.0;
-  centred modal v2.3.3).
+  system sshd, confined root, exit confirmation (v2.3.0;
+  centred modal v2.3.3; EXIT/STAY dialog v2.4.5).
 - **B21 — Ephemeral session history:** `session_persistence:
   memory` keeps the history stack in RAM only; the shell-mode
   default, since concurrent ssh users share one account
@@ -88,6 +103,18 @@ Already implemented:
   file path or a URL, Tab completion, Up/Down history recall;
   URLs sanitised to browser limits (2048 characters, RFC 3986
   characters, http/https, host required) (v2.4.0).
+- **Default terminal colour for chrome and headers** (fix,
+  v2.4.5): the "Table of Contents" title, navbar mouseover,
+  open/close arrow, first breadcrumb and uppercase headers
+  render bold in the default terminal colour, no forced
+  white; stylesheet-specified heading colours still win.
+- **Dialog design** (adjustment, v2.4.5): rounded framed
+  dialogs, title centred in CAPS in the top border, body
+  left-aligned, equal-width rounded buttons with the
+  default/focused in reverse video, shortcut letters
+  underlined, no help text, Esc closes, terminal default
+  colours; the same EXIT/STAY exit dialog in both modes
+  (no quit/logoff wording); Save As/Open follow the pattern.
 
 ## Still to be implemented
 
@@ -1629,3 +1656,55 @@ URL load from the listing reopens the dialog with the reason.
 Anchor jumps are not recorded (a bare `#slug` recalled in
 another document would name the wrong heading). In shell
 mode paths stay inside the root and URLs need `shell_web`.
+
+### Fixes and small adjustments — v2.4.5
+
+Delivered Dec 13, 2026 on Paulo's explicit notice, from the
+next-patch-release queue (fixes/adjustments, no B numbers).
+
+**Default terminal colour for chrome and headers.** With an
+empty stylesheet the "Table of Contents" title, navbar
+mouseover highlight, navbar open/close arrow (`<`/`>`), the
+first (nearest) breadcrumb and uppercase headers forced
+white (colour 255); they now render in the default terminal
+foreground, bold, with no foreground colour SGR. The navbar
+current-section underline and the walk entry's inverse
+video stay; ancestor breadcrumbs stay dim+underline (their
+hover is bold default colour, underline retained); the logo
+stays RGB black on white. Uppercase headers: only the
+forced-white default is removed — a heading whose effective
+style does not specify bold defaults to bold, no colour is
+injected, and stylesheet-specified heading colours (Paulo's
+amber) or an explicit `bold: false` win untouched.
+
+**Dialog design** (reference image Dec 13, 2026; wireframes
+and chosen design in `dialog-wireframes.md`). All dialogs:
+framed rounded borders, centred, opaque, terminal default
+colours; title centred in CAPS in the top border; body
+left-aligned; buttons centred, equal width splitting the
+dialog width, rounded boxes, default/focused button reverse
+video; shortcut letters underlined in the labels; no help
+text in any dialog; Esc closes. The exit dialog is the same
+in both modes: title `EXIT`, body `Exit Zogg?`, buttons
+`EXIT` (E) / `STAY` (S), STAY default — no quit/logoff
+wording anywhere (help text reads "exit" too). It appears on
+`q`, Ctrl+C, and Esc from the file listing (a filter clears
+first while filtering — applied filters likewise; pager Esc
+stays history Previous). Arrows/Tab move, Enter activates,
+E/S shortcuts, mouse click. Save As: `SAVE RENDERED` /
+`SAVE SOURCE`, path input in the frame, `SAVE`/`CANCEL`;
+overwrite state `OVERWRITE`/`CANCEL` with CANCEL default
+(Enter on it returns to editing; Esc closes). Open: `OPEN`,
+input and autocomplete dropdown in the frame,
+`OPEN`/`CANCEL`. Input focus is the default; Tab keeps its
+roles while the input is focused (Save form toggle, Open
+completion) and cycles the buttons while they are focused;
+Enter is the action, Esc cancels, buttons are clickable;
+Down from the input focuses the buttons (Left/Right, Enter
+and shortcut letters while focused, Up back to the input).
+Down in Open is resolved as one walk down the stack: it
+enters and moves the dropdown selection, past the last
+suggestion it reaches the buttons, while recalling history
+it walks newer, and with neither it goes straight to the
+buttons — dropdown, recall and buttons all stay reachable.
+The search bar is unchanged.

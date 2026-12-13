@@ -50,16 +50,6 @@ type Styles struct {
 	logoStyle             lipgloss.Style
 	stashSpinnerStyle     lipgloss.Style
 	stashInputPromptStyle lipgloss.Style
-
-	// Modal dialog SGR (v2.3.3): raw sequences, like the TOC
-	// panel's, because dialog rows are spliced into painted
-	// lines and must re-assert their opaque background after
-	// embedded resets (the Save As input's cursor). modalOn is
-	// the box ground; title and hint layer on it and restore
-	// it after themselves.
-	modalOn      string
-	modalTitleOn string
-	modalHintOn  string
 }
 
 // newStyles builds all styles for the given terminal background.
@@ -176,20 +166,6 @@ func newStyles(isDark bool) Styles {
 	s.stashInputPromptStyle = lipgloss.NewStyle().
 		Foreground(yellowGreen).
 		MarginRight(1)
-
-	// Modal dialogs (v2.3.3) sit on the status bar's ground,
-	// one step more contrasted so the box reads as raised
-	// over the page: dark ground with near-white text on a
-	// dark terminal, the inverse pairing on a light one.
-	if isDark {
-		s.modalOn = "\x1b[48;5;236m\x1b[38;5;252m"
-		s.modalTitleOn = "\x1b[48;5;236m\x1b[38;5;255m\x1b[1m"
-		s.modalHintOn = "\x1b[48;5;236m\x1b[38;5;245m"
-	} else {
-		s.modalOn = "\x1b[48;5;254m\x1b[38;5;238m"
-		s.modalTitleOn = "\x1b[48;5;254m\x1b[38;5;232m\x1b[1m"
-		s.modalHintOn = "\x1b[48;5;254m\x1b[38;5;244m"
-	}
 
 	return s
 }

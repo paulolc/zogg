@@ -39,7 +39,7 @@ func TestBreadcrumbSeparatorNotUnderlined(t *testing.T) {
 	m.crumbHover = spans[1].idx
 	bar, _ = m.breadcrumbView()
 	if !strings.Contains(bar, crumbHoverStyleOn+"Beta"+crumbStyleOff) {
-		t.Errorf("hover text not white-bold-underlined: %q", bar)
+		t.Errorf("hover text not bold-default-colour-underlined: %q", bar)
 	}
 	if strings.Contains(bar, crumbHoverStyleOn+crumbSep) {
 		t.Errorf("hover leaked underline onto separator: %q", bar)

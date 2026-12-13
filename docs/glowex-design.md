@@ -2199,3 +2199,69 @@ explicit truecolor RGB — foreground `#000000`, background
 override the default terminal colors and be black over white
 not yellow/amber over white"). On lower colour profiles the
 renderer downsamples to the nearest palette entries.
+
+## v2.4.5 — Default terminal colour; dialog design
+
+Two patch-queue items (Paulo, Dec 13, 2026, explicit notice
+the same day; fixes/adjustments, no B numbers).
+
+**Default terminal colour, bold.** With an empty stylesheet
+the "Table of Contents" title, navbar mouseover highlight,
+navbar open/close arrow (`<`/`>`), the first (nearest)
+breadcrumb and uppercase headers forced white (colour 255).
+They now render in the default terminal foreground, bold,
+with no foreground colour SGR (`tocTitleStyleOn`,
+`tocHoverStyleOn`, `tocCurrentHoverOn`, `tocHandleStyleOn`,
+`crumbNearestStyleOn`, `crumbHoverStyleOn` are bold —
+plus underline where they had it — and nothing else). The
+navbar current-section underline and the walk entry's
+inverse video stay; ancestor breadcrumbs stay dim+underline,
+their hover bold in the default colour with the underline
+retained; the logo stays explicit RGB black on white
+(v2.4.4). Uppercase headers: only the forced-white default
+is removed. `utils.defaultHeadingBold` gives a heading
+whose effective style (base heading block cascaded with its
+level block) does not specify bold a bold default and
+injects no colour, so an empty stylesheet renders headers
+bold in the terminal default, while stylesheet-specified
+heading colours (Paulo's amber) and an explicit
+`bold: false` win untouched.
+
+**Dialog design** (chosen design in
+`docs/dialog-wireframes.md`, from Paulo's reference image).
+Every dialog is a framed box with rounded borders, centred,
+opaque, in the terminal's default colours (the v2.3.3
+coloured modal ground is gone); the title is centred in
+CAPS in the top border; the body is left-aligned; the two
+buttons are centred equal-width rounded boxes splitting the
+dialog width, the default/focused button in reverse video,
+shortcut letters underlined in the labels; there is no help
+text in any dialog; Esc closes. The exit dialog is the same
+in both modes — title `EXIT`, body `Exit Zogg?`, buttons
+`EXIT` (E) / `STAY` (S), STAY default — superseding the
+shell-only `Log off? y/N` confirmation (B17); no quit/logoff
+wording remains anywhere, help text included. It appears on
+`q`, on Ctrl+C (over a modal input too, STAY returning to
+it), and on Esc from the file listing, where a filter —
+being edited or applied — clears first; pager Esc remains
+history Previous (B6). Arrows and Tab/Shift+Tab move between
+the buttons, Enter activates, E/S are shortcuts, and clicks
+activate. Save As (B16) is titled `SAVE RENDERED` /
+`SAVE SOURCE` with the path input in the frame and
+`SAVE`/`CANCEL` buttons; its overwrite state shows
+`OVERWRITE`/`CANCEL` with CANCEL the focused default, so
+Enter there returns to editing and Esc closes the dialog.
+Open (B22) is titled `OPEN`, input and autocomplete
+dropdown in the frame, `OPEN`/`CANCEL` buttons. In both,
+the input has focus by default and Tab keeps its role while
+it does (Save form toggle, Open completion), cycling the
+buttons while they are focused instead; Enter is the
+action, Esc cancels, buttons are clickable, and Down from
+the input focuses the buttons — Left/Right, Enter and the
+shortcut letters work while focused, Up returns to the
+input. Down in Open is one walk down the stack: it enters
+and moves the dropdown selection, past the last suggestion
+it reaches the buttons, while recalling history it walks
+newer, and with neither dropdown nor recall it goes
+straight to the buttons, so all three stay reachable. The
+search bar (B15) is unchanged.

@@ -76,6 +76,30 @@ type openDialogState struct {
 	// baseDir resolves relative paths and completion: the
 	// current document's directory, or the listing root.
 	baseDir string
+	// buttonsFocused is the focus (v2.4.5): the input by
+	// default, the buttons after Down past the dropdown
+	// (Up returns). button is the focused/default button
+	// in reverse video — 0 OPEN, 1 CANCEL.
+	buttonsFocused bool
+	button         int
+}
+
+// openButtons are the dialog's buttons (v2.4.5).
+var openButtons = [2]dialogButton{{"OPEN"}, {"CANCEL"}}
+
+// focusButtons moves focus from the input to the buttons,
+// blurring the input so its cursor leaves. Any dropdown
+// selection clears: OPEN then submits the input as typed.
+func (st *openDialogState) focusButtons() {
+	st.buttonsFocused = true
+	st.sel = -1
+	st.input.Blur()
+}
+
+// focusInput returns focus to the input.
+func (st *openDialogState) focusInput() {
+	st.buttonsFocused = false
+	st.input.Focus()
 }
 
 // pendingOpen is a dialog submit whose load is in flight: the
@@ -134,11 +158,15 @@ func (m *model) openOpenDialog() {
 }
 
 // openDialogKey handles one key press while the dialog is
-// open. The dialog is modal: Esc cancels, Tab completes to
-// the first (or selected) dropdown suggestion, Enter opens
-// — or completes to the selected suggestion — and Up/Down
-// navigate the dropdown resp. recall history (see
-// openDialogUpDown). Everything else edits.
+// open. The dialog is modal (v2.4.5 dialog design): the
+// input has focus by default — Esc cancels, Tab completes
+// to the first (or selected) dropdown suggestion, Enter
+// opens (or completes to the selected suggestion), and
+// Up/Down navigate the dropdown, recall history, and reach
+// the buttons (see openDialogUpDown). With the buttons
+// focused Left/Right and Tab/Shift+Tab move, Enter
+// activates, O/C activate directly, and Up returns to the
+// input. Everything else edits.
 func (m *model) openDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 	st := m.openDlg
 	// The dropdown area appearing or disappearing changes
@@ -156,11 +184,31 @@ func (m *model) openDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if st.buttonsFocused {
+		switch msg.String() {
+		case keyEsc:
+			m.openDlg = nil
+			return repaintIfFlipped()
+		case "up":
+			st.focusInput()
+		case "left", "right", "tab", "shift+tab":
+			st.button = 1 - st.button
+		case keyEnter:
+			return m.openDialogActivate(st.button)
+		default:
+			for i, b := range openButtons {
+				if strings.ToLower(msg.String()) == b.shortcut() {
+					return m.openDialogActivate(i)
+				}
+			}
+		}
+		return nil
+	}
 	switch msg.String() {
 	case keyEsc:
 		m.openDlg = nil
 		return repaintIfFlipped()
-	case "enter":
+	case keyEnter:
 		if st.sel >= 0 {
 			st.completeTo(m.common, st.sel)
 			return repaintIfFlipped()
@@ -189,6 +237,16 @@ func (m *model) openDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 		return tea.Batch(cmd, flip)
 	}
 	return cmd
+}
+
+// openDialogActivate presses button i (v2.4.5): OPEN
+// submits the input as typed, CANCEL closes the dialog.
+func (m *model) openDialogActivate(i int) tea.Cmd {
+	if i == 1 {
+		m.openDlg = nil
+		return tea.ClearScreen
+	}
+	return m.submitOpenDialog()
 }
 
 // recall walks the open history: dir +1 goes older (Up),
@@ -220,24 +278,34 @@ func (st *openDialogState) recall(history []string, dir int) {
 	st.input.CursorEnd()
 }
 
-// openDialogUpDown resolves Up/Down between the dropdown
-// and history recall (v2.4.2): Down enters the dropdown
-// (first suggestion) and moves down it; Up moves up it, and
-// Up from the first suggestion clears the selection. With no
-// selection Up recalls older history, and while recalling
-// Down walks back to newer history — so both stay reachable:
-// type to edit (ending a recall), then Down for suggestions.
+// openDialogUpDown resolves Up/Down between the dropdown,
+// history recall and the buttons (v2.4.2 dropdown/history;
+// v2.4.5 buttons). Down walks one step down the stack:
+// through the dropdown selection when suggestions show
+// (entering at the first, and past the last suggestion on
+// to the buttons), back to newer history while recalling,
+// and straight to the buttons when neither applies. Up
+// walks back: up the dropdown, clearing the selection at
+// the first suggestion, then older history. So dropdown,
+// recall and buttons all stay reachable: type to edit
+// (ending a recall), then Down for suggestions, Down past
+// them for the buttons, Up from the buttons for the input.
 func (st *openDialogState) openDialogUpDown(common *commonModel, dir int) {
 	sugg := openSuggestions(common.cfg, st.baseDir,
 		st.input.Value(), common.openHistory)
 	if dir > 0 {
 		switch {
+		case st.sel >= 0 && st.sel < len(sugg)-1:
+			st.sel++
 		case st.sel >= 0:
-			st.sel = min(st.sel+1, len(sugg)-1)
+			// Past the last suggestion: the buttons.
+			st.focusButtons()
 		case st.histIdx >= 0:
 			st.recall(common.openHistory, -1)
 		case len(sugg) > 0:
 			st.sel = 0
+		default:
+			st.focusButtons()
 		}
 		return
 	}
@@ -527,20 +595,21 @@ func (c *commonModel) recordOpenHistory(entry string) {
 	persistOpenHistory(c.cfg, hist)
 }
 
-// openDialogModal renders the dialog as a centred modal box:
-// title, the input with its cursor, the rejection reason if
-// any, the autocomplete dropdown under the input, and the
-// keys hint. The dropdown area is a fixed
-// openCandidateRows tall (blank filler under the
+// openDialogModal renders the dialog in the v2.4.5 design:
+// title OPEN centred in CAPS in the top border, the input
+// with its cursor in the frame, the rejection reason if
+// any, the autocomplete dropdown under the input, and
+// OPEN/CANCEL buttons — no help text. The dropdown area is
+// a fixed openCandidateRows tall (blank filler under the
 // suggestions): a box that grows and shrinks as the reader
-// types leaves stale rows under the renderer's scroll-region
-// optimisation, as the v2.4.1 search dropdown showed. The
-// highlighted row is the selected suggestion, or the first
-// — Tab's target — when none is selected.
+// types leaves stale rows under the renderer's
+// scroll-region optimisation, as the v2.4.1 search dropdown
+// showed. The highlighted row — reverse video — is the
+// selected suggestion, or the first, Tab's target, when
+// none is selected.
 func (m model) openDialogModal() []string {
 	st := m.openDlg
-	const title = "Open"
-	const hint = "tab: complete · ↑↓: choose/history · enter: open · esc: cancel"
+	const title = "OPEN"
 	sugg := openSuggestions(m.common.cfg, st.baseDir,
 		st.input.Value(), m.common.openHistory)
 	desired := min(max(runewidth.StringWidth(st.input.Value())+1, 48), 64)
@@ -548,7 +617,7 @@ func (m model) openDialogModal() []string {
 		desired = max(desired,
 			min(runewidth.StringWidth(c)+2, 64))
 	}
-	inner := modalInnerWidth(m.common.width, desired, title, hint)
+	inner := modalInnerWidth(m.common.width, desired, title)
 	st.input.SetWidth(max(inner-1, 1))
 	body := []modalRow{modalRow(st.input.View())}
 	if st.err != "" {
@@ -562,49 +631,54 @@ func (m model) openDialogModal() []string {
 				continue
 			}
 			text := fitModalText(sugg[i], max(inner-2, 1))
-			if i == highlight {
-				body = append(body, modalRow(
-					m.common.styles.modalTitleOn+"› "+text+"\x1b[22m"))
+			if i == highlight && !st.buttonsFocused {
+				pad := inner - 2 - runewidth.StringWidth(text)
+				body = append(body, modalRow(revVideoOn+"› "+text+
+					strings.Repeat(" ", max(pad, 0))+revVideoOff))
 			} else {
-				body = append(body, modalRow(
-					m.common.styles.modalHintOn+"  "+text+
-						m.common.styles.modalOn))
+				body = append(body, modalRow("  "+text))
 			}
 		}
 	}
-	return modalBox(m.common.styles, inner, title, body, hint)
+	return modalBox(inner, title, body, openButtons, st.button)
 }
 
-// openDialogClick completes to the dropdown suggestion under
-// a mouse click, if any (v2.4.2). The geometry mirrors
-// overlayModal's centring of openDialogModal's box: border,
-// title, blank, input, optional error row, then the
-// dropdown rows, each starting two cells inside the border.
-// It reports whether a suggestion was completed to, so the
-// caller can force a repaint (the box may shrink).
-func (m *model) openDialogClick(x, y int) bool {
+// openDialogClick handles a mouse click while the dialog
+// shows (v2.4.5): a button click activates it, a dropdown
+// suggestion click completes to it (v2.4.2), an input-row
+// click refocuses the input. It returns the command to run
+// and whether a repaint is needed (the box may shrink).
+// The geometry mirrors overlayModal's centring of
+// openDialogModal's box: top border, blank, input, optional
+// error row, then the dropdown rows.
+func (m *model) openDialogClick(x, y int) (tea.Cmd, bool) {
 	st := m.openDlg
+	box := m.openDialogModal()
+	if i := dialogButtonAt(box, m.common.width, m.common.height, x, y); i >= 0 {
+		st.button = i
+		return m.openDialogActivate(i), true
+	}
+	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
+	boxW := ansi.PrintableRuneWidth(box[0])
+	if y == boxY+2 && x > boxX && x < boxX+boxW {
+		st.focusInput()
+		return nil, false
+	}
 	sugg := openSuggestions(m.common.cfg, st.baseDir,
 		st.input.Value(), m.common.openHistory)
 	if len(sugg) == 0 {
-		return false
+		return nil, false
 	}
-	box := m.openDialogModal()
-	boxW := ansi.PrintableRuneWidth(box[0])
-	boxX := max(0, (m.common.width-boxW)/2)
-	boxY := max(0, (m.common.height-len(box))/2)
-	if boxY+len(box) > m.common.height {
-		boxY = max(0, m.common.height-len(box))
-	}
-	firstRow := boxY + 4 // border, title, blank, input
+	firstRow := boxY + 3 // top border, blank, input
 	if st.err != "" {
 		firstRow++
 	}
 	idx := y - firstRow
 	if idx < 0 || idx >= len(sugg) ||
 		x < boxX+2 || x >= boxX+boxW-2 {
-		return false
+		return nil, false
 	}
+	st.focusInput()
 	st.completeTo(m.common, idx)
-	return true
+	return nil, true
 }

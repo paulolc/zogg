@@ -8,33 +8,60 @@ import (
 	"github.com/muesli/reflow/truncate"
 )
 
-// Modal dialogs (v2.3.3, Paulo Dec 12, 2026: "the save and
-// quit dialogs should be proper modal dialogs in the middle
-// of the screen"). Save As (B16) was a bottom input line and
-// the shell logoff confirmation (B17) a status-bar prompt;
-// both are now a bordered box centred over the page, the
-// background visible around it. Search (B15) stays a bottom
-// bar — Paulo named save and quit only.
+// Modal dialogs (v2.3.3 centred modals; redesigned v2.4.5,
+// Paulo Dec 13, 2026, with reference image — see
+// docs/dialog-wireframes.md "Chosen design"): a framed box
+// with rounded borders, centred horizontally and vertically,
+// opaque, in the terminal's default colours; the title
+// centred in CAPS in the top border; the body left-aligned;
+// two buttons centred as equal-width rounded boxes splitting
+// the dialog width, the default/focused button in reverse
+// video, shortcut letters underlined in the labels; no help
+// text in any dialog; Esc closes. The exit confirmation is
+// the same in both modes — EXIT/STAY, no quit/logoff
+// distinction (v2.4.5, superseding the shell-only logoff
+// confirmation of B17). Search (B15) stays a bottom bar.
 //
 // The box is composited into the frame string at View time,
 // splicing rows into the painted lines the way the TOC panel
 // does (design B1), so both paint paths — bubbletea's
 // renderer and the text-sizing raw painter, which paints the
 // same View content — show it identically. Every box row
-// carries its own opaque ground, re-asserted after any
-// embedded reset, so text beneath never bleeds through.
+// starts from a reset and is padded with plain spaces, so it
+// is opaque in the terminal's default colours and text
+// beneath never bleeds through.
 
 // modalRow is one content row of a modal box: styled text
 // whose printable width the caller has already fitted to the
 // box's inner width. A blank row is the empty string.
 type modalRow string
 
-// modalBox renders a bordered box around rows: a title row,
-// a blank row, the body rows, a blank row and a keys-hint
-// row, with one cell of padding inside each border. inner is
-// the content width; every returned line is exactly inner+4
-// cells wide. Title and hint are truncated to fit.
-func modalBox(styles Styles, inner int, title string, body []modalRow, hint string) []string {
+// dialogButton is one button of a dialog: an all-caps label
+// whose first letter is the shortcut, underlined in the
+// rendering.
+type dialogButton struct {
+	label string
+}
+
+// shortcut is the button's shortcut letter, lower-cased for
+// key comparison.
+func (b dialogButton) shortcut() string {
+	if b.label == "" {
+		return ""
+	}
+	return strings.ToLower(b.label[:1])
+}
+
+// modalBox renders a dialog: a rounded frame with the title
+// centred in CAPS in the top border, a blank row, the body
+// rows left-aligned, a blank row, and the two buttons as
+// equal-width rounded boxes splitting the inner width (a
+// two-cell gap between them). inner is the content width
+// between the one-cell paddings inside the borders; every
+// returned line is exactly inner+4 cells wide. focused is
+// the index of the default/focused button, rendered in
+// reverse video.
+func modalBox(inner int, title string, body []modalRow, buttons [2]dialogButton, focused int) []string {
 	if inner < 1 {
 		inner = 1
 	}
@@ -48,26 +75,136 @@ func modalBox(styles Styles, inner int, title string, body []modalRow, hint stri
 		if pad < 0 {
 			pad = 0
 		}
-		return "\x1b[0m" + styles.modalOn + "│ " + content +
-			styles.modalOn + strings.Repeat(" ", pad) + " │\x1b[0m"
+		return "\x1b[0m│ " + content + "\x1b[0m" +
+			strings.Repeat(" ", pad) + " │\x1b[0m"
 	}
-	blank := row("")
-	lines := []string{
-		"\x1b[0m" + styles.modalOn + "┌" + strings.Repeat("─", inner+2) + "┐\x1b[0m",
-		row(styles.modalTitleOn + fitModalText(title, inner) + "\x1b[22m"),
-		blank,
-	}
+	lines := []string{"\x1b[0m" + dialogTopBorder(inner, title) + "\x1b[0m",
+		row("")}
 	for _, r := range body {
 		lines = append(lines, row(string(r)))
 	}
 	if len(body) > 0 {
-		lines = append(lines, blank)
+		lines = append(lines, row(""))
+	}
+	for _, btnRow := range dialogButtonRows(inner, buttons, focused) {
+		lines = append(lines, row(btnRow))
 	}
 	lines = append(lines,
-		row(styles.modalHintOn+fitModalText(hint, inner)+styles.modalOn),
-		"\x1b[0m"+styles.modalOn+"└"+strings.Repeat("─", inner+2)+"┘\x1b[0m",
-	)
+		"\x1b[0m╰"+strings.Repeat("─", inner+2)+"╯\x1b[0m")
 	return lines
+}
+
+// dialogTopBorder is the top border row: rounded corners and
+// the title centred in CAPS, a space either side of it. A
+// title too wide for the box is truncated.
+func dialogTopBorder(inner int, title string) string {
+	width := inner + 4
+	title = strings.ToUpper(title)
+	// The title with its flanking spaces must leave at least
+	// one dash each side where the box allows.
+	if maxTitle := width - 6; runewidth.StringWidth(title) > maxTitle {
+		title = fitModalText(title, max(maxTitle, 0))
+	}
+	label := " " + title + " "
+	dashes := width - 2 - runewidth.StringWidth(label)
+	left := dashes / 2
+	return "╭" + strings.Repeat("─", left) + label +
+		strings.Repeat("─", dashes-left) + "╮"
+}
+
+// dialogButtonWidth is the outer width of each of the two
+// equal buttons splitting inner with a two-cell gap.
+func dialogButtonWidth(inner int) int {
+	return max((inner-2)/2, 1)
+}
+
+// dialogButtonRows renders the three button rows (top border,
+// label, bottom border) at the inner width. The focused
+// button is reverse video over its whole box; each label is
+// centred with its shortcut letter underlined. A label too
+// wide for a narrow button is truncated.
+func dialogButtonRows(inner int, buttons [2]dialogButton, focused int) [3]string {
+	bw := dialogButtonWidth(inner)
+	render := func(i int, part int) string {
+		label := buttons[i].label
+		var cell string
+		switch part {
+		case 0:
+			cell = "╭" + strings.Repeat("─", max(bw-2, 0)) + "╮"
+			if bw == 1 {
+				cell = "╭"
+			}
+		case 2:
+			cell = "╰" + strings.Repeat("─", max(bw-2, 0)) + "╯"
+			if bw == 1 {
+				cell = "╰"
+			}
+		default:
+			text := fitModalText(label, max(bw-2, 0))
+			pad := max(bw-2-runewidth.StringWidth(text), 0)
+			left := pad / 2
+			styled := text
+			if text != "" {
+				// Underline the shortcut letter.
+				styled = "\x1b[4m" + text[:1] + "\x1b[24m" + text[1:]
+			}
+			if bw == 1 {
+				cell = fitModalText(label, 1)
+			} else {
+				cell = "│" + strings.Repeat(" ", left) + styled +
+					strings.Repeat(" ", pad-left) + "│"
+			}
+		}
+		if i == focused {
+			return revVideoOn + cell + revVideoOff
+		}
+		return cell
+	}
+	var rows [3]string
+	for part := range rows {
+		rows[part] = render(0, part) + "  " + render(1, part)
+	}
+	return rows
+}
+
+// dialogButtonAt reports which button of a dialog box
+// composited over a width×height frame the screen cell (x, y)
+// falls on, or -1. The geometry mirrors overlayModal's
+// centring and modalBox's layout: the buttons are the three
+// rows above the bottom border, starting two cells inside
+// the frame's left edge.
+func dialogButtonAt(box []string, width, height, x, y int) int {
+	if len(box) == 0 || width <= 0 || height <= 0 {
+		return -1
+	}
+	boxW := ansi.PrintableRuneWidth(box[0])
+	boxX, boxY := dialogOrigin(box, width, height)
+	row := y - boxY
+	if row < len(box)-4 || row > len(box)-2 {
+		return -1
+	}
+	inner := boxW - 4
+	bw := dialogButtonWidth(inner)
+	col := x - boxX - 2
+	switch {
+	case col >= 0 && col < bw:
+		return 0
+	case col >= bw+2 && col < 2*bw+2:
+		return 1
+	}
+	return -1
+}
+
+// dialogOrigin is where overlayModal places box over a
+// width×height frame.
+func dialogOrigin(box []string, width, height int) (x, y int) {
+	boxW := ansi.PrintableRuneWidth(box[0])
+	x = max(0, (width-boxW)/2)
+	y = max(0, (height-len(box))/2)
+	if y+len(box) > height {
+		y = max(0, height-len(box))
+	}
+	return x, y
 }
 
 // fitModalText truncates s to inner cells with an ellipsis
@@ -82,13 +219,11 @@ func fitModalText(s string, inner int) string {
 }
 
 // modalInnerWidth picks a dialog's content width: wide enough
-// for the widest of title, hint and the caller's desired body
-// width, capped so the box keeps a margin from the screen
-// edges, and clamped to the screen on narrow terminals.
-func modalInnerWidth(screenWidth, desired int, title, hint string) int {
-	inner := max(desired,
-		runewidth.StringWidth(title),
-		runewidth.StringWidth(hint))
+// for the caller's desired body width and the title, capped
+// so the box keeps a margin from the screen edges, and
+// clamped to the screen on narrow terminals.
+func modalInnerWidth(screenWidth, desired int, title string) int {
+	inner := max(desired, runewidth.StringWidth(title)+4)
 	// The box is inner+4 wide; keep at least one cell of
 	// background showing on each side where the screen
 	// allows, and never exceed the screen. On a very narrow
@@ -112,11 +247,7 @@ func overlayModal(content string, width, height int, box []string) string {
 		return content
 	}
 	boxW := ansi.PrintableRuneWidth(box[0])
-	x := max(0, (width-boxW)/2)
-	y := max(0, (height-len(box))/2)
-	if y+len(box) > height {
-		y = max(0, height-len(box))
-	}
+	x, y := dialogOrigin(box, width, height)
 	lines := strings.Split(content, "\n")
 	for len(lines) < y+len(box) {
 		lines = append(lines, "")
@@ -151,12 +282,15 @@ func spliceCells(line string, start, end int, text string) string {
 	return line[:lo] + text + escapesBefore(line, lo) + line[hi:]
 }
 
-// logoffModal is the shell-mode logoff confirmation (design
-// B17) as a centred modal (v2.3.3): y logs off, anything
-// else stays — the key semantics are unchanged.
-func logoffModal(styles Styles, width int) []string {
-	const title = "Log off?"
-	const hint = "y: log off · N: stay"
-	inner := modalInnerWidth(width, 0, title, hint)
-	return modalBox(styles, inner, title, nil, hint)
+// The exit dialog's buttons (v2.4.5): EXIT leaves, STAY is
+// the default. The same in shell and normal mode.
+var exitButtons = [2]dialogButton{{"EXIT"}, {"STAY"}}
+
+// exitModal renders the exit confirmation (v2.4.5): title
+// EXIT in the top border, body "Exit Zogg?", EXIT/STAY
+// buttons with focused in reverse video (STAY by default).
+func exitModal(width, focused int) []string {
+	inner := modalInnerWidth(width, 38, "EXIT")
+	return modalBox(inner, "EXIT",
+		[]modalRow{"Exit Zogg?"}, exitButtons, focused)
 }

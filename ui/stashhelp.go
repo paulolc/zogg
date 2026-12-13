@@ -143,7 +143,7 @@ func (m stashModel) helpView() (string, int) {
 		appHelp = append(appHelp, "e", "edit")
 	}
 
-	appHelp = append(appHelp, "q", "quit")
+	appHelp = append(appHelp, "q", "exit")
 
 	// Detailed help
 	if m.showFullHelp {

@@ -73,6 +73,11 @@ import (
 // inside the box, in the right padding column, leaving the
 // right border unbroken.
 //
+// v2.4.5: the title, the hover mark and the handle chars
+// render bold in the default terminal colour — no forced
+// white foreground. The current section's underline and the
+// walk entry's inverse video are unchanged.
+//
 // The panel is composited at View time, after the pan transform
 // (design B9): it occupies the margin/strip columns independently
 // of the horizontal offset and stays fixed while the text pans
@@ -632,19 +637,22 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 // bold plus underline.
 //
 // The collapse/expand handle chars — the strip's `>` and the
-// open panel's `<` — are white and bold but NOT underlined
+// open panel's `<` — are bold in the default terminal colour
+// (v2.4.5; white before) but NOT underlined
 // (v1.9.3): they are controls, not links, and lose the
 // underline the link style gave them in v1.9.1/v1.9.2.
 const (
 	tocCurrentStyleOn = "\x1b[4m"
-	// Hover is white bold (v2.1.1): bold alone on the dim
-	// entry colour was barely perceptible.
-	tocHoverStyleOn   = "\x1b[38;5;255m\x1b[1m"
-	tocCurrentHoverOn = "\x1b[38;5;255m\x1b[1m\x1b[4m"
+	// Hover is bold in the default terminal colour
+	// (v2.4.5; white bold v2.1.1–v2.4.4): no foreground
+	// colour SGR, so the terminal's own foreground shows.
+	tocHoverStyleOn   = "\x1b[1m"
+	tocCurrentHoverOn = "\x1b[1m\x1b[4m"
 	tocStyleOff       = "\x1b[0m"
-	tocHandleStyleOn  = "\x1b[38;5;255m\x1b[1m"
-	// The title is white bold (v2.1.1), centred in its row.
-	tocTitleStyleOn = "\x1b[38;5;255m\x1b[1m"
+	tocHandleStyleOn  = "\x1b[1m"
+	// The title is bold in the default terminal colour
+	// (v2.4.5; white bold before), centred in its row.
+	tocTitleStyleOn = "\x1b[1m"
 )
 
 // tocHoverAt records the entry under a no-button mouse motion
@@ -739,8 +747,8 @@ func (m pagerModel) tocBoxRow(row, h, pw int) string {
 		return "\x1b[0m└" + strings.Repeat("─", inner) + "┘\x1b[0m"
 	case row == 1:
 		// The "Table of Contents" title (v2.1.0) sits in
-		// the top padding row, centred and white bold
-		// (v2.1.1), truncated plainly at the box's edge;
+		// the top padding row, centred and bold in the
+		// default terminal colour (v2.4.5), truncated plainly at the box's edge;
 		// entries scroll under it. The handle cell keeps
 		// its place on the middle row.
 		return "\x1b[0m│ " + tocTitleText(max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
@@ -792,7 +800,8 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 // tocTitle is the panel's title (v2.1.0).
 const tocTitle = "Table of Contents"
 
-// tocTitleText renders the title white bold (v2.1.1), centred
+// tocTitleText renders the title bold in the default
+// terminal colour (v2.4.5), centred
 // at the given width and truncated plainly when it does not
 // fit; the centring padding is unstyled.
 func tocTitleText(w int) string {
@@ -809,7 +818,8 @@ func tocTitleText(w int) string {
 
 // tocStripRow renders one row of the collapsed panel's box
 // (v1.9.1): 3 cells wide, borders included, full height, with a
-// single `>` — white and bold, not underlined (v1.9.3) — on
+// single `>` — bold in the default terminal colour
+// (v2.4.5), not underlined (v1.9.3) — on
 // the vertically middle row.
 func tocStripRow(row, h int) string {
 	switch {

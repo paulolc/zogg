@@ -323,11 +323,11 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	if got := m.crumbSegmentAt(offset); got != deep {
 		t.Errorf("segment at offset = %d, want nearest %d", got, deep)
 	}
-	// Nearest is white bold; ancestors dimmed and underlined
-	// (v2.2.0), hover white bold.
+	// Nearest is bold in the default terminal colour; ancestors dimmed and underlined
+	// (v2.2.0), hover bold in the default terminal colour.
 	raw := strings.Split(m.View(), "\n")[0]
 	if !strings.Contains(raw, crumbNearestStyleOn+"Biographical Nomenclature") {
-		t.Errorf("nearest heading not white bold: %q", raw)
+		t.Errorf("nearest heading not bold in the default terminal colour: %q", raw)
 	}
 	if !strings.Contains(raw, crumbAncestorStyleOn+"Overview and Identity") {
 		t.Errorf("ancestors not dimmed+underlined: %q", raw)
@@ -339,7 +339,7 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	m.crumbHover = parent
 	raw = strings.Split(m.View(), "\n")[0]
 	if !strings.Contains(raw, crumbHoverStyleOn+"Overview and Identity") {
-		t.Errorf("hovered ancestor not white bold: %q", raw)
+		t.Errorf("hovered ancestor not bold in the default terminal colour: %q", raw)
 	}
 	m.crumbHover = -1
 
@@ -422,7 +422,8 @@ func TestBreadcrumbClickJumps(t *testing.T) {
 
 func TestNavbarTitleAndMarks(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
-	// Title row inside the box, centred white bold (v2.1.1),
+	// Title row inside the box, centred, bold in the default
+	// terminal colour (v2.4.5; white bold v2.1.1),
 	// entries beneath. Panel width 49 at width 300, entry
 	// area 45: the 17-cell title starts at 2 + (45-17)/2 = 16.
 	line := strings.Split(m.View(), "\n")[1]
@@ -431,10 +432,11 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 		t.Errorf("title starts at cell %d, want 16 (centred): %q", idx, plainLine)
 	}
 	if !strings.Contains(line, tocTitleStyleOn+"Table of Contents") {
-		t.Errorf("title not white bold: %q", line)
+		t.Errorf("title not bold in the default terminal colour: %q", line)
 	}
-	if !strings.Contains(tocTitleStyleOn, "38;5;255") {
-		t.Errorf("title style %q lacks white", tocTitleStyleOn)
+	if strings.Contains(tocTitleStyleOn, "38;") ||
+		!strings.Contains(tocTitleStyleOn, "\x1b[1m") {
+		t.Errorf("title style %q, want bold with no fg colour (v2.4.5)", tocTitleStyleOn)
 	}
 	// Collapsed strip has no title.
 	n := renderTocPager(t, tocBody, 100, 24)
@@ -473,11 +475,11 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 		strings.Repeat(" ", w-(s.toc[cur].level-1)*2-len(curText)) {
 		t.Errorf("current entry plain = %q", plainOf(got))
 	}
-	// Hover over current: white bold plus underline, text only.
+	// Hover over current: bold in the default terminal colour plus underline, text only.
 	s.tocHover = cur
 	got = s.tocEntryText(erow, w)
 	if !strings.Contains(got, tocCurrentHoverOn+curText+tocStyleOff) {
-		t.Errorf("hovered current entry = %q, want white bold plus underline over text", got)
+		t.Errorf("hovered current entry = %q, want bold in the default terminal colour plus underline over text", got)
 	}
 	// Walked (also current and hovered): inverse only.
 	s.tocSel = cur
@@ -486,7 +488,7 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 		strings.Contains(got, "\x1b[4m") || strings.Contains(got, "\x1b[1m") {
 		t.Errorf("walked entry = %q, want inverse only", got)
 	}
-	// Hovered plain entry: white bold only (v2.1.1), over the
+	// Hovered plain entry: bold in the default terminal colour only (v2.1.1), over the
 	// text.
 	s.tocSel = -1
 	other := cur + 1
@@ -494,10 +496,26 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 	got = s.tocEntryText(other-s.tocOffset, w)
 	if !strings.Contains(got, tocHoverStyleOn+s.toc[other].text+tocStyleOff) ||
 		strings.Contains(got, "\x1b[4m") {
-		t.Errorf("hovered entry = %q, want white bold over text only", got)
+		t.Errorf("hovered entry = %q, want bold in the default terminal colour over text only", got)
 	}
-	if !strings.Contains(tocHoverStyleOn, "38;5;255") {
-		t.Errorf("hover style %q lacks white", tocHoverStyleOn)
+	if strings.Contains(tocHoverStyleOn, "38;") ||
+		!strings.Contains(tocHoverStyleOn, "\x1b[1m") {
+		t.Errorf("hover style %q, want bold with no fg colour (v2.4.5)", tocHoverStyleOn)
+	}
+	// The handle, current-hover and breadcrumb styles likewise
+	// carry no foreground colour (v2.4.5); the current-section
+	// underline and ancestor dim+underline stay.
+	for name, style := range map[string]string{
+		"handle": tocHandleStyleOn, "currentHover": tocCurrentHoverOn,
+		"crumbNearest": crumbNearestStyleOn, "crumbHover": crumbHoverStyleOn,
+	} {
+		if strings.Contains(style, "38;") || !strings.Contains(style, "\x1b[1m") {
+			t.Errorf("%s style %q, want bold with no fg colour", name, style)
+		}
+	}
+	if tocCurrentStyleOn != "\x1b[4m" || crumbAncestorStyleOn != "\x1b[2m\x1b[4m" {
+		t.Errorf("current/ancestor marks changed: %q %q",
+			tocCurrentStyleOn, crumbAncestorStyleOn)
 	}
 }
 
@@ -580,8 +598,7 @@ func TestBreadcrumbBlankRow(t *testing.T) {
 
 // TestBreadcrumbCapsAndHover (v2.2.0): the nearest segment
 // retains the styled CAPS while ancestors stay as authored,
-// and a no-button motion over an ancestor hovers it white
-// bold.
+// and a no-button motion over an ancestor hovers it bold.
 func TestBreadcrumbCapsAndHover(t *testing.T) {
 	m := renderCrumbPager(t, crumbBody, 200, 24)
 	// Overview (H2) at the top: visible, so the nearest
@@ -612,7 +629,7 @@ func TestBreadcrumbCapsAndHover(t *testing.T) {
 	}
 	raw := strings.Split(m.View(), "\n")[0]
 	if !strings.Contains(raw, crumbHoverStyleOn+"Overview and Identity") {
-		t.Errorf("hovered ancestor not white bold: %q", raw)
+		t.Errorf("hovered ancestor not bold in the default terminal colour: %q", raw)
 	}
 	// Motion off the bar clears the hover.
 	m, _ = m.update(tea.MouseMotionMsg{X: x + 2, Y: 5, Button: tea.MouseNone})

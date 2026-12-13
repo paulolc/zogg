@@ -38,8 +38,9 @@ func TestSaveAsDefaultsAndToggle(t *testing.T) {
 	if got, want := m.saveAs.input.Value(), filepath.Join(dir, "doc.txt"); got != want {
 		t.Errorf("default target = %q, want %q", got, want)
 	}
-	// The dialog is a centred modal naming the form (v2.3.3).
-	if view := plainOf(m.View()); !strings.Contains(view, "│ Save rendered") {
+	// The dialog is a centred modal naming the form in
+	// CAPS in its top border (v2.4.5).
+	if view := plainOf(m.View()); !strings.Contains(view, "SAVE RENDERED") {
 		t.Errorf("dialog modal missing from view: %q", view)
 	}
 	// Tab toggles to source, extension following.
@@ -148,21 +149,24 @@ func TestSaveAsSourceAndOverwrite(t *testing.T) {
 	if m.saveAs == nil || !m.saveAs.overwrite {
 		t.Fatal("existing target did not prompt overwrite")
 	}
-	if view := plainOf(m.View()); !strings.Contains(view, "overwrite? y/N") {
-		t.Errorf("overwrite prompt missing: %q", view)
+	if view := plainOf(m.View()); !strings.Contains(view, "OVERWRITE") ||
+		!strings.Contains(view, "CANCEL") {
+		t.Errorf("overwrite buttons missing: %q", view)
 	}
-	m, _ = m.update(key('n'))
+	// CANCEL is the default: Enter returns to editing.
+	m, _ = m.update(kEnter)
 	if m.saveAs == nil || m.saveAs.overwrite {
-		t.Error("n should return to editing")
+		t.Error("Enter on CANCEL default should return to editing")
 	}
 	if data, _ := os.ReadFile(target); string(data) != "sentinel" {
 		t.Error("declined overwrite wrote the file")
 	}
-	// Enter again, then y: written.
+	// Enter again, then O (the OVERWRITE shortcut, buttons
+	// focused): written.
 	m, _ = m.update(kEnter)
-	m, _ = m.update(key('y'))
+	m, _ = m.update(key('o'))
 	if m.saveAs != nil {
-		t.Error("dialog still open after overwrite y")
+		t.Error("dialog still open after overwrite O")
 	}
 	if data, _ := os.ReadFile(target); string(data) != saveBody {
 		t.Error("confirmed overwrite did not write")

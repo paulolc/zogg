@@ -398,3 +398,34 @@ func TestOpenDialogHistoryRecall(t *testing.T) {
 		t.Errorf("down down = %q, want typed", got)
 	}
 }
+
+// TestOpenDialogDownPastDropdownToButtons (v2.4.5): Down
+// walks the dropdown first, then past its last suggestion
+// to the buttons; Up returns to the input. History recall
+// stays reachable with no selection.
+func TestOpenDialogDownPastDropdownToButtons(t *testing.T) {
+	dir := openTestTree(t)
+	cfg := Config{GlamourEnabled: true, GlamourStyle: "dark", Path: dir}
+	m := newModel(cfg, "").(model)
+	m.common.width, m.common.height = 120, 36
+	m.openOpenDialog()
+	m.openDlg.input.SetValue("al")
+
+	down := tea.KeyPressMsg{Code: tea.KeyDown}
+	up := tea.KeyPressMsg{Code: tea.KeyUp}
+	m.openDialogKey(down) // first suggestion
+	m.openDialogKey(down) // second (last) suggestion
+	if m.openDlg.buttonsFocused || m.openDlg.sel != 1 {
+		t.Fatalf("sel=%d buttons=%v, want last suggestion selected",
+			m.openDlg.sel, m.openDlg.buttonsFocused)
+	}
+	m.openDialogKey(down) // past the last: the buttons
+	if !m.openDlg.buttonsFocused || m.openDlg.sel != -1 {
+		t.Fatalf("Down past dropdown: buttons=%v sel=%d, want buttons, no selection",
+			m.openDlg.buttonsFocused, m.openDlg.sel)
+	}
+	m.openDialogKey(up)
+	if m.openDlg.buttonsFocused {
+		t.Error("Up from buttons did not return to the input")
+	}
+}

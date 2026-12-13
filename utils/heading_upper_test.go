@@ -73,3 +73,48 @@ func TestHeadingUpperFlagsBuiltinStyles(t *testing.T) {
 		}
 	}
 }
+
+// TestDefaultHeadingBold (v2.4.5): with an empty stylesheet
+// headings get bold and no foreground colour — the terminal
+// default shows. A stylesheet-specified heading colour
+// (Paulo's amber) and an explicit bold:false win untouched.
+func TestDefaultHeadingBold(t *testing.T) {
+	cfg, err := styleConfigFor(writeStyle(t, `{}`), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for level, block := range map[int]struct {
+		bold  *bool
+		color *string
+	}{
+		1: {cfg.H1.Bold, cfg.H1.Color}, 2: {cfg.H2.Bold, cfg.H2.Color},
+		3: {cfg.H3.Bold, cfg.H3.Color}, 6: {cfg.H6.Bold, cfg.H6.Color},
+	} {
+		if block.bold == nil || !*block.bold {
+			t.Errorf("empty stylesheet h%d bold = %v, want true", level, block.bold)
+		}
+		if block.color != nil {
+			t.Errorf("empty stylesheet h%d colour = %q, want none (default fg)",
+				level, *block.color)
+		}
+	}
+	if cfg.Heading.Color != nil {
+		t.Errorf("empty stylesheet heading colour = %q, want none",
+			*cfg.Heading.Color)
+	}
+
+	amber, err := styleConfigFor(writeStyle(t,
+		`{"heading": {"upper": true, "color": "214"}, "h2": {"bold": false}}`), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if amber.Heading.Color == nil || *amber.Heading.Color != "214" {
+		t.Errorf("amber heading colour = %v, want 214 preserved", amber.Heading.Color)
+	}
+	if amber.H2.Bold == nil || *amber.H2.Bold {
+		t.Errorf("explicit bold:false overridden: %v", amber.H2.Bold)
+	}
+	if amber.H1.Bold == nil || !*amber.H1.Bold {
+		t.Errorf("unspecified bold with amber colour = %v, want true", amber.H1.Bold)
+	}
+}
