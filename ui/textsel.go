@@ -31,10 +31,10 @@ type textPoint struct {
 // selected (painted, copyable); dragging means the button is still
 // down.
 type textSel struct {
-	anchor, end   textPoint
-	active        bool
-	dragging      bool
-	pressSet      bool
+	anchor, end    textPoint
+	active         bool
+	dragging       bool
+	pressSet       bool
 	pressX, pressY int
 }
 
@@ -192,13 +192,15 @@ func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, b
 // routes as c — OSC 52 and the native system clipboard — and
 // returns the command that shows the confirmation status message.
 func (m *pagerModel) copySelection() tea.Cmd {
-	// In source view the selection addresses the source
-	// text as shown, and that is what copies (v2.4.7).
-	content := m.cleanContent
+	// In source view the selection addresses the wrapped
+	// display, and the copy maps back to the original
+	// source lines exactly (v2.4.7, wrap mapping v2.4.8).
+	var text string
 	if m.sourceView {
-		content = m.sourceContent
+		text = m.selectedSourceText()
+	} else {
+		text = m.selectedText(buildPlainMap(m.cleanContent))
 	}
-	text := m.selectedText(buildPlainMap(content))
 	// Copy using OSC 52
 	termenv.Copy(text)
 	// Copy using native system clipboard

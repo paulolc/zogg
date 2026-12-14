@@ -48,6 +48,19 @@ type searchOcc struct {
 	line         int
 	cstart, cend int
 	bstart, bend int
+	// spans, when set, are the occurrence's display spans:
+	// a source-view occurrence crossing a wrap boundary
+	// paints on every display line it touches (v2.4.8).
+	// line/cstart/cend/bstart/bend then describe the first
+	// span, which is where a jump lands.
+	spans []searchSpan
+}
+
+// searchSpan is one display-line piece of an occurrence.
+type searchSpan struct {
+	line         int
+	cstart, cend int
+	bstart, bend int
 }
 
 type searchState struct {
@@ -143,12 +156,59 @@ func runeCellWidth(r rune) int {
 }
 
 // searchPlainText is the text search runs over: the source
-// view's verbatim text, or the rendered document's plain map.
+// view's original lines (occurrences map to the wrapped
+// display in findSourceOccurrences, v2.4.8), or the rendered
+// document's plain map.
 func (m *pagerModel) searchPlainText() string {
 	if m.sourceView {
-		return m.sourceContent
+		return strings.Join(m.sourceViewLines, "\n")
 	}
 	return buildPlainMap(m.cleanContent).plain
+}
+
+// findSourceOccurrences locates query in the original source
+// lines and maps each occurrence to the wrapped display
+// lines it touches, so a match crossing a wrap boundary is
+// found whole and paints on both display lines.
+func (m *pagerModel) findSourceOccurrences(query string) []searchOcc {
+	raw := findOccurrences(m.searchPlainText(), query)
+	if len(raw) == 0 || len(m.sourceViewWrap) == 0 {
+		return raw
+	}
+	displayLines := strings.Split(m.sourceContent, "\n")
+	lineStart := make([]int, len(displayLines))
+	off := 0
+	for i, ln := range displayLines {
+		lineStart[i] = off
+		off += len(ln) + 1
+	}
+	out := make([]searchOcc, 0, len(raw))
+	for _, o := range raw {
+		var spans []searchSpan
+		for di, seg := range m.sourceViewWrap {
+			if seg.src != o.line || seg.end <= o.cstart || seg.start >= o.cend {
+				continue
+			}
+			c0 := max(o.cstart, seg.start) - seg.start
+			c1 := min(o.cend, seg.end) - seg.start
+			spans = append(spans, searchSpan{
+				line:   di,
+				cstart: c0,
+				cend:   c1,
+				bstart: lineStart[di] + cellOffset(displayLines[di], c0),
+				bend:   lineStart[di] + cellOffset(displayLines[di], c1),
+			})
+		}
+		if len(spans) == 0 {
+			continue
+		}
+		first := spans[0]
+		out = append(out, searchOcc{
+			line: first.line, cstart: first.cstart, cend: first.cend,
+			bstart: first.bstart, bend: first.bend, spans: spans,
+		})
+	}
+	return out
 }
 
 // recomputeSearch refreshes the occurrence list for the live
@@ -160,7 +220,11 @@ func (m *pagerModel) recomputeSearch() {
 	if st == nil {
 		return
 	}
-	st.occ = findOccurrences(m.searchPlainText(), st.query)
+	if m.sourceView && st.source {
+		st.occ = m.findSourceOccurrences(st.query)
+	} else {
+		st.occ = findOccurrences(m.searchPlainText(), st.query)
+	}
 	if len(st.occ) == 0 {
 		st.cur = -1
 		return
@@ -361,23 +425,30 @@ func (m *pagerModel) searchFragStyles(pm plainMap) []fragStyle {
 	}
 	styled := make([]fragStyle, 0, len(st.occ))
 	for i, o := range st.occ {
-		if o.bend > len(pm.rawOfPlain) || o.bstart >= len(pm.rawOfPlain) {
-			continue
-		}
 		on, off := searchOccOn, searchOccOff
 		if i == st.cur {
 			on, off = searchCurOn, searchCurOff
 		}
-		styled = append(styled, fragStyle{
-			frag: spanFrag{
-				line:   o.line,
-				start:  pm.rawOfPlain[o.bstart],
-				end:    pm.rawOfPlain[o.bend],
-				cstart: o.cstart,
-				cend:   o.cend,
-			},
-			on: on, off: off,
-		})
+		spans := o.spans
+		if len(spans) == 0 {
+			spans = []searchSpan{{line: o.line, cstart: o.cstart,
+				cend: o.cend, bstart: o.bstart, bend: o.bend}}
+		}
+		for _, sp := range spans {
+			if sp.bend > len(pm.rawOfPlain) || sp.bstart >= len(pm.rawOfPlain) {
+				continue
+			}
+			styled = append(styled, fragStyle{
+				frag: spanFrag{
+					line:   sp.line,
+					start:  pm.rawOfPlain[sp.bstart],
+					end:    pm.rawOfPlain[sp.bend],
+					cstart: sp.cstart,
+					cend:   sp.cend,
+				},
+				on: on, off: off,
+			})
+		}
 	}
 	return styled
 }

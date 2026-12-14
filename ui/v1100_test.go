@@ -550,12 +550,17 @@ func TestViewSourceToggleRestores(t *testing.T) {
 	if !m.sourceView {
 		t.Fatal("v did not enter source view")
 	}
-	if m.viewport.YOffset() != 0 {
-		t.Errorf("source view YOffset = %d, want the top", m.viewport.YOffset())
+	// v2.4.8: entry lands near the rendered position, not
+	// necessarily the top; rendered YOffset 3 is near the
+	// start, so the source landing is too.
+	if m.viewport.YOffset() > 6 {
+		t.Errorf("source view YOffset = %d, want near the rendered position", m.viewport.YOffset())
 	}
 	view := plainOf(m.View())
-	if !strings.Contains(view, "title: Source Test") {
-		t.Errorf("source view lacks the frontmatter:\n%s", view)
+	// The entry position (v2.4.8) may land below the
+	// frontmatter; it is in the source lines regardless.
+	if !strings.Contains(strings.Join(m.sourceViewLines, "\n"), "title: Source Test") {
+		t.Error("source view lacks the frontmatter")
 	}
 	if !strings.Contains(view, "[the link](other.md)") {
 		t.Errorf("source view lacks the authored link syntax:\n%s", view)
@@ -581,10 +586,11 @@ func TestViewSourceToggleRestores(t *testing.T) {
 	if m.viewport.YOffset() >= down {
 		t.Errorf("PgUp YOffset = %d, want above %d", m.viewport.YOffset(), down)
 	}
-	// Long source lines pan.
+	// Long source lines wrap to the text width (v2.4.8), so
+	// there is nothing to pan.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyRight})
-	if m.hoff == 0 {
-		t.Error("Right did not pan the source")
+	if m.hoff != 0 {
+		t.Error("Right panned the wrapped source")
 	}
 
 	// Toggle back: the rendered position returns exactly.

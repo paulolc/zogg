@@ -417,10 +417,11 @@ func renderWithSegments(
 		}
 	}
 	// Wide tables (v2.4.7) split out of their prose segments
-	// and render at their own width, centred on the terminal.
+	// and render at their own width, left-aligned with the
+	// text body and extending right only (v2.4.8).
 	lines := strings.Split(markdown, "\n")
 	segs = expandWideTableSegments(segs, lines,
-		findWideTables(lines, a, width, termWidth, docMargin),
+		findWideTables(lines, a, width, termWidth, margin, docMargin),
 		width, termWidth, margin, docMargin)
 	single := len(segs) == 1 && !segs[0].code && segs[0].tableWidth == 0 &&
 		(segs[0].heading || segs[0].indent == 0)
@@ -455,8 +456,9 @@ func renderWithSegments(
 		} else if seg.tableWidth > 0 {
 			// A wide table (v2.4.7) renders at its own
 			// width plus the document margins the style
-			// adds around it; its shift, below, centres
-			// it on the terminal.
+			// adds around it; its shift, below, is the
+			// section indent, so the frame starts where
+			// an unextended table starts (v2.4.8).
 			wrap = seg.tableWidth + 2*docMargin
 			sectionIndent = false
 		} else if !seg.heading {

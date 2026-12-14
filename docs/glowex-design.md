@@ -2310,3 +2310,21 @@ clamped to the terminal edges, its lines omitting part of
 the centring-margin prefix; link fragments shift with it.
 Body-cell overflow alone does not trigger it, and tables
 fitting the column render unchanged.
+
+## v2.4.8 — wide table alignment, source wrap, source entry position
+
+Patch release from the next-patch queue, built Dec 14, 2026
+on Paulo's explicit notice. Wide tables are left-aligned
+with the text body: the frame starts where an unextended
+table starts (centring margin, section indent and document
+margin included) and extends right only, capped at the
+terminal's right edge, superseding the v2.4.7 centring.
+Source view wraps lines to the text width; display segments
+partition each original line exactly (a word-wrap break
+keeps its space at the segment's end, longer words
+hard-break), so selection/copy and search map back to the
+original source with nothing inserted or dropped, and a
+resize re-wraps in place. Entering source view lands at the
+rendered top line's source line through the source map
+(frontmatter delta accounted, proportional fallback without
+a map); leaving restores the rendered position exactly.

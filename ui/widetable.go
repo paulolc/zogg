@@ -22,10 +22,11 @@ import (
 // cells per column and one border cell per column boundary
 // (the heavy frame). When that need exceeds the width the
 // column offers the table — column width less section indent
-// and both document margins — the table renders at
-// min(need, terminal width), centred on the text column and
-// clamped to the terminal edges, breaking into the margins
-// on both sides. A table wider than the terminal still clips and
+// and both document margins — the table renders wider,
+// extending right only from where an unextended table starts
+// (v2.4.8: left edge at the text body's left, section indent
+// and document margin included), capped at the terminal's
+// right edge. A table wider than the terminal still clips and
 // pans as before (design B9). Only top-level tables qualify:
 // a table nested in a blockquote or list keeps its block's
 // width.
@@ -44,7 +45,7 @@ type wideTable struct {
 // style's document margin; a.lineIndent gives each line's
 // section indent and a.codeLn the fenced-code lines, which
 // never hold tables.
-func findWideTables(lines []string, a *sourceAnalysis, width, termWidth, docMargin int) []wideTable {
+func findWideTables(lines []string, a *sourceAnalysis, width, termWidth, margin, docMargin int) []wideTable {
 	var out []wideTable
 	for i := 0; i+1 < len(lines); i++ {
 		if a != nil && a.codeLn[i] {
@@ -73,7 +74,11 @@ func findWideTables(lines []string, a *sourceAnalysis, width, termWidth, docMarg
 			need += runewidth.StringWidth(plainCellText(cell)) + 3
 		}
 		avail := width - indent - 2*docMargin
-		target := min(need, termWidth)
+		// Left-aligned with the text body (v2.4.8): the
+		// frame starts at margin+indent+docMargin, where an
+		// unextended table starts, and extends right only,
+		// capped at the terminal's right edge.
+		target := min(need, termWidth-(margin+indent+docMargin))
 		if need > avail && target > avail {
 			out = append(out, wideTable{lo: i, hi: hi, width: target})
 		}
@@ -166,15 +171,12 @@ func plainCellText(cell string) string {
 
 // expandWideTableSegments splits prose segments around wide
 // tables, giving each wide table a segment of its own with
-// its render width. The table centres on the text column,
-// clamped to the terminal edges, breaking into the margins
-// on both sides; a full-terminal-width table spans edge to
-// edge. The segment's shift strips the document margin the
-// rendered segment carries before its frame, and prefixTrim
-// records how much of the column's centring margin prefix
-// its lines omit, so the frame lands at the centred left
-// edge. width is the column width, margin its centring
-// margin, docMargin the style's document margin.
+// its render width. The table's left edge stays where an
+// unextended table starts (v2.4.8) — the segment carries the
+// section indent, the rendered segment its document margin,
+// and the column's centring margin prefix applies whole —
+// and it extends right only, capped at the terminal's right
+// edge by findWideTables.
 func expandWideTableSegments(segs []sourceSegment, lines []string, tables []wideTable, width, termWidth, margin, docMargin int) []sourceSegment {
 	if len(tables) == 0 {
 		return segs
@@ -201,17 +203,14 @@ func expandWideTableSegments(segs []sourceSegment, lines []string, tables []wide
 				continue
 			}
 			flush(t.lo - 1)
-			left := margin + (width-t.width)/2
-			left = min(max(left, 0), max(termWidth-t.width, 0))
 			out = append(out, sourceSegment{
 				indent:     seg.indent,
 				text:       strings.Join(lines[t.lo:t.hi+1], "\n"),
 				lo:         t.lo,
 				hi:         t.hi,
 				tableWidth: t.width,
-				shift:      -docMargin,
+				shift:      seg.indent,
 				hasShift:   true,
-				prefixTrim: margin - left,
 			})
 			lo = t.hi + 1
 		}

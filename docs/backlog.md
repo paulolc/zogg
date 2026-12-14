@@ -20,11 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 13–14, 2026 queue, source-view
-  selection/copy, corner frame in source view, diagram
-  styling and wide tables, was delivered in v2.4.7 on
-  Paulo's explicit notice Dec 14, 2026; see "Fixes and
-  small adjustments — v2.4.7" under Already implemented.)
+- (empty — the Dec 14, 2026 queue, wide table alignment,
+  source view wrap and source entry position, was delivered
+  in v2.4.8 on Paulo's explicit notice the same day; see
+  "Fixes and small adjustments — v2.4.8" under Already
+  implemented.)
 
 ## Contents
 
@@ -1793,3 +1793,31 @@ nested in a blockquote or list keep their block's width.
 The navbar panel still paints over the margin area, so a
 wide table's left part sits under an open panel until it
 collapses.
+
+### Fixes and small adjustments — v2.4.8
+
+Delivered Dec 14, 2026 on Paulo's explicit notice, from the
+next-patch-release queue (fixes/adjustments, no B numbers).
+
+**Wide table alignment.** A wide table's left edge stays
+where an unextended table starts — text body left, section
+indent and document margin included — extending right only,
+capped at the terminal's right edge. Supersedes the v2.4.7
+centring on the text column.
+
+**Wrap text in source view.** Source lines wrap to the text
+width (word wrap, hard-breaking longer words; the segments
+partition each original line exactly, a wrap break keeping
+its space). Selection/copy over wrapped lines yields the
+original source lines exactly, partial selections across a
+wrap boundary included; search finds matches crossing a
+wrap boundary whole and paints every display line touched;
+a resize re-wraps keeping the top source line (selection
+cleared).
+
+**Source view scroll position.** Entering view source lands
+at roughly the rendered position — the rendered top line's
+source line through the source map, frontmatter lines
+accounted; proportional position when no source map.
+Leaving restores the rendered position exactly, no reverse
+mapping.

@@ -207,7 +207,13 @@ type pagerModel struct {
 	// is showing; savedView carries the rendered view's.
 	sourceView    bool
 	sourceContent string
-	savedView     *savedRenderedView
+	// sourceViewLines are the source's original lines and
+	// sourceViewWrap maps each wrapped display line back to
+	// its original line and cell range (v2.4.8), so copy and
+	// search over the wrapped display stay exact.
+	sourceViewLines []string
+	sourceViewWrap  []sourceWrapSeg
+	savedView       *savedRenderedView
 
 	// Save As dialog (design B16; ui/saveas.go), non-nil
 	// while the bottom input line is open.
@@ -342,6 +348,8 @@ func (m *pagerModel) unload() {
 	m.loads().cancelAll()
 	m.sourceView = false
 	m.sourceContent = ""
+	m.sourceViewLines = nil
+	m.sourceViewWrap = nil
 	m.savedView = nil
 	m.saveAs = nil
 	m.search = nil // leaving clears it; the string is kept (B15)
@@ -575,9 +583,9 @@ func linksEqual(a, b []docLink) bool {
 // both sets of offsets address the clean content.
 func (m *pagerModel) refreshContent() {
 	if m.sourceView {
-		// View source (design B19): plain verbatim lines
-		// through the same pan transform, so long lines stay
-		// reachable. No link styling — links describe the
+		// View source (design B19): verbatim lines wrapped
+		// to the text width (v2.4.8) through the same pan
+		// transform. No link styling — links describe the
 		// rendering. Search highlights (design B15) and the
 		// text selection (v2.4.7) do apply: they describe
 		// the text as shown, selection painting over search
@@ -1758,6 +1766,11 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// We've received terminal dimensions, either for the first time or
 	// after a resize
 	case tea.WindowSizeMsg:
+		// A resize re-wraps the source view at the new text
+		// width, keeping its place (v2.4.8).
+		if m.sourceView {
+			m.rewrapSourceView()
+		}
 		// A resize re-evaluates the table-of-contents panel
 		// against the space rule (design B1, v1.9.2), unless the
 		// reader toggled it with `t`; the re-render below brings

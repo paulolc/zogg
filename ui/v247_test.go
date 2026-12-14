@@ -137,19 +137,19 @@ func TestDiagramIgnoresCodeBlockStyle(t *testing.T) {
 }
 
 const wideTableSrc = "# T\n\n" +
-	"| Alpha header | Beta header | Gamma header | Delta header | Epsilon header | Zeta header |\n" +
+	"| Alpha head | Beta head | Gamma head | Delta head | Epsil head | Zeta head |\n" +
 	"|---|---|---|---|---|---|\n" +
 	"| a | [link](https://example.com) | c | d | e | f |\n\ntext after\n"
 
 func TestWideTableFullWidth(t *testing.T) {
 	lines := plainLines(t, wideTableSrc) // terminal 100, column 80, margin 10
-	hi := findLine(lines, "Alpha header")
+	hi := findLine(lines, "Alpha head")
 	if hi < 0 {
 		t.Fatal("header line not found")
 	}
 	header := strings.TrimRight(lines[hi], " ")
-	for _, h := range []string{"Alpha header", "Beta header", "Gamma header",
-		"Delta header", "Epsilon header", "Zeta header"} {
+	for _, h := range []string{"Alpha head", "Beta head", "Gamma head",
+		"Delta head", "Epsil head", "Zeta head"} {
 		if !strings.Contains(header, h) {
 			t.Errorf("header %q shortened in %q", h, header)
 		}
@@ -158,12 +158,16 @@ func TestWideTableFullWidth(t *testing.T) {
 		t.Errorf("header still truncated: %q", header)
 	}
 	// Wider than the 80-cell column, inside the 100-cell
-	// terminal, breaking into the margin.
+	// terminal, left edge where an unextended table starts
+	// (margin 10 + document margin 2; v2.4.8 alignment,
+	// superseding the v2.4.7 centring).
 	if w := runewidth.StringWidth(header); w <= 80 || w > 100 {
 		t.Errorf("wide table line width = %d, want 81..100", w)
 	}
-	if left := leadingSpacesOf(header); left >= 10 {
-		t.Errorf("wide table left edge = %d, want inside margin (<10)", left)
+	// Margin 10 + section indent 1 (under the H1) + document
+	// margin 2: exactly where the unextended table starts.
+	if left := leadingSpacesOf(header); left != 13 {
+		t.Errorf("wide table left edge = %d, want 13 (text body left)", left)
 	}
 	// The link inside keeps true coordinates.
 	b := renderPlain(t, wideTableSrc)
@@ -203,23 +207,25 @@ func TestWideTableTriggerIsHeaders(t *testing.T) {
 	src := "| A | B |\n|---|---|\n| " + strings.Repeat("word ", 30) + "| x |\n"
 	lines := strings.Split(src, "\n")
 	a := analyzeSource(src)
-	if got := findWideTables(lines, a, 80, 100, 2); len(got) != 0 {
+	if got := findWideTables(lines, a, 80, 100, 10, 2); len(got) != 0 {
 		t.Errorf("body overflow triggered wide table: %+v", got)
 	}
-	// Headers needing more than the terminal cap at it.
+	// Headers needing more than the terminal cap at its
+	// right edge: left edge 12 (margin 10 + document margin
+	// 2), so the table width caps at 88.
 	src = "| " + strings.Repeat("Long header ", 4) + "| " +
 		strings.Repeat("Other header ", 4) + "|\n|---|---|\n| a | b |\n"
 	lines = strings.Split(src, "\n")
 	a = analyzeSource(src)
-	got := findWideTables(lines, a, 80, 100, 2)
-	if len(got) != 1 || got[0].width != 100 {
-		t.Errorf("oversize headers: %+v, want one table capped at 100", got)
+	got := findWideTables(lines, a, 80, 100, 10, 2)
+	if len(got) != 1 || got[0].width != 88 {
+		t.Errorf("oversize headers: %+v, want one table capped at 88", got)
 	}
 	// A table inside a fence is not a table.
-	src = "```\n| Alpha header | Beta header | Gamma header | Delta header | Epsilon header | Zeta header |\n|---|---|---|---|---|---|\n```\n"
+	src = "```\n| Alpha head | Beta head | Gamma head | Delta head | Epsil head | Zeta head |\n|---|---|---|---|---|---|\n```\n"
 	lines = strings.Split(src, "\n")
 	a = analyzeSource(src)
-	if got := findWideTables(lines, a, 80, 100, 2); len(got) != 0 {
+	if got := findWideTables(lines, a, 80, 100, 10, 2); len(got) != 0 {
 		t.Errorf("fenced table triggered wide render: %+v", got)
 	}
 }
@@ -227,7 +233,7 @@ func TestWideTableTriggerIsHeaders(t *testing.T) {
 func TestCornerFrameYieldsToWideTable(t *testing.T) {
 	m := renderCrumbPager(t, wideTableSrc, 100, 40)
 	view := plainOf(m.View())
-	if !strings.Contains(view, "Alpha header") {
+	if !strings.Contains(view, "Alpha head") {
 		t.Errorf("corner arm sliced the wide table:\n%s", view)
 	}
 	if !strings.Contains(view, "╭") {
