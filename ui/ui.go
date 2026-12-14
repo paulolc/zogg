@@ -323,6 +323,32 @@ func newModel(cfg Config, content string) tea.Model {
 		return m
 	}
 	if info.IsDir() {
+		// index.md as the history root (v2.4.6): with no
+		// resumed document (handled above), a start
+		// directory containing an index.md opens it as the
+		// first history stop; the file browser shows only
+		// when no file is loaded. Esc from the root reaches
+		// the listing as from any oldest stop. Shell
+		// confinement applies to the index as to any file.
+		index := filepath.Join(path, "index.md")
+		if cfg.servedPath(index) {
+			if data, err := os.ReadFile(index); err == nil {
+				if idxInfo, err := os.Stat(index); err == nil && !idxInfo.IsDir() {
+					note := index
+					if path == "." {
+						note = "index.md"
+					}
+					m.state = stateShowDocument
+					m.pager.currentDocument = markdown{
+						localPath: index,
+						Note:      note,
+						Body:      string(utils.RemoveFrontmatter(data)),
+						Modtime:   idxInfo.ModTime(),
+					}
+					return m
+				}
+			}
+		}
 		m.state = stateShowStash
 	} else {
 		cwd, _ := os.Getwd()
@@ -373,6 +399,19 @@ func (m model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// sanitizePaste flattens pasted text for the single-line
+// modal inputs (v2.4.6): newlines and other control
+// characters are dropped, so a multi-line paste joins into
+// one line instead of submitting or garbling the input.
+func sanitizePaste(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// If there's been an error, any key exits
 	if m.fatalErr != nil {
@@ -387,6 +426,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		m.common.styles = newStyles(msg.IsDark())
 		m.stash.stylePaginators(m.common.styles)
+	case tea.PasteMsg:
+		// Bracketed paste (Shift+Insert in Paulo's terminal,
+		// v2.4.6): the modal inputs claim it as they claim
+		// keys. It used to fall through to the children,
+		// which is why the file browser find input — reached
+		// by that fallthrough — pasted while the Open/Save
+		// dialogs and the search input, routed only
+		// KeyPressMsg, did not.
+		if m.exitDlg {
+			return m, nil
+		}
+		if m.openDlg != nil {
+			return m, m.openDialogPaste(msg)
+		}
+		if m.state == stateShowDocument &&
+			(m.pager.saveAs != nil || (m.pager.search != nil && m.pager.search.editing)) {
+			var cmd tea.Cmd
+			m.pager, cmd = m.pager.update(msg)
+			return m, cmd
+		}
+		// Otherwise fall through to the children below: the
+		// listing's find input receives it there.
 	case tea.KeyPressMsg:
 		if m.exitDlg {
 			// The exit dialog (v2.4.5) takes the key.

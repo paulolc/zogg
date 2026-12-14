@@ -240,13 +240,14 @@ func (m *pagerModel) panelHeight() int {
 
 // tocVisibleRows is the number of entry rows the open panel
 // shows: the panel's height minus the box's top and bottom
-// borders and the padding rows inside them (v1.9.1). A panel
+// borders, the title row, the empty row under it (v2.4.6),
+// and the padding row inside the bottom border (v1.9.1). A panel
 // too narrow for a box (under 5 cells) shows entries on every
 // row instead.
 func (m *pagerModel) tocVisibleRows() int {
 	h := m.panelHeight()
 	if m.tocOpen() && m.tocPanelWidth() >= 5 {
-		h -= 4
+		h -= 5
 	}
 	if h < 1 {
 		return 1
@@ -528,7 +529,7 @@ func (m *pagerModel) dismissTocPanel() {
 func (m *pagerModel) tocEntryAtRow(y int) int {
 	erow := y
 	if m.tocPanelWidth() >= 5 {
-		erow = y - 2 // the top border and the padding row
+		erow = y - 3 // top border, title row, empty row (v2.4.6)
 	}
 	if erow < 0 || erow >= m.tocVisibleRows() {
 		return -1
@@ -746,16 +747,20 @@ func (m pagerModel) tocBoxRow(row, h, pw int) string {
 	case row == h-1:
 		return "\x1b[0m└" + strings.Repeat("─", inner) + "┘\x1b[0m"
 	case row == 1:
-		// The "Table of Contents" title (v2.1.0) sits in
+		// The "TABLE OF CONTENTS" title (v2.1.0, uppercase
+		// v2.4.6) sits in
 		// the top padding row, centred and bold in the
 		// default terminal colour (v2.4.5), truncated plainly at the box's edge;
 		// entries scroll under it. The handle cell keeps
 		// its place on the middle row.
 		return "\x1b[0m│ " + tocTitleText(max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
+	case row == 2 && row < h-2:
+		// The empty row under the title (v2.4.6).
+		return "\x1b[0m│" + strings.Repeat(" ", inner-1) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	case row == h-2:
 		return "\x1b[0m│" + strings.Repeat(" ", inner-1) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	default:
-		return "\x1b[0m│ " + m.tocEntryText(row-2, max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
+		return "\x1b[0m│ " + m.tocEntryText(row-3, max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	}
 }
 
@@ -798,7 +803,7 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 }
 
 // tocTitle is the panel's title (v2.1.0).
-const tocTitle = "Table of Contents"
+const tocTitle = "TABLE OF CONTENTS"
 
 // tocTitleText renders the title bold in the default
 // terminal colour (v2.4.5), centred

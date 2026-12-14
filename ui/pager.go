@@ -1281,6 +1281,17 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	yBefore := m.viewport.YOffset()
 
 	switch msg := msg.(type) {
+	case tea.PasteMsg:
+		// Bracketed paste into the modal inputs (v2.4.6):
+		// Save As and the search input claim it as they
+		// claim keys; anywhere else it is inert.
+		if m.saveAs != nil {
+			return m, m.saveAsPaste(msg)
+		}
+		if m.search != nil && m.search.editing {
+			return m, m.searchPaste(msg)
+		}
+		return m, nil
 	case spinnerTickMsg:
 		// The loading spinner's next frame (v1.10.0).
 		return m, m.loads().tick(msg.id)
@@ -1799,7 +1810,9 @@ func (m pagerModel) View() string {
 	// The table-of-contents panel is composited over the
 	// viewport's painted lines (design B1), after the pan
 	// transform, so it stays fixed while the text pans.
-	fmt.Fprint(&b, m.paintTocPanel(m.viewport.View())+"\n")
+	// The corner frame (v2.4.6) paints after it, in the
+	// separation column the panel leaves blank.
+	fmt.Fprint(&b, m.paintCornerFrame(m.paintTocPanel(m.viewport.View()))+"\n")
 
 	// Footer
 	m.statusBarView(&b)

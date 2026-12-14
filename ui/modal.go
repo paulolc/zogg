@@ -120,9 +120,10 @@ func dialogButtonWidth(inner int) int {
 
 // dialogButtonRows renders the three button rows (top border,
 // label, bottom border) at the inner width. The focused
-// button is reverse video over its whole box; each label is
-// centred with its shortcut letter underlined. A label too
-// wide for a narrow button is truncated.
+// button is reverse video over its interior only, never its
+// frame (v2.4.6); each label is centred with its shortcut
+// letter underlined. A label too wide for a narrow button
+// is truncated.
 func dialogButtonRows(inner int, buttons [2]dialogButton, focused int) [3]string {
 	bw := dialogButtonWidth(inner)
 	render := func(i int, part int) string {
@@ -150,13 +151,19 @@ func dialogButtonRows(inner int, buttons [2]dialogButton, focused int) [3]string
 			}
 			if bw == 1 {
 				cell = fitModalText(label, 1)
+				if i == focused {
+					cell = revVideoOn + cell + revVideoOff
+				}
 			} else {
-				cell = "│" + strings.Repeat(" ", left) + styled +
-					strings.Repeat(" ", pad-left) + "│"
+				interior := strings.Repeat(" ", left) + styled +
+					strings.Repeat(" ", pad-left)
+				if i == focused {
+					// Reverse video inside the frame only
+					// (v2.4.6): the border cells stay normal.
+					interior = revVideoOn + interior + revVideoOff
+				}
+				cell = "│" + interior + "│"
 			}
-		}
-		if i == focused {
-			return revVideoOn + cell + revVideoOff
 		}
 		return cell
 	}

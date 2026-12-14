@@ -216,12 +216,12 @@ func TestToc192GapColumn(t *testing.T) {
 	// Margin mode: the box is the margin minus the gap, and
 	// the gap cell between the box and the text is blank.
 	m := renderTocPager(t, tocBody, 300, 24)
-	row := []rune(plainOf(strings.Split(m.View(), "\n")[2]))
+	row := []rune(plainOf(strings.Split(m.View(), "\n")[3]))
 	if row[48] != '│' {
 		t.Errorf("entry row cell 48 = %q, want the box's right border", row[48])
 	}
-	if row[49] != ' ' {
-		t.Errorf("entry row cell 49 = %q, want the blank separation column", row[49])
+	if row[49] != '│' {
+		t.Errorf("entry row cell 49 = %q, want the corner frame's vertical arm in the separation column (v2.4.6)", row[49])
 	}
 	if got := m.tocGapWidth(); got != 1 {
 		t.Errorf("gap width in margin mode = %d, want 1", got)
@@ -441,17 +441,17 @@ func TestToc192HoverBolds(t *testing.T) {
 		m, _ = m.update(tea.MouseMotionMsg{X: x, Y: y, Button: tea.MouseNone})
 		return m
 	}
-	// Entry row 2 on screen row 4 (Beta, below the current
+	// Entry row 2 on screen row 5 (Beta, below the current
 	// section): a plain entry gaining the hover bold (v2.1.0;
 	// a double underline in v1.9.2).
-	m = hover(m, 5, 4)
+	m = hover(m, 5, 5)
 	if m.tocHover != 2 {
 		t.Fatalf("tocHover = %d, want entry 2", m.tocHover)
 	}
-	if line := strings.Split(m.View(), "\n")[4]; !strings.Contains(line, tocHoverStyleOn) {
+	if line := strings.Split(m.View(), "\n")[5]; !strings.Contains(line, tocHoverStyleOn) {
 		t.Errorf("the hovered entry's row lacks the hover bold: %q", line)
 	}
-	if line := strings.Split(m.View(), "\n")[4]; strings.Contains(line, "\x1b[4:2m") {
+	if line := strings.Split(m.View(), "\n")[5]; strings.Contains(line, "\x1b[4:2m") {
 		t.Errorf("the hovered entry's row still double-underlines: %q", line)
 	}
 	if m.tocSel != -1 || m.selIdx != -1 {
@@ -468,7 +468,7 @@ func TestToc192HoverBolds(t *testing.T) {
 	if cur <= 0 {
 		t.Fatalf("fixture: current section = %d after scrolling, want a later section", cur)
 	}
-	row := cur - s.tocOffset + 2
+	row := cur - s.tocOffset + 3
 	s = hover(s, 5, row)
 	if s.tocHover != cur {
 		t.Fatalf("tocHover = %d, want the current entry %d", s.tocHover, cur)

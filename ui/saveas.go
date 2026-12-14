@@ -184,6 +184,20 @@ func (m *pagerModel) saveAsKey(msg tea.KeyPressMsg) tea.Cmd {
 	return cmd
 }
 
+// saveAsPaste inserts bracketed-paste text at the cursor
+// (v2.4.6), flattened to one line; ignored while the
+// buttons are focused, as typing is.
+func (m *pagerModel) saveAsPaste(msg tea.PasteMsg) tea.Cmd {
+	st := m.saveAs
+	if st == nil || st.buttonsFocused {
+		return nil
+	}
+	var cmd tea.Cmd
+	st.input, cmd = st.input.Update(
+		tea.PasteMsg{Content: sanitizePaste(msg.Content)})
+	return cmd
+}
+
 // saveAsActivate presses button i: SAVE writes (entering
 // the overwrite state first when the target exists),
 // OVERWRITE writes, CANCEL closes the dialog — or, in the

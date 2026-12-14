@@ -55,7 +55,7 @@ type searchState struct {
 	editing bool
 	query   string
 	occ     []searchOcc
-	cur     int // current occurrence index; -1 when none
+	cur     int  // current occurrence index; -1 when none
 	source  bool // searching the source view's text
 	// Pre-search position, restored when Esc cancels the input.
 	preYoff, preHoff int
@@ -233,6 +233,26 @@ func (m *pagerModel) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	var cmd tea.Cmd
 	st.input, cmd = st.input.Update(msg)
+	if st.input.Value() != st.query {
+		st.query = st.input.Value()
+		st.cur = -1
+		m.recomputeSearch()
+		m.refreshContent()
+	}
+	return cmd
+}
+
+// searchPaste inserts bracketed-paste text at the cursor
+// (v2.4.6), flattened to one line, re-highlighting
+// incrementally as typing does.
+func (m *pagerModel) searchPaste(msg tea.PasteMsg) tea.Cmd {
+	st := m.search
+	if st == nil {
+		return nil
+	}
+	var cmd tea.Cmd
+	st.input, cmd = st.input.Update(
+		tea.PasteMsg{Content: sanitizePaste(msg.Content)})
 	if st.input.Value() != st.query {
 		st.query = st.input.Value()
 		st.cur = -1

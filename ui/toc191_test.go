@@ -112,7 +112,7 @@ func TestToc191EntryLandsOnCurrentSection(t *testing.T) {
 	}
 	// The entered entry's row shows the selection style, and
 	// the current-section style is covered by it.
-	row := m.tocSel - m.tocOffset + 2
+	row := m.tocSel - m.tocOffset + 3 // border, title, empty row (v2.4.6)
 	line := strings.Split(m.View(), "\n")[row]
 	if !strings.Contains(line, "\x1b[7m") {
 		t.Errorf("entered row lacks the reverse-video selection: %q", line)
@@ -247,12 +247,15 @@ func TestToc191OverlayBoxAndPadding(t *testing.T) {
 	if got := plainOf(view[h-1]); !strings.HasPrefix(got, "└─") || !strings.Contains(got, "┘") {
 		t.Errorf("overlay line %d = %q, want the box's bottom border", h-1, got)
 	}
-	if got := plainOf(view[1]); !strings.HasPrefix(got, "│") || strings.TrimSpace(got) != "││" && strings.Count(got, "│") != 2 {
-		t.Errorf("overlay line 1 = %q, want an empty padding row inside the box", got)
+	if got := plainOf(view[1]); !strings.Contains(got, "TABLE OF CONTENTS") {
+		t.Errorf("overlay line 1 = %q, want the title row inside the box", got)
+	}
+	if got := plainOf(view[2]); strings.Trim(got[:50], "│ ") != "" {
+		t.Errorf("overlay line 2 = %q, want the empty row under the title (v2.4.6)", got)
 	}
 	// The first entry sits two cells in: border + padding.
-	if got := plainOf(view[2]); !strings.HasPrefix(got, "│ Title") {
-		t.Errorf("overlay line 2 = %q, want the Title entry inside the box", got)
+	if got := plainOf(view[3]); !strings.HasPrefix(got, "│ Title") {
+		t.Errorf("overlay line 3 = %q, want the Title entry inside the box", got)
 	}
 }
 

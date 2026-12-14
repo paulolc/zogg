@@ -428,10 +428,10 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 	// area 45: the 17-cell title starts at 2 + (45-17)/2 = 16.
 	line := strings.Split(m.View(), "\n")[1]
 	plainLine := plainOf(line)
-	if idx := len([]rune(plainLine[:strings.Index(plainLine, "Table of Contents")])); idx != 16 {
+	if idx := len([]rune(plainLine[:strings.Index(plainLine, "TABLE OF CONTENTS")])); idx != 16 {
 		t.Errorf("title starts at cell %d, want 16 (centred): %q", idx, plainLine)
 	}
-	if !strings.Contains(line, tocTitleStyleOn+"Table of Contents") {
+	if !strings.Contains(line, tocTitleStyleOn+"TABLE OF CONTENTS") {
 		t.Errorf("title not bold in the default terminal colour: %q", line)
 	}
 	if strings.Contains(tocTitleStyleOn, "38;") ||
@@ -440,7 +440,7 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 	}
 	// Collapsed strip has no title.
 	n := renderTocPager(t, tocBody, 100, 24)
-	if strings.Contains(plainOf(n.View()), "Table of Contents") {
+	if strings.Contains(plainOf(n.View()), "TABLE OF CONTENTS") {
 		t.Error("title shows in the collapsed strip")
 	}
 	// Clicking the title does not collapse the panel.
@@ -555,12 +555,13 @@ func TestBreadcrumbBlankRow(t *testing.T) {
 		t.Fatalf("view lines = %d, want 24", len(lines))
 	}
 	// Row 0 is the bar; row 1 is the panel's top border with
-	// blank text area beside it; the text starts at row 2.
+	// the corner frame's horizontal arm beside it (v2.4.6);
+	// the text starts at row 2.
 	if got := plainOf(lines[1]); !strings.HasPrefix(got, "┌") ||
-		strings.TrimSpace(string([]rune(got)[m.tocPanelWidth():])) != "" {
-		t.Errorf("blank row = %q, want panel top border + blank text area", got)
+		!strings.Contains(string([]rune(got)[m.tocPanelWidth():]), "╭─") {
+		t.Errorf("blank row = %q, want panel top border + corner arm", got)
 	}
-	if got := plainOf(lines[2]); !strings.Contains(got, "Table of Contents") {
+	if got := plainOf(lines[2]); !strings.Contains(got, "TABLE OF CONTENTS") {
 		t.Errorf("row 2 = %q, want the panel title beside the first text row", got)
 	}
 	// Panel geometry: full v2.1.0 height, bottom border on
@@ -568,8 +569,8 @@ func TestBreadcrumbBlankRow(t *testing.T) {
 	if got := plainOf(lines[22]); !strings.HasPrefix(got, "└") {
 		t.Errorf("row 22 = %q, want the panel bottom border", got)
 	}
-	if got := m.tocVisibleRows(); got != 22-4 {
-		t.Errorf("visible entry rows = %d, want %d", got, 18)
+	if got := m.tocVisibleRows(); got != 22-5 {
+		t.Errorf("visible entry rows = %d, want %d (title + empty row, v2.4.6)", got, 17)
 	}
 
 	// Source view: no bar, no blank row, text from row 0.

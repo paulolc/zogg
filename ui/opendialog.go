@@ -239,6 +239,33 @@ func (m *model) openDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 	return cmd
 }
 
+// openDialogPaste inserts bracketed-paste text at the
+// cursor (v2.4.6), flattened to one line; ignored while the
+// buttons are focused, as typing is.
+func (m *model) openDialogPaste(msg tea.PasteMsg) tea.Cmd {
+	st := m.openDlg
+	if st == nil || st.buttonsFocused {
+		return nil
+	}
+	hadDropdown := len(openSuggestions(m.common.cfg, st.baseDir,
+		st.input.Value(), m.common.openHistory)) > 0
+	var cmd tea.Cmd
+	before := st.input.Value()
+	st.input, cmd = st.input.Update(
+		tea.PasteMsg{Content: sanitizePaste(msg.Content)})
+	if st.input.Value() != before {
+		st.histIdx = -1
+		st.sel = -1
+		st.err = ""
+	}
+	has := len(openSuggestions(m.common.cfg, st.baseDir,
+		st.input.Value(), m.common.openHistory)) > 0
+	if has != hadDropdown {
+		return tea.Batch(cmd, tea.ClearScreen)
+	}
+	return cmd
+}
+
 // openDialogActivate presses button i (v2.4.5): OPEN
 // submits the input as typed, CANCEL closes the dialog.
 func (m *model) openDialogActivate(i int) tea.Cmd {

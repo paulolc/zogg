@@ -144,11 +144,11 @@ func TestTocWideMarginOpenByDefault(t *testing.T) {
 	// and the first entry sits two rows down and two cells in —
 	// the border plus the padding inside it.
 	view := strings.Split(m.View(), "\n")
-	if first := plainOf(view[0]); !strings.HasPrefix(first, "┌─") || !strings.HasSuffix(strings.TrimRight(first, " "), "┐") {
-		t.Errorf("view line 0 = %q, want the panel box's top border", first)
+	if first := plainOf(view[0]); !strings.HasPrefix(first, "┌─") || !strings.Contains(first, "┐│") {
+		t.Errorf("view line 0 = %q, want the panel box's top border plus corner arm", first)
 	}
-	if got := plainOf(view[2]); !strings.HasPrefix(got, "│ Title") {
-		t.Errorf("view line 2 = %q, want the Title entry inside the box", got)
+	if got := plainOf(view[3]); !strings.HasPrefix(got, "│ Title") {
+		t.Errorf("view line 3 = %q, want the Title entry inside the box", got)
 	}
 }
 
@@ -244,7 +244,7 @@ func TestTocHighlightTracksScrolling(t *testing.T) {
 	// and underlined in v1.9.1) at its panel row — two rows
 	// below its entry index, past the box's border and title
 	// row.
-	row := cur - m.tocOffset + 2
+	row := cur - m.tocOffset + 3 // border, title, empty row (v2.4.6)
 	line := strings.Split(m.View(), "\n")[row]
 	if !strings.Contains(line, "\x1b[4m") {
 		t.Errorf("panel row %d lacks the current-section underline: %q", row, line)
@@ -485,7 +485,7 @@ func TestTocOverlayCollapseTriggers(t *testing.T) {
 
 	// Following an entry collapses the overlay.
 	m = open(m)
-	m = click(m, 3, 3) // entry row 1 (Alpha), below the box's border and padding rows
+	m = click(m, 3, 4) // entry row 1 (Alpha), below border, title and empty rows
 	if m.tocOpen() {
 		t.Error("following an entry did not collapse the overlay")
 	}
@@ -620,7 +620,7 @@ func TestTocPanLeavesPanelFixed(t *testing.T) {
 	if first := plainOf(view[0]); !strings.HasPrefix(first, "┌─") {
 		t.Errorf("panned view line 0 = %q, want the panel box's top border at column 0", first)
 	}
-	if entry := plainOf(view[2]); !strings.HasPrefix(entry, "│ Title") {
-		t.Errorf("panned view line 2 = %q, want the panel's Title entry at column 0", entry)
+	if entry := plainOf(view[3]); !strings.HasPrefix(entry, "│ Title") {
+		t.Errorf("panned view line 3 = %q, want the panel's Title entry at column 0", entry)
 	}
 }

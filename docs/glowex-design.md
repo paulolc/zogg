@@ -2265,3 +2265,23 @@ it reaches the buttons, while recalling history it walks
 newer, and with neither dropdown nor recall it goes
 straight to the buttons, so all three stay reachable. The
 search bar (B15) is unchanged.
+
+## v2.4.6 — index.md root, paste, navbar title, corner frame
+
+Patch release from the next-patch queue, built Dec 13, 2026
+on Paulo's explicit notice. Startup precedence: resumed
+history, else `index.md` in the start directory as the
+history root, else the file browser. Bracketed paste
+(Shift+Insert) reaches the Open/Save/search inputs — they
+were routed only key presses while the paste message fell
+through to the listing's find input, which is why that one
+worked; pasted text is flattened to one line. The navbar
+title is `TABLE OF CONTENTS` with an empty line below it.
+A corner frame hugs the text body's top-left — horizontal
+arm in the breadcrumb's blank row, vertical arm in the
+navbar separation column, each about half the screen
+dimension, fading by dimming and lighter line characters
+toward the far end, default terminal colour; vertical only
+without the blank row, skipped in overlay mode. Dialog
+button reverse video covers the interior only, not the
+frame.

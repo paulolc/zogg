@@ -20,10 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 13, 2026 queue, default terminal colour
-  and dialog design, was delivered in v2.4.5 on Paulo's
-  explicit notice the same day; see "Fixes and small
-  adjustments — v2.4.5" under Already implemented.)
+- (empty — the Dec 13, 2026 queue, index.md history root,
+  paste, navbar title, corner frame and button reverse
+  video, was delivered in v2.4.6 on Paulo's explicit notice
+  the same day; see "Fixes and small adjustments — v2.4.6"
+  under Already implemented.)
 
 ## Contents
 
@@ -1708,3 +1709,46 @@ suggestion it reaches the buttons, while recalling history
 it walks newer, and with neither it goes straight to the
 buttons — dropdown, recall and buttons all stay reachable.
 The search bar is unchanged.
+
+### Fixes and small adjustments — v2.4.6
+
+Delivered Dec 13, 2026 on Paulo's explicit notice, from the
+next-patch-release queue (fixes/adjustments, no B numbers).
+
+**index.md history root.** Startup precedence: resumed
+history document if available; else `index.md` in the start
+directory (bare invocation, directory argument, shell root)
+loaded as the history root, the first stop; the file
+browser only when no file is loaded. Exact name `index.md`;
+file/URL argument and piped input unchanged; shell
+confinement applies. Esc from the root reaches the listing.
+
+**Paste.** Shift+Insert (bracketed paste) now pastes into
+the Open and Save As dialog inputs and the search input, as
+it already did in the file browser find input. Diagnosis:
+the modal inputs were routed only `KeyPressMsg`; the
+`PasteMsg` fell through to the children, which is why the
+find input worked. Multi-line paste is flattened: newlines
+and control characters are dropped. Paste is ignored while
+dialog buttons are focused, as typing is.
+
+**Navbar title.** `TABLE OF CONTENTS` in uppercase, with an
+empty line below it before the entries; panel geometry,
+scroll and click/hover mapping adjusted (one fewer entry
+row).
+
+**Corner frame.** A corner bracket at the text body's
+top-left: horizontal arm in the blank row between the
+breadcrumb bar and the text, vertical arm in the separation
+column between the fully-open navbar and the text's left
+edge, rounded corner joining them. Each arm about half the
+screen dimension, fading into the background near its far
+end (solid default colour, then dim solid, dim dashed, dim
+dotted). No forced colour. Without the breadcrumb's blank
+row there is no gap for the horizontal arm, so only the
+vertical arm draws; skipped in navbar overlay mode and on
+very small terminals; never overlaps text.
+
+**Dialog button reverse video inside only.** The focused
+button's reverse video covers its interior only, not its
+frame.
