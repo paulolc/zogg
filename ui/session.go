@@ -44,6 +44,8 @@ type sessionStop struct {
 	// AnchorSlug is an anchor stop's fragment, for the exit
 	// line (design B20).
 	AnchorSlug string `json:"anchorSlug,omitempty"`
+	// Folds is the stop's explicit fold state (design B2).
+	Folds map[string]bool `json:"folds,omitempty"`
 }
 
 type sessionState struct {
@@ -55,6 +57,9 @@ type sessionState struct {
 	// session state file, so session_persistence: memory
 	// (B21) keeps it in RAM only with the rest.
 	OpenHistory []string `json:"openHistory,omitempty"`
+	// Folds is the persisted fold state per document
+	// (design B2, persist_folds), keyed by document path.
+	Folds map[string]map[string]bool `json:"folds,omitempty"`
 }
 
 const sessionVersion = 1
@@ -125,9 +130,23 @@ func (m *pagerModel) saveSession() {
 	m.captureCurrentEntry()
 	s := sessionState{Version: sessionVersion, Index: m.histIdx,
 		OpenHistory: m.common.openHistory}
+	// Persisted folds (design B2): carry the loaded map and
+	// refresh the current document's entry when enabled.
+	if m.common.cfg.PersistFolds {
+		s.Folds = m.common.persistedFolds
+		if s.Folds == nil {
+			s.Folds = map[string]map[string]bool{}
+		}
+		if m.renderedPath != "" {
+			s.Folds[m.renderedPath] = copyFolds(m.foldState)
+		}
+		m.common.persistedFolds = s.Folds
+	} else if m.common.persistedFolds != nil {
+		s.Folds = m.common.persistedFolds
+	}
 	for _, e := range m.hist {
 		s.Stops = append(s.Stops, sessionStop{
-			Path: e.path, Note: e.note, Yoff: e.yoff, Sel: e.sel, Hoff: e.hoff, Anchor: e.anchor, AnchorSlug: e.anchorSlug,
+			Path: e.path, Note: e.note, Yoff: e.yoff, Sel: e.sel, Hoff: e.hoff, Anchor: e.anchor, AnchorSlug: e.anchorSlug, Folds: e.folds,
 		})
 	}
 	data, err := json.Marshal(s)
@@ -204,4 +223,22 @@ func persistOpenHistory(cfg Config, hist []string) {
 	if err := os.Rename(tmp, cfg.StateFile); err != nil {
 		log.Debug("could not save open history", "err", err)
 	}
+}
+
+// loadPersistedFolds reads the persisted fold state
+// (design B2, persist_folds) from the session state file.
+// Memory persistence (design B21) reads nothing.
+func loadPersistedFolds(cfg Config) map[string]map[string]bool {
+	if cfg.sessionPersistence() == "memory" || cfg.StateFile == "" {
+		return nil
+	}
+	data, err := os.ReadFile(cfg.StateFile)
+	if err != nil {
+		return nil
+	}
+	var s sessionState
+	if err := json.Unmarshal(data, &s); err != nil {
+		return nil
+	}
+	return s.Folds
 }

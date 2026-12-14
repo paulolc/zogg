@@ -51,6 +51,8 @@ print_location_on_exit: true
 # breadcrumb bar at the top of the pager: the heading chain of the visible
 # text, nearest heading first (false disables)
 breadcrumb: true
+# persist folded-section state across sessions, per document
+persist_folds: false
 # login-shell mode (zogg as an SSH login shell, browse-only): confinement
 # root (empty means the home directory), a document to open on login
 # (empty means the file listing over the root), web fetching, and the

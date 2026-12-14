@@ -108,6 +108,12 @@ type Config struct {
 	// an explicitly empty value disables it.
 	PanIndicatorLeft string
 
+	// PersistFolds persists folded-section state across
+	// sessions (design B2), per document, in the state
+	// file. Default false: fold state is session/history
+	// only.
+	PersistFolds bool
+
 	// Breadcrumb shows the breadcrumb bar at the top of the
 	// pager (design B12): the heading chain governing the
 	// first visible line, nearest heading first. Default true

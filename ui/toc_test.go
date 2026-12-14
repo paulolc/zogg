@@ -46,7 +46,7 @@ func renderTocPager(t *testing.T, body string, w, h int) pagerModel {
 	}
 	m.onContentRendered(contentRenderedMsg{
 		content: b.content, links: b.links, anchors: b.anchors,
-		headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, width: m.viewport.Width(),
+		headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, details: b.details, width: m.viewport.Width(),
 	})
 	return m
 }
@@ -147,7 +147,7 @@ func TestTocWideMarginOpenByDefault(t *testing.T) {
 	if first := plainOf(view[0]); !strings.HasPrefix(first, "┌─") || !strings.Contains(first, "┐│") {
 		t.Errorf("view line 0 = %q, want the panel box's top border plus corner arm", first)
 	}
-	if got := plainOf(view[3]); !strings.HasPrefix(got, "│ Title") {
+	if got := plainOf(view[3]); !strings.HasPrefix(got, "│   Title") {
 		t.Errorf("view line 3 = %q, want the Title entry inside the box", got)
 	}
 }
@@ -620,7 +620,7 @@ func TestTocPanLeavesPanelFixed(t *testing.T) {
 	if first := plainOf(view[0]); !strings.HasPrefix(first, "┌─") {
 		t.Errorf("panned view line 0 = %q, want the panel box's top border at column 0", first)
 	}
-	if entry := plainOf(view[3]); !strings.HasPrefix(entry, "│ Title") {
+	if entry := plainOf(view[3]); !strings.HasPrefix(entry, "│   Title") {
 		t.Errorf("panned view line 3 = %q, want the panel's Title entry at column 0", entry)
 	}
 }

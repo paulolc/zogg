@@ -108,6 +108,14 @@ type tocEntry struct {
 	// rendered; the breadcrumb's nearest segment carries it
 	// (v2.2.0).
 	indent int
+	// canonLine is the heading's canonical rendered line
+	// (design B2); line/endLine are display coordinates,
+	// remapped by folding. hidden marks a heading inside a
+	// folded section; folded marks its own section folded
+	// (the navbar's minus).
+	canonLine int
+	hidden    bool
+	folded    bool
 }
 
 // tocOverride is the reader's manual panel choice for the
@@ -262,6 +270,9 @@ func (m *pagerModel) tocCurrent() int {
 	top := m.viewport.YOffset()
 	cur := -1
 	for i, e := range m.toc {
+		if e.hidden {
+			continue
+		}
 		if e.line > top {
 			break
 		}
@@ -483,6 +494,8 @@ func (m *pagerModel) followTocEntry(idx int) (tea.Cmd, bool) {
 	if idx < 0 || idx >= len(m.toc) {
 		return nil, false
 	}
+	// Navigation into folded content reveals it (B2/Q7).
+	m.revealCanonLine(m.toc[idx].canonLine)
 	line := m.toc[idx].line
 	if m.tocOverlay() {
 		m.tocOverride = tocOvrClosed
@@ -778,9 +791,16 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 	}
 	e := m.toc[idx]
 	indent := min((e.level-1)*2, w)
-	text := cellSlice(e.text, 0, max(0, w-indent))
-	pad := w - indent - runewidth.StringWidth(text)
-	plain := strings.Repeat(" ", indent) + text + strings.Repeat(" ", pad)
+	// Folded sections carry a minus left of the title,
+	// minus only and only when folded (design B2); the two
+	// cells are reserved for every entry so titles align.
+	mark := "  "
+	if e.folded {
+		mark = "- "
+	}
+	text := cellSlice(e.text, 0, max(0, w-indent-2))
+	pad := w - indent - 2 - runewidth.StringWidth(text)
+	plain := strings.Repeat(" ", indent) + mark + text + strings.Repeat(" ", pad)
 	hovered := idx == m.tocHover
 	switch {
 	case idx == m.tocSel:
@@ -791,12 +811,12 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 		// The underline spans the entry text only
 		// (v2.1.1): indent and padding stay plain.
 		if hovered {
-			return strings.Repeat(" ", indent) + tocCurrentHoverOn + text + tocStyleOff + strings.Repeat(" ", pad)
+			return strings.Repeat(" ", indent) + mark + tocCurrentHoverOn + text + tocStyleOff + strings.Repeat(" ", pad)
 		}
-		return strings.Repeat(" ", indent) + tocCurrentStyleOn + text + tocStyleOff + strings.Repeat(" ", pad)
+		return strings.Repeat(" ", indent) + mark + tocCurrentStyleOn + text + tocStyleOff + strings.Repeat(" ", pad)
 	default:
 		if hovered {
-			return strings.Repeat(" ", indent) + tocHoverStyleOn + text + tocStyleOff + strings.Repeat(" ", pad)
+			return strings.Repeat(" ", indent) + mark + tocHoverStyleOn + text + tocStyleOff + strings.Repeat(" ", pad)
 		}
 		return plain
 	}

@@ -48,6 +48,8 @@ type (
 		// srcMap/srcLines feed source copy (design B10).
 		srcMap   []srcRange
 		srcLines []string
+		// details are the <details> regions (design B2).
+		details []foldable
 		// width is the viewport width the content was rendered for.
 		// A result whose width no longer matches the pager's viewport
 		// is stale — a newer render for the current width is already
@@ -86,6 +88,9 @@ type histEntry struct {
 	// anchorSlug is the fragment an anchor stop was created
 	// for, so quitting on it prints path#fragment (design B20).
 	anchorSlug string
+	// folds is the explicit fold state at this stop
+	// (design B2), restored with it.
+	folds map[string]bool
 }
 
 type pagerState int
@@ -230,6 +235,25 @@ type pagerModel struct {
 	srcMap   []srcRange
 	srcLines []string
 
+	// Collapsible sections (design B2; ui/fold.go): the
+	// canonical full render and its link/anchor/TOC/source
+	// maps; cleanContent, links, anchors, toc and srcMap
+	// above are the display derivation applyFolds builds
+	// from them under the current fold state.
+	canonContent     string
+	canonLinks       []docLink
+	canonAnchors     map[string]int
+	canonToc         []tocEntry
+	canonSrcMap      []srcRange
+	foldables        []foldable
+	foldState        map[string]bool
+	dispToCanon      []int
+	dispKind         []dispLineKind
+	canonToDisp      []int
+	lineShift        map[int]int
+	indicatorCol     map[int]int
+	pendingBoxBottom *pendingBox
+
 	watcher *fsnotify.Watcher
 }
 
@@ -332,6 +356,15 @@ func (m *pagerModel) unload() {
 	m.links = nil
 	m.tsel = textSel{}
 	m.cleanContent = ""
+	m.canonContent = ""
+	m.canonLinks = nil
+	m.canonAnchors = nil
+	m.canonToc = nil
+	m.canonSrcMap = nil
+	m.foldables = nil
+	m.foldState = nil
+	m.dispToCanon = nil
+	m.canonToDisp = nil
 	m.hoff = 0
 	m.maxLineWidth = 0
 	m.toc = nil
@@ -377,6 +410,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	path := m.currentDocument.localPath
 	note := m.currentDocument.Note
 	navigated := m.histIdx >= 0 && path != m.renderedPath
+	firstRender := m.renderedPath == ""
 
 	if m.pendingSession != nil && (m.pendingRestore != nil ||
 		m.pendingSession.Index >= len(m.pendingSession.Stops) ||
@@ -396,7 +430,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 		m.hist = m.hist[:0]
 		for _, stop := range sess.Stops {
 			m.hist = append(m.hist, histEntry{
-				path: stop.Path, note: stop.Note, yoff: stop.Yoff, sel: stop.Sel, hoff: stop.Hoff, anchor: stop.Anchor, anchorSlug: stop.AnchorSlug,
+				path: stop.Path, note: stop.Note, yoff: stop.Yoff, sel: stop.Sel, hoff: stop.Hoff, anchor: stop.Anchor, anchorSlug: stop.AnchorSlug, folds: stop.Folds,
 			})
 		}
 		m.histIdx = sess.Index
@@ -418,13 +452,43 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	m.renderedPath = path
 	m.renderedNote = note
 
-	if !linksEqual(m.links, msg.links) {
+	if !linksEqual(m.canonLinks, msg.links) {
 		m.selIdx = -1
 		if m.savedView != nil {
 			m.savedView.selIdx = -1
 		}
 	}
-	m.cleanContent = msg.content
+	// Collapsible sections (design B2): the render is the
+	// canonical full document; the display derivation is
+	// built by applyFolds below. Fold state comes from the
+	// restore stop, else the persisted folds when
+	// persist_folds is on, else defaults on a navigation;
+	// a same-document re-render keeps the live state.
+	switch {
+	case m.pendingRestore != nil && m.pendingRestore.path == path:
+		m.foldState = copyFolds(m.pendingRestore.folds)
+	case navigated || firstRender:
+		m.foldState = nil
+		if m.common.cfg.PersistFolds && m.common.persistedFolds != nil {
+			m.foldState = copyFolds(m.common.persistedFolds[path])
+		}
+	}
+	m.canonContent = msg.content
+	m.canonLinks = msg.links
+	m.canonAnchors = msg.anchors
+	m.canonToc = msg.headings
+	m.canonSrcMap = msg.srcMap
+	m.srcLines = msg.srcLines
+	m.margin = msg.margin
+	m.foldables = m.buildFoldables(msg.details)
+	sourceMaxWidth := m.maxLineWidth
+	m.applyFolds()
+	if m.sourceView && m.savedView != nil {
+		// applyFolds set the rendered display width; the
+		// live pan range is the source view's (B19).
+		m.savedView.maxLineWidth = m.maxLineWidth
+		m.maxLineWidth = sourceMaxWidth
+	}
 	// Leaving the document clears the active search (design
 	// B15); a same-document re-render (reload, resize)
 	// recomputes its occurrences against the fresh text.
@@ -436,18 +500,12 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	if !m.sourceView {
 		m.tsel = textSel{} // a fresh page drops any text selection
 	}
-	m.links = msg.links
-	m.anchors = msg.anchors
 	// The table-of-contents panel (design B1) takes the new
 	// document's headings and margin. A navigation resets the
 	// panel state to the space rule; a reload or resize of the
 	// same document keeps the reader's manual choice.
-	m.srcMap = msg.srcMap
-	m.srcLines = msg.srcLines
-	m.toc = msg.headings
 	m.tocHover = -1 // the entries are a fresh render's (design B1, v1.9.2)
 	m.crumbHover = -1
-	m.margin = msg.margin
 	// The breadcrumb bar's presence follows the headings
 	// (design B12): take or return its row.
 	m.applyBreadcrumbSize()
@@ -475,11 +533,6 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	// document keeps the live offset, clamped to the new content.
 	// A resize render landing under source view updates the
 	// saved rendered width, not the source's pan range (B19).
-	if m.sourceView && m.savedView != nil {
-		m.savedView.maxLineWidth = widestLineWidth(msg.content)
-	} else {
-		m.maxLineWidth = widestLineWidth(msg.content)
-	}
 	if m.pendingRestore == nil && navigated {
 		m.hoff = 0
 	}
@@ -519,7 +572,13 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 		slug := m.pendingAnchor
 		m.pendingAnchor = ""
 		m.pendingAnchorPath = ""
-		if line, ok := m.anchors[slug]; ok {
+		if canonLine, ok := m.canonAnchors[slug]; ok {
+			// Navigation into folded content reveals it (B2).
+			m.revealCanonLine(canonLine)
+			line := m.canonToDisp[canonLine]
+			if line < 0 {
+				line = 0
+			}
 			switch {
 			case navigated:
 				// A cross-file anchor follow: the stop just created
@@ -880,6 +939,7 @@ func (m *pagerModel) captureCurrentEntry() {
 			hoff:       m.hoff,
 			anchor:     m.hist[m.histIdx].anchor,
 			anchorSlug: m.hist[m.histIdx].anchorSlug,
+			folds:      copyFolds(m.foldState),
 		}
 		if m.sourceView && m.savedView != nil {
 			// The stop describes the rendered view, not the
@@ -899,6 +959,11 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 		return nil, false
 	}
 	link := m.links[m.selIdx]
+	if link.kind == kindFold {
+		// Enter on a fold indicator toggles it (design B2).
+		m.toggleFold(link.foldKey)
+		return nil, true
+	}
 	if m.remoteBase != "" {
 		return m.followFromRemote(link)
 	}
@@ -1146,9 +1211,15 @@ func splitFragment(dest string) (string, string) {
 // jumpToAnchor scrolls to a heading slug in the current document and
 // records the jump in history.
 func (m *pagerModel) jumpToAnchor(slug string) (tea.Cmd, bool) {
-	line, ok := m.anchors[slug]
+	canonLine, ok := m.canonAnchors[slug]
 	if !ok {
 		return m.showStatusMessage(pagerStatusMessage{"No such anchor: #" + slug, true}), true
+	}
+	// Navigation into folded content reveals it (B2/Q7).
+	m.revealCanonLine(canonLine)
+	line := 0
+	if canonLine < len(m.canonToDisp) && m.canonToDisp[canonLine] >= 0 {
+		line = m.canonToDisp[canonLine]
 	}
 	return m.jumpToLine(line, slug)
 }
@@ -1158,9 +1229,13 @@ func (m *pagerModel) jumpToAnchor(slug string) (tea.Cmd, bool) {
 // slug family; the first slug naming the line is taken — the
 // fragment lands on the heading either way.
 func (m *pagerModel) slugForLine(line int) string {
+	canon := line
+	if line >= 0 && line < len(m.dispToCanon) && m.dispToCanon[line] >= 0 {
+		canon = m.dispToCanon[line]
+	}
 	best := ""
-	for slug, l := range m.anchors {
-		if l == line && (best == "" || slug < best) {
+	for slug, l := range m.canonAnchors {
+		if l == canon && (best == "" || slug < best) {
 			best = slug
 		}
 	}
@@ -1180,7 +1255,7 @@ func (m *pagerModel) jumpToLine(line int, slug string) (tea.Cmd, bool) {
 	}
 	m.captureCurrentEntry()
 	m.hist = append(m.hist[:m.histIdx+1], histEntry{
-		path: m.renderedPath, note: m.renderedNote, yoff: line, sel: -1, hoff: m.hoff, anchor: true, anchorSlug: slug,
+		path: m.renderedPath, note: m.renderedNote, yoff: line, sel: -1, hoff: m.hoff, anchor: true, anchorSlug: slug, folds: copyFolds(m.foldState),
 	})
 	m.histIdx++
 	m.trimHistory()
@@ -1207,6 +1282,9 @@ func (m *pagerModel) historyMove(dir int) (tea.Cmd, bool) {
 	m.histIdx = next
 	e := m.hist[next]
 	if e.path == m.renderedPath {
+		// The stop's fold state restores with it (B2).
+		m.foldState = copyFolds(e.folds)
+		m.applyFolds()
 		m.selIdx = e.sel
 		if m.selIdx >= len(m.links) {
 			m.selIdx = -1
@@ -1262,6 +1340,9 @@ func (m *pagerModel) selectFirstLinkAt(yoff int) {
 	m.selIdx = -1
 	top, bottom := yoff, yoff+m.viewport.Height()
 	for i := range m.links {
+		if m.links[i].kind == kindFold {
+			continue // arrival selects a link, not a fold stop
+		}
 		if m.links[i].visibleIn(top, bottom) {
 			m.selIdx = i
 			return
@@ -1500,6 +1581,13 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// toggle back is `v` or Esc in source view.
 			m.enterSourceView()
 			return m, nil
+
+		case "x", "z", "X", "Z":
+			// Fold keys (design B2): x/z act on the selected
+			// fold indicator, X/Z on the whole document.
+			if m.foldKeyAction(msg.String()) {
+				return m, nil
+			}
 
 		case "enter":
 			// With the walk in the table-of-contents panel,
@@ -1863,6 +1951,9 @@ func (m pagerModel) linkNote(logo, histHint, scrollPercent, helpNote string) str
 	link := m.links[m.selIdx]
 	prefix := fmt.Sprintf("%d/%d  ", m.selIdx+1, len(m.links))
 	dest := link.dest
+	if link.kind == kindFold {
+		dest = "enter: fold/unfold  " + link.text
+	}
 	avail := m.common.width -
 		ansi.PrintableRuneWidth(logo) -
 		ansi.PrintableRuneWidth(histHint) -
@@ -2059,6 +2150,7 @@ func (m pagerModel) helpView() (s string) {
 	s += "/        search              " + "n/N      next/previous match" + "\n"
 	s += "o        open path or URL    " + "tab      complete (in dialog)" + "\n"
 	s += "Y        copy source         " + "shift+drag-release copy source" + "\n"
+	s += "x/z      expand/collapse in section  " + "X/Z  expand/collapse all folds" + "\n"
 
 	s = indent(s, 2)
 
@@ -2107,7 +2199,7 @@ func (m *pagerModel) renderCmd(md string, prevDoc *markdown, prevRemoteBase stri
 			log.Error("error rendering with Glamour", "error", err)
 			return errMsg{err: err, loadID: id}
 		}
-		return contentRenderedMsg{content: b.content, links: b.links, anchors: b.anchors, headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, width: snapshot.viewport.Width(), loadID: id}
+		return contentRenderedMsg{content: b.content, links: b.links, anchors: b.anchors, headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, details: b.details, width: snapshot.viewport.Width(), loadID: id}
 	}
 	return tea.Batch(tick, render)
 }
@@ -2138,15 +2230,26 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	// the substitution below reports how its lines map back.
 	srcLines := strings.Split(markdown, "\n")
 
-	// Mermaid blocks are rendered by the external renderer before
-	// glamour sees the document (design B14).
-	var subst []srcRange
-	markdown, subst = m.substituteMermaidDiagrams(markdown)
-
 	// A remote document is always Markdown — fetched Markdown, or
 	// a converter's output — whatever its URL's extension says
 	// (design B3).
 	isCode := m.remoteBase == "" && !utils.IsMarkdownFile(m.currentDocument.Note)
+
+	// <details> regions become ordinary Markdown — summary
+	// paragraph plus body — so the body renders as Markdown
+	// and the region folds to its summary (design B2).
+	// detailsMap maps transformed lines back to the original
+	// source for source copy.
+	var detailsMap []srcRange
+	var detailsRegions []detailsRegionSrc
+	if !isCode {
+		markdown, detailsMap, detailsRegions = transformDetails(markdown)
+	}
+
+	// Mermaid blocks are rendered by the external renderer before
+	// glamour sees the document (design B14).
+	var subst []srcRange
+	markdown, subst = m.substituteMermaidDiagrams(markdown)
 	width := max(0, min(int(m.common.cfg.GlamourMaxWidth), m.viewport.Width())) //nolint:gosec
 	if isCode {
 		width = 0
@@ -2369,6 +2472,22 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	}
 
 	build := buildLinkBuild(rendered, outLinks, a, margin)
+	// Details regions in rendered coordinates, read off the
+	// source map while it still addresses transformed lines;
+	// then compose the map back to the original source.
+	if len(detailsRegions) > 0 {
+		build.details = detailsFoldables(detailsRegions, srcMap)
+	}
+	if detailsMap != nil {
+		for i, r := range srcMap {
+			if r.lo < 0 {
+				continue
+			}
+			lo := min(r.lo, len(detailsMap)-1)
+			hi := min(max(r.hi, lo), len(detailsMap)-1)
+			srcMap[i] = srcRange{detailsMap[lo].lo, detailsMap[hi].hi}
+		}
+	}
 	build.srcMap = srcMap
 	build.srcLines = srcLines
 	return build, nil
@@ -2383,6 +2502,11 @@ func (m *pagerModel) initWatcher() {
 }
 
 func (m *pagerModel) watchFile() tea.Msg {
+	// No watcher (creation failed, e.g. fd exhaustion):
+	// nothing to watch with.
+	if m.watcher == nil {
+		return nil
+	}
 	// A remote document has no directory to watch (design B3).
 	if isRemoteURL(m.currentDocument.localPath) {
 		return nil

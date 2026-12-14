@@ -2328,3 +2328,47 @@ resize re-wraps in place. Entering source view lands at the
 rendered top line's source line through the source map
 (frontmatter delta accounted, proportional fallback without
 a map); leaving restores the rendered position exactly.
+
+## v2.5.0 — B2 collapsible sections
+
+Feature release, built Dec 14, 2026 on Paulo's explicit
+notice; design settled the same day in a chat grill (all
+rulings Paulo's). Every heading is foldable — its section,
+up to the next heading of the same or higher level — and
+`<details>`/`<summary>` regions fold the same way, to the
+summary line; `<details open>` starts unfolded, plain
+`<details>` folded, and the body renders as Markdown (the
+region is rewritten to a bold summary paragraph plus body
+before rendering, source copy mapping back to the original
+tags). The fold indicator is hidden at rest (blank cells
+left of the heading text) and is a stop in the navigation
+walk, painted in reverse video with its `▾`/`▸` glyph only
+while selected; Enter or a click on it toggles, inner folds
+keeping state. `x` expands the selected section and every
+fold inside it; `z` collapses every fold below the selected
+heading (descendants, not the section itself); `X`/`Z`
+expand/collapse all document folds. A folded heading
+section — not a details region — is boxed across the text
+width with the hidden-line count on the heading; the navbar
+marks a folded section with `-` left of its entry title,
+minus only and only when folded (two cells reserved on
+every entry so titles align). Default all unfolded;
+fold state rides history stops and the session, and
+`persist_folds: true` (default false) persists it per
+document across sessions in the state file. Anchor jumps,
+search hits and navbar clicks into folded content reveal
+it (including opening the target heading itself); hidden
+content is not walkable; breadcrumb and current-section
+skip hidden headings; copying a selection over a collapsed
+section copies its full contents in both rendered and
+source forms, fold chrome excluded. Save As rendered form
+is the whole document, folds expanded.
+
+Implementation: the canonical render always holds the full
+document; `applyFolds` (ui/fold.go) derives the display
+content and remaps links (fold stops ride in the link list
+as kindFold), anchors, TOC entries, the source map and
+search occurrences (search runs over the canonical text).
+Arrival selection skips fold stops. A nil-watcher guard in
+watchFile rides along: watcher creation failure (fd
+exhaustion) panicked the full test suite.

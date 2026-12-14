@@ -40,8 +40,10 @@ func TestToc191LeftNoSelectionEntersPanel(t *testing.T) {
 func TestToc191LeftEntersPanelWithNoLinksAtAll(t *testing.T) {
 	body := "# Title\n\n## Alpha\n\nAlpha body.\n\n## Beta\n\nBeta body.\n"
 	m := renderTocPager(t, body, 300, 24)
-	if len(m.links) != 0 {
-		t.Fatalf("fixture has %d links, want none", len(m.links))
+	for _, l := range m.links {
+		if l.kind != kindFold {
+			t.Fatalf("fixture has link %v, want none (fold stops aside)", l)
+		}
 	}
 	m, _ = m.update(kLeft)
 	if m.tocSel < 0 {
@@ -220,7 +222,9 @@ func TestToc191AnchorFollowLandsTitleFirst(t *testing.T) {
 	// Select the [Installation](#installation) link and follow
 	// it: the shared jump machinery must land on the title,
 	// not on the prose mention in Getting Started.
-	m, _ = m.update(kDown)
+	for i := 0; i < 5 && (m.selIdx < 0 || m.links[m.selIdx].dest != "#installation"); i++ {
+		m, _ = m.update(kDown)
+	}
 	if m.selIdx < 0 || m.links[m.selIdx].dest != "#installation" {
 		t.Fatalf("selected link = %v, want the #installation anchor link", m.links)
 	}
@@ -254,7 +258,7 @@ func TestToc191OverlayBoxAndPadding(t *testing.T) {
 		t.Errorf("overlay line 2 = %q, want the empty row under the title (v2.4.6)", got)
 	}
 	// The first entry sits two cells in: border + padding.
-	if got := plainOf(view[3]); !strings.HasPrefix(got, "│ Title") {
+	if got := plainOf(view[3]); !strings.HasPrefix(got, "│   Title") {
 		t.Errorf("overlay line 3 = %q, want the Title entry inside the box", got)
 	}
 }

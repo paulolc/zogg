@@ -199,7 +199,7 @@ func (m *pagerModel) copySelection() tea.Cmd {
 	if m.sourceView {
 		text = m.selectedSourceText()
 	} else {
-		text = m.selectedText(buildPlainMap(m.cleanContent))
+		text = m.selectedTextExpanded()
 	}
 	// Copy using OSC 52
 	termenv.Copy(text)
@@ -354,6 +354,103 @@ func (m *pagerModel) selectedText(pm plainMap) string {
 		c1 := last + 1
 		if line == end.line && end.col+1 < c1 {
 			c1 = end.col + 1
+		}
+		out = append(out, strings.TrimRight(cellSlice(pl, c0, c1), " "))
+	}
+	return strings.Join(out, "\n")
+}
+
+// selectedTextExpanded is the rendered copy (design B2/Q8):
+// selecting across a collapsed section copies its full
+// contents. Display lines map back to canonical lines —
+// box borders and fold chrome (indicator, hidden count)
+// are not copied — and a folded head line expands to its
+// whole section.
+func (m *pagerModel) selectedTextExpanded() string {
+	if !m.tsel.active {
+		return ""
+	}
+	start, end := m.tsel.ordered()
+	dispPlain := strings.Split(buildPlainMap(m.cleanContent).plain, "\n")
+	canonPlain := strings.Split(buildPlainMap(m.canonContent).plain, "\n")
+	type copyLine struct {
+		text     string
+		selStart int // selection start column; -1 = left edge
+		endCol   int // selection end column inclusive; -1 = line end
+	}
+	var lines []copyLine
+	for dl := start.line; dl <= end.line && dl < len(dispPlain); dl++ {
+		if dl < len(m.dispKind) && m.dispKind[dl] != dispCanon {
+			continue // box borders and fold separators
+		}
+		canon := -1
+		if dl < len(m.dispToCanon) {
+			canon = m.dispToCanon[dl]
+		}
+		text := dispPlain[dl]
+		if canon >= 0 && canon < len(canonPlain) {
+			text = canonPlain[canon]
+		}
+		cl := copyLine{text: text, selStart: -1, endCol: -1}
+		if dl == start.line {
+			cl.selStart = start.col
+		}
+		if dl == end.line {
+			cl.endCol = end.col
+		}
+		lines = append(lines, cl)
+		// Expand a folded head to its full section.
+		if canon >= 0 {
+			for _, f := range m.foldables {
+				if f.headLine == canon && m.folded(f) {
+					last := f.headEnd
+					for ln := f.headEnd + 1; ln <= f.end; ln++ {
+						if strings.TrimSpace(canonPlain[ln]) != "" {
+							last = ln
+						}
+					}
+					for ln := f.headEnd + 1; ln <= last; ln++ {
+						lines = append(lines, copyLine{
+							text: canonPlain[ln], selStart: -1, endCol: -1})
+					}
+				}
+			}
+		}
+	}
+	// The selectedText margin logic over the expanded lines.
+	selStart := func(i int) int {
+		if lines[i].selStart >= 0 {
+			return lines[i].selStart
+		}
+		return 0
+	}
+	k := 0
+	for i := range lines {
+		first, _, ok := textExtent(lines[i].text)
+		if !ok {
+			continue
+		}
+		if ss := selStart(i); ss < first && (k == 0 || first-ss < k) {
+			k = first - ss
+		}
+	}
+	var out []string
+	for i := range lines {
+		pl := lines[i].text
+		first, last, ok := textExtent(pl)
+		if !ok {
+			out = append(out, "")
+			continue
+		}
+		c0 := selStart(i)
+		if c0 < first {
+			if a := min(k, first); a > c0 {
+				c0 = a
+			}
+		}
+		c1 := last + 1
+		if lines[i].endCol >= 0 && lines[i].endCol+1 < c1 {
+			c1 = lines[i].endCol + 1
 		}
 		out = append(out, strings.TrimRight(cellSlice(pl, c0, c1), " "))
 	}

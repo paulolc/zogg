@@ -33,6 +33,15 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   renderer (figurehead by default).
 - Text selection with copy on mouse-up, view-source on `v`, and the
   current path or URL printed on exit for copy-paste.
+- Collapsible sections: every heading and every `<details>` region
+  folds to its heading/summary line. The fold indicator is a hidden
+  stop in the cursor-key walk (reverse video when selected); Enter
+  toggles it, `x`/`z` expand/collapse inside the selected section,
+  `X`/`Z` expand/collapse the whole document. Folded headings are
+  boxed with a hidden-line count and marked `-` in the table of
+  contents; navigation into folded content reveals it, and copying
+  a selection over a collapsed section copies its full contents.
+  `persist_folds: true` keeps fold state across sessions.
 - Loading spinner with Esc-to-cancel for web fetches and conversions.
 - `o` opens a dialog for a file path or URL, with Tab completion
   and history recall; URLs are sanitised to browser limits

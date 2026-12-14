@@ -39,6 +39,9 @@ const (
 	kindFile linkKind = iota
 	kindAnchor
 	kindExternal
+	// kindFold is a fold indicator stop (design B2): not a
+	// link, but a walk stop riding in the link list.
+	kindFold
 )
 
 func classifyDest(dest string) linkKind {
@@ -64,10 +67,14 @@ type spanFrag struct {
 
 // docLink is a link in the rendered document, ready for the pager.
 type docLink struct {
-	text  string
-	dest  string // as authored
-	kind  linkKind
-	frags []spanFrag
+	text string
+	dest string // as authored
+	kind linkKind
+	// foldKey names the foldable region for kindFold stops
+	// (design B2); foldGlyph is its indicator character.
+	foldKey   string
+	foldGlyph string
+	frags     []spanFrag
 	// line and col give the position of the link's first fragment
 	// (rendered line, cell column) for positional navigation.
 	line, col int
@@ -187,6 +194,9 @@ type linkBuild struct {
 	// lines (design B10, source copy).
 	srcMap   []srcRange
 	srcLines []string
+	// details are the <details> regions found, in canonical
+	// rendered coordinates (design B2).
+	details []foldable
 }
 
 // --- segmented rendering (design F3; v1.2.0: section-aware segments) ---
@@ -912,6 +922,10 @@ const (
 type fragStyle struct {
 	frag    spanFrag
 	on, off string
+	// replace, when set, substitutes the fragment's text
+	// (the fold indicator glyph, painted only while the
+	// walk selects it — design B2).
+	replace string
 }
 
 // reassertAfterResets returns s with on inserted after every SGR
@@ -986,6 +1000,9 @@ func applyFragStyles(content string, styled []fragStyle) string {
 				continue
 			}
 			frag := reassertAfterResets(line[s:e], fs.on)
+			if fs.replace != "" {
+				frag = fs.replace
+			}
 			line = line[:s] + fs.on + frag + fs.off + line[e:]
 		}
 		lines[ln] = line
@@ -1054,7 +1071,7 @@ func escapeSeqEnd(line string, i int) int {
 func highlightLink(content string, link docLink) string {
 	styled := make([]fragStyle, 0, len(link.frags))
 	for _, f := range link.frags {
-		styled = append(styled, fragStyle{f, revVideoOn, revVideoOff})
+		styled = append(styled, fragStyle{frag: f, on: revVideoOn, off: revVideoOff})
 	}
 	return applyFragStyles(content, styled)
 }
@@ -1078,12 +1095,27 @@ func linkFragStyles(links []docLink, sel int) []fragStyle {
 	styled := make([]fragStyle, 0, len(links))
 	for i, l := range links {
 		on, off := ulOn, ulOff
-		if i == sel {
+		if l.kind == kindFold {
+			// Fold indicators are hidden at rest — blank
+			// cells in the content — and appear in reverse
+			// video when the walk selects them (design B2);
+			// never underlined.
+			if i != sel {
+				continue
+			}
+			for _, f := range l.frags {
+				styled = append(styled, fragStyle{
+					frag: f, on: revVideoOn, off: revVideoOff,
+					replace: l.foldGlyph,
+				})
+			}
+			continue
+		} else if i == sel {
 			on = revVideoOn + ulOn
 			off = ulOff + revVideoOff
 		}
 		for _, f := range l.frags {
-			styled = append(styled, fragStyle{f, on, off})
+			styled = append(styled, fragStyle{frag: f, on: on, off: off})
 		}
 	}
 	return styled

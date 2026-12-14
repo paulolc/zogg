@@ -67,7 +67,7 @@ func renderTocPagerStyled(t *testing.T, body, style string, w, h int) pagerModel
 	}
 	m.onContentRendered(contentRenderedMsg{
 		content: b.content, links: b.links, anchors: b.anchors,
-		headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, width: m.viewport.Width(),
+		headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, details: b.details, width: m.viewport.Width(),
 	})
 	return m
 }
@@ -185,7 +185,9 @@ func TestToc192UpperStyleHeadingsReachToc(t *testing.T) {
 
 func TestToc192UpperStyleAnchorFollowJumps(t *testing.T) {
 	m := renderTocPagerStyled(t, upperBody, upperStylePath(t), 300, 24)
-	m, _ = m.update(kDown)
+	for i := 0; i < 5 && (m.selIdx < 0 || m.links[m.selIdx].dest != "#third-section"); i++ {
+		m, _ = m.update(kDown)
+	}
 	if m.selIdx < 0 || m.links[m.selIdx].dest != "#third-section" {
 		t.Fatalf("selected link = %v, want the #third-section anchor link", m.links)
 	}

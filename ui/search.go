@@ -54,6 +54,12 @@ type searchOcc struct {
 	// line/cstart/cend/bstart/bend then describe the first
 	// span, which is where a jump lands.
 	spans []searchSpan
+	// cline/ccstart/ccend are the occurrence in canonical
+	// coordinates (design B2): search runs over the full
+	// document, occurrences inside folded sections have
+	// line -1 until revealed.
+	cline          int
+	ccstart, ccend int
 }
 
 // searchSpan is one display-line piece of an occurrence.
@@ -163,7 +169,45 @@ func (m *pagerModel) searchPlainText() string {
 	if m.sourceView {
 		return strings.Join(m.sourceViewLines, "\n")
 	}
-	return buildPlainMap(m.cleanContent).plain
+	// Canonical text: folded content is searchable, and a
+	// jump to it reveals it (design B2/Q7).
+	return buildPlainMap(m.canonContent).plain
+}
+
+// remapSearchOccurrences maps canonical occurrences into
+// display coordinates after a fold change or render.
+// Occurrences inside folded sections get line -1 and paint
+// nothing until a jump reveals them.
+func (m *pagerModel) remapSearchOccurrences() {
+	st := m.search
+	if st == nil || st.source {
+		return
+	}
+	dispLines := strings.Split(buildPlainMap(m.cleanContent).plain, "\n")
+	lineStart := make([]int, len(dispLines))
+	off := 0
+	for i, ln := range dispLines {
+		lineStart[i] = off
+		off += len(ln) + 1
+	}
+	for i := range st.occ {
+		o := &st.occ[i]
+		o.line = -1
+		o.spans = nil
+		if o.cline < 0 || o.cline >= len(m.canonToDisp) {
+			continue
+		}
+		dl := m.canonToDisp[o.cline]
+		if dl < 0 || dl >= len(dispLines) {
+			continue
+		}
+		shift := m.lineShift[o.cline]
+		o.line = dl
+		o.cstart = o.ccstart + shift
+		o.cend = o.ccend + shift
+		o.bstart = lineStart[dl] + cellOffset(dispLines[dl], o.cstart)
+		o.bend = lineStart[dl] + cellOffset(dispLines[dl], o.cend)
+	}
 }
 
 // findSourceOccurrences locates query in the original source
@@ -224,6 +268,12 @@ func (m *pagerModel) recomputeSearch() {
 		st.occ = m.findSourceOccurrences(st.query)
 	} else {
 		st.occ = findOccurrences(m.searchPlainText(), st.query)
+		for i := range st.occ {
+			st.occ[i].cline = st.occ[i].line
+			st.occ[i].ccstart = st.occ[i].cstart
+			st.occ[i].ccend = st.occ[i].cend
+		}
+		m.remapSearchOccurrences()
 	}
 	if len(st.occ) == 0 {
 		st.cur = -1
@@ -242,8 +292,12 @@ func (m *pagerModel) nearestOccurrence() int {
 		return -1
 	}
 	top := m.viewport.YOffset()
+	canonTop := 0
+	if top < len(m.dispToCanon) && m.dispToCanon[top] >= 0 {
+		canonTop = m.dispToCanon[top]
+	}
 	for i, o := range st.occ {
-		if o.line >= top {
+		if o.cline >= canonTop {
 			return i
 		}
 	}
@@ -342,7 +396,12 @@ func (m *pagerModel) confirmSearch() tea.Cmd {
 			fmt.Sprintf("No occurrences of %q", q), true})
 	}
 	st.cur = m.nearestOccurrence()
-	wrapped := st.occ[st.cur].line < m.viewport.YOffset()
+	top := m.viewport.YOffset()
+	canonTop := 0
+	if top < len(m.dispToCanon) && m.dispToCanon[top] >= 0 {
+		canonTop = m.dispToCanon[top]
+	}
+	wrapped := st.occ[st.cur].cline < canonTop
 	m.gotoOccurrence()
 	if wrapped {
 		return m.showStatusMessage(pagerStatusMessage{"Search wrapped", false})
@@ -382,7 +441,15 @@ func (m *pagerModel) gotoOccurrence() {
 	if st == nil || st.cur < 0 || st.cur >= len(st.occ) {
 		return
 	}
+	// A jump into folded content reveals it (design B2).
+	if !st.source && st.occ[st.cur].line < 0 {
+		m.revealCanonLine(st.occ[st.cur].cline)
+		m.remapSearchOccurrences()
+	}
 	o := st.occ[st.cur]
+	if o.line < 0 {
+		return
+	}
 	top := m.viewport.YOffset()
 	h := m.viewport.Height()
 	if h > 0 && (o.line < top || o.line >= top+h) {
@@ -425,6 +492,9 @@ func (m *pagerModel) searchFragStyles(pm plainMap) []fragStyle {
 	}
 	styled := make([]fragStyle, 0, len(st.occ))
 	for i, o := range st.occ {
+		if o.line < 0 {
+			continue // inside a folded section (design B2)
+		}
 		on, off := searchOccOn, searchOccOff
 		if i == st.cur {
 			on, off = searchCurOn, searchCurOff

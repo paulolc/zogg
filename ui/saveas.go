@@ -304,7 +304,7 @@ func (m *pagerModel) saveAsWrite() tea.Cmd {
 // content carries none of the chrome and none of the link or
 // selection styling, which are display-time fragments.
 func (m *pagerModel) renderedText() string {
-	plain := buildPlainMap(m.cleanContent).plain
+	plain := buildPlainMap(m.canonContent).plain // the whole document, folds expanded (B2)
 	lines := strings.Split(plain, "\n")
 	for i, ln := range lines {
 		// Remove the centring margin: up to margin leading

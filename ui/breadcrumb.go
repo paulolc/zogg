@@ -98,6 +98,9 @@ func (m *pagerModel) crumbChain() []int {
 	top := m.viewport.YOffset()
 	cur := -1
 	for i, e := range m.toc {
+		if e.hidden {
+			continue
+		}
 		if max(e.endLine, e.line) >= top {
 			break
 		}

@@ -30,8 +30,6 @@ to build the next patch release:
 
 Still to be implemented:
 
-- **B2 — Collapsible sections:** fold a heading's section down
-  to its heading line, and unfold it again.
 - **B7 — Form widgets:** interactive form controls rendered in
   the page.
   - **B7.1 — Checkboxes:** toggleable checkmark boxes.
@@ -104,6 +102,12 @@ Already implemented:
   file path or a URL, Tab completion, Up/Down history recall;
   URLs sanitised to browser limits (2048 characters, RFC 3986
   characters, http/https, host required) (v2.4.0).
+- **B2 — Collapsible sections:** every heading and every
+  `<details>` region folds to its heading/summary line; the
+  fold indicator is a hidden walk stop, Enter toggles,
+  x/z/X/Z expand/collapse, folded headings boxed with a
+  hidden-line count, navbar minus, navigation reveals,
+  copy takes full contents (v2.5.0).
 - **Default terminal colour for chrome and headers** (fix,
   v2.4.5): the "Table of Contents" title, navbar mouseover,
   open/close arrow, first breadcrumb and uppercase headers
@@ -126,11 +130,6 @@ discussion with Paulo. Nothing here is decided; each entry points
 at the backlog item it belongs to.
 
 
-- **B2 (collapsible sections):** which keys fold/unfold, and does a
-  mouse click on a heading toggle it? Default state on open (all
-  unfolded)? Is fold state remembered per document and carried in
-  history entries? Does an anchor jump into a folded section
-  auto-unfold it?
 - **B7 (form widgets), family-wide:** source syntax — native
   Markdown where it exists, HTML forms, a glowex convention, or a
   mix? State — presentational only, in-memory, persisted per
@@ -156,26 +155,6 @@ at the backlog item it belongs to.
   stack? Do markers join the link walk, and what does following one
   do? How do sidenotes share the margin with `max-indent` and with
   B1's panel, which owns the left margin?
-
-### B2 — Collapsible sections and subsections
-
-Status: proposed.
-
-Fold a heading's section — everything up to the next heading of the
-same or higher level — down to the heading line alone, and unfold it
-again. Working description: a folded section shows an indicator on
-its heading (e.g. a marker plus the number of hidden lines); keys
-fold/unfold the section at the current position, with fold-all and
-unfold-all variants. Content inside a folded section is not visible,
-not walkable by the link navigation, and not counted as on the page;
-scroll position and selection are adjusted so nothing points into
-hidden content.
-
-To refine: exact keys and the mouse interaction (click on a heading
-to toggle?); the default state on open (presumably all unfolded);
-whether fold state is remembered per document and carried in the
-history entries; interaction with anchor jumps into a folded
-section (auto-unfold?).
 
 ### B7 — Form widgets
 
@@ -1821,3 +1800,63 @@ source line through the source map, frontmatter lines
 accounted; proportional position when no source map.
 Leaving restores the rendered position exactly, no reverse
 mapping.
+
+### B2 — Collapsible sections and subsections
+
+Status: done (v2.5.0, Dec 14, 2026, on Paulo's explicit
+notice; designed the same day in a chat grill).
+
+Scope (Q1, clarified Dec 14, 2026): both in this feature —
+every heading foldable (reader-side, no markup), and
+explicit `<details>`/`<summary>` regions foldable the same
+way. A section is everything up to the next heading of same
+or higher level; a details region folds to its summary line,
+`<details open>` starts unfolded, plain `<details>` starts
+folded.
+
+Interaction (Q2, Paulo's design, replacing the vim-keys
+proposal):
+
+- The fold indicator is **hidden at rest** and **selectable
+  in the navigation walk**: walking onto it makes it visible
+  in reverse video.
+- **Enter** on the selected fold indicator toggles the
+  section fold; folds inside keep their state.
+- **x** expands all folds inside (the selected section's
+  subtree); **z** collapses all folds below.
+- Anywhere: **X** expands all folded folds in the document;
+  **Z** collapses all folds.
+- Mouse (Q3): click the fold indicator toggles; clicking
+  heading text does nothing.
+
+Indicator (Q4): `▾` unfolded / `▸` folded at the heading's
+left, hidden-line count on folded headings
+(`▸ 3. ANATOMY OF A PROMPT PACKAGE (42 lines)`) — with Q2,
+the indicator itself shows on walk selection; the folded
+count remains the at-rest signal. **A folded section (not a
+details/summary region) has a box drawn around it**
+(Dec 14, 2026): the folded heading line sits inside a
+border box spanning the text width.
+
+Default (Q5): all unfolded on open.
+
+Persistence (Q6): fold state per document in session/history;
+**configurable** — a configuration option persists folded
+state across sessions. Default session-only.
+
+Navigation (Q7): anchor jump, search hit, or navbar entry
+click into folded content auto-unfolds the chain to the
+target. Navigation always reveals.
+
+Table of contents (Dec 14, 2026): the navbar reflects the
+folding state — a folded section's entry carries a `-`
+(minus) character on the left of its title line, **minus
+only, only when folded**; unfolded entries carry no mark.
+
+Hidden content (Q8): not link-walkable (the fold indicator
+is the walk stop); search reveals per Q7; breadcrumb
+unaffected; scroll/selection never point inside. **Copy
+copies the full contents of selected collapsed sections**
+— selecting across a folded heading copies its hidden
+content too, rendered and source forms alike.
+

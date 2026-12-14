@@ -56,7 +56,10 @@ func TestToc193LeftPansBeforeEnteringNoSelection(t *testing.T) {
 
 func TestToc193LeftPansBeforeEnteringWithSelection(t *testing.T) {
 	m := renderTocPager(t, tocWideBody(), 300, 24)
-	m, _ = m.update(kDown) // select the "first" link
+	// Down past the fold stops to the "first" link (B2).
+	for i := 0; i < 5 && (m.selIdx < 0 || m.links[m.selIdx].kind == kindFold); i++ {
+		m, _ = m.update(kDown)
+	}
 	link := m.selIdx
 	if link < 0 {
 		t.Fatal("down selected no text link")
@@ -91,8 +94,10 @@ func TestToc193LeftPansBeforeEnteringWithSelection(t *testing.T) {
 func TestToc193LeftPansBeforeEnteringNoLinks(t *testing.T) {
 	body := "# Title\n\n## Alpha\n\n```\n" + strings.Repeat("x", 400) + "\n```\n\n## Beta\n\nBeta body.\n"
 	m := renderTocPager(t, body, 300, 24)
-	if len(m.links) != 0 {
-		t.Fatalf("fixture has %d links, want none", len(m.links))
+	for _, l := range m.links {
+		if l.kind != kindFold {
+			t.Fatalf("fixture has link %v, want none (fold stops aside)", l)
+		}
 	}
 	m, _ = m.update(kRight) // no links: the key falls through to a pan
 	if m.hoff != 8 {

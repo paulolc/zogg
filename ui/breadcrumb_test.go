@@ -471,8 +471,8 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 		strings.Contains(got, "\x1b[1m") {
 		t.Errorf("current entry = %q, want underline over text only", got)
 	}
-	if plainOf(got) != strings.Repeat(" ", (s.toc[cur].level-1)*2)+curText+
-		strings.Repeat(" ", w-(s.toc[cur].level-1)*2-len(curText)) {
+	if plainOf(got) != strings.Repeat(" ", (s.toc[cur].level-1)*2+2)+curText+
+		strings.Repeat(" ", w-(s.toc[cur].level-1)*2-2-len(curText)) {
 		t.Errorf("current entry plain = %q", plainOf(got))
 	}
 	// Hover over current: bold in the default terminal colour plus underline, text only.

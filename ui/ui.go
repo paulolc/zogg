@@ -188,6 +188,10 @@ type commonModel struct {
 	// persisted with the session state, RAM-only under
 	// session_persistence: memory (design B21).
 	openHistory []string
+
+	// persistedFolds is the per-document fold state loaded
+	// from the state file (design B2, persist_folds).
+	persistedFolds map[string]map[string]bool
 }
 
 type model struct {
@@ -237,6 +241,7 @@ func newModel(cfg Config, content string) tea.Model {
 		cfg:         cfg,
 		styles:      newStyles(true),
 		openHistory: loadOpenHistory(cfg),
+		persistedFolds: loadPersistedFolds(cfg),
 	}
 
 	m := model{
