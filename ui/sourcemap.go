@@ -40,9 +40,12 @@ type srcRange struct{ lo, hi int }
 // substituted-source lines it came from and the rendered lines
 // it produced (renLo < 0 when it rendered to nothing).
 type renderedSegment struct {
-	code           bool
-	srcLo, srcHi   int
-	renLo, renHi   int
+	code         bool
+	srcLo, srcHi int
+	renLo, renHi int
+	// prefixTrim: centring-margin cells this segment's
+	// lines omit (wide tables, v2.4.7).
+	prefixTrim int
 }
 
 // buildSourceMap maps every rendered line to the original

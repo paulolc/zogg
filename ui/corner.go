@@ -1,6 +1,10 @@
 package ui
 
-import "strings"
+import (
+	"strings"
+
+	runewidth "github.com/mattn/go-runewidth"
+)
 
 // Corner frame (v2.4.6, Paulo Dec 13, 2026): a corner bracket
 // hugging the text body's top-left, right next to it. The
@@ -56,6 +60,11 @@ func cornerFade(i, n int, solid, dashed, dotted string) string {
 // shows). It draws after the panel, in the separation column
 // the panel leaves blank.
 func (m pagerModel) paintCornerFrame(view string) string {
+	// The frame belongs to the rendered text body only
+	// (v2.4.7): source view shows neither arm.
+	if m.sourceView {
+		return view
+	}
 	w, h := m.common.width, m.common.height
 	x := m.margin - 1
 	if x < 1 || w < 20 || h < 8 || m.tocOverlay() {
@@ -68,6 +77,12 @@ func (m pagerModel) paintCornerFrame(view string) string {
 	armH := min(h/2, len(lines))
 	put := func(row, col int, cell string) {
 		if row < 0 || row >= len(lines) || col < 0 || col >= w {
+			return
+		}
+		// Never overwrite content (v2.4.7): a wide table or
+		// code line breaking into the margin occupies the
+		// separation column, and the arm yields there.
+		if plainCellAt(lines[row], col) != ' ' {
 			return
 		}
 		lines[row] = spliceCells(lines[row], col, col+1, cell)
@@ -96,4 +111,18 @@ func (m pagerModel) paintCornerFrame(view string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// plainCellAt returns the plain rune occupying cell col of a
+// painted line, or a space when the line ends before it.
+func plainCellAt(line string, col int) rune {
+	c := 0
+	for _, r := range buildPlainMap(line).plain {
+		w := runewidth.RuneWidth(r)
+		if col < c+w {
+			return r
+		}
+		c += w
+	}
+	return ' '
 }

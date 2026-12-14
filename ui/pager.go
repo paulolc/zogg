@@ -577,11 +577,20 @@ func (m *pagerModel) refreshContent() {
 	if m.sourceView {
 		// View source (design B19): plain verbatim lines
 		// through the same pan transform, so long lines stay
-		// reachable. No link or selection styling — those
-		// describe the rendering. Search highlights (design
-		// B15) do apply: they describe the text as shown.
+		// reachable. No link styling — links describe the
+		// rendering. Search highlights (design B15) and the
+		// text selection (v2.4.7) do apply: they describe
+		// the text as shown, selection painting over search
+		// as in the rendered view.
 		s := m.sourceContent
-		if styled := m.searchFragStyles(buildPlainMap(s)); len(styled) > 0 {
+		var styled []fragStyle
+		if m.search != nil {
+			styled = append(styled, m.searchFragStyles(buildPlainMap(s))...)
+		}
+		if m.tsel.active {
+			styled = append(styled, m.selectionFragStyles(buildPlainMap(s))...)
+		}
+		if len(styled) > 0 {
 			s = applyFragStyles(s, styled)
 		}
 		y := m.viewport.YOffset()
@@ -619,6 +628,9 @@ func (m *pagerModel) refreshContent() {
 // handleLinkClick follows the link at screen cell (x, y), if there is
 // one, and reports whether the click was consumed.
 func (m *pagerModel) handleLinkClick(x, y int) (tea.Cmd, bool) {
+	if m.sourceView {
+		return nil, false // no links in the source (B19)
+	}
 	idx := m.linkAt(x, y)
 	if idx < 0 {
 		return nil, false
@@ -1617,10 +1629,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.search != nil && m.search.editing {
 			return m, nil // modal input (design B15)
 		}
-		if m.sourceView {
-			// No links to follow in the source (design B19).
-			return m, nil
-		}
+		// Source view (v2.4.7): presses start a text
+		// selection there too; a click follows nothing,
+		// as there are no links in the source (B19).
 		if msg.Button == tea.MouseLeft {
 			// The breadcrumb bar's row (design B12) claims
 			// its presses; below it, screen rows translate
@@ -1636,9 +1647,6 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	case tea.MouseMotionMsg:
 		if m.saveAs != nil || (m.search != nil && m.search.editing) {
 			return m, nil // modal input (designs B16, B15)
-		}
-		if m.sourceView {
-			return m, nil
 		}
 		if m.crumbPress {
 			// Motion during a breadcrumb press is not a
@@ -1658,6 +1666,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 		}
 		if msg.Button == tea.MouseNone {
+			if m.sourceView {
+				return m, nil // no panel or bar to hover (B19)
+			}
 			// No-button motion is hover (design B1, v1.9.2):
 			// it marks the table-of-contents entry under the
 			// pointer and does nothing else — no scroll, no
@@ -1677,9 +1688,6 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.saveAs != nil || (m.search != nil && m.search.editing) {
 			return m, nil // modal input (designs B16, B15)
 		}
-		if m.sourceView {
-			return m, nil
-		}
 		if m.crumbPress {
 			if cmd, ok := m.crumbReleaseAt(msg.X); ok {
 				return m, cmd
@@ -1695,6 +1703,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// viewport, which scrolls vertically. Bubbletea reports the
 	// shift modifier on the wheel message (Mouse.Mod).
 	case tea.MouseWheelMsg:
+		if m.sourceView && !m.tsel.dragging {
+			m.clearTextSelection()
+		}
 		// The wheel over the breadcrumb bar (design B12)
 		// does nothing: the bar is frozen, and the text
 		// under it is not what the pointer is on.
@@ -2144,9 +2155,14 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	}
 
 	styleOpt := utils.GlamourStyle(m.common.cfg.GlamourStyle, isCode)
+	diagramStyleOpt := styleOpt
 	if !isCode {
 		styleOpt = utils.GlamourStyleForPager(m.common.cfg.GlamourStyle)
+		// Externally rendered diagrams ignore the
+		// stylesheet's code_block style (v2.4.7).
+		diagramStyleOpt = utils.GlamourStyleForPagerDiagram(m.common.cfg.GlamourStyle)
 	}
+	docMargin, _ := utils.DocumentMargin(m.common.cfg.GlamourStyle)
 
 	// The zogg renderer configuration (design F0-F3, B4). This is the
 	// fork's intended combination: hide link destinations everywhere they
@@ -2161,9 +2177,13 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	// responsible for the segment: it is for a segment that starts at a
 	// top-level heading (the fork can track the heading), and off for a
 	// continuation segment, which starts mid-section and is indented here.
-	newRenderer := func(wrap int, sectionIndent bool, extra []glamour.ExtraLink) (*glamour.TermRenderer, error) {
+	newRenderer := func(wrap int, sectionIndent bool, extra []glamour.ExtraLink, diagram bool) (*glamour.TermRenderer, error) {
+		segStyleOpt := styleOpt
+		if diagram {
+			segStyleOpt = diagramStyleOpt
+		}
 		options := []glamour.TermRendererOption{
-			styleOpt,
+			segStyleOpt,
 			glamour.WithWordWrap(wrap),
 			glamour.WithLinkDestinationPolicy(glamansi.LinkDestinationsHidden),
 			glamour.WithTableFrame(glamansi.TableFrameHeavyBox),
@@ -2222,9 +2242,10 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	var out string
 	var outLinks []glamour.Link
 	var renSegs []renderedSegment
+	var sizingShift []int
 	var srcMap []srcRange
 	if isCode {
-		r, err := newRenderer(width, false, nil)
+		r, err := newRenderer(width, false, nil, false)
 		if err != nil {
 			return linkBuild{}, fmt.Errorf("error creating glamour renderer: %w", err)
 		}
@@ -2235,7 +2256,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		out = strings.TrimSpace(out)
 	} else {
 		var err error
-		out, outLinks, renSegs, err = renderWithSegments(newRenderer, markdown, width, a, extra)
+		out, outLinks, renSegs, err = renderWithSegments(newRenderer, markdown, width, m.viewport.Width(), margin, docMargin, a, extra, m.mermaidArt)
 		if err != nil {
 			return linkBuild{}, err
 		}
@@ -2249,6 +2270,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		sized := utils.ApplyTextSizing(out)
 		if sized != out {
 			shift := utils.TextSizingLineShift(out)
+			sizingShift = shift
 			for i := range outLinks {
 				for j := range outLinks[i].Fragments {
 					line := outLinks[i].Fragments[j].Line
@@ -2309,10 +2331,26 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	// rendered content and the link map's cell columns both shift by the
 	// same amount (buildLinkBuild adds it to the fragments).
 	if margin > 0 {
-		prefix := strings.Repeat(" ", margin)
+		// Wide-table lines (v2.4.7) omit part of the margin
+		// prefix: their frame centres on the column and
+		// breaks into the margin. renSegs address the
+		// pre-sizing output; sizingShift maps them forward.
+		trimByLine := map[int]int{}
+		for _, rs := range renSegs {
+			if rs.prefixTrim == 0 || rs.renLo < 0 {
+				continue
+			}
+			for ln := rs.renLo; ln <= rs.renHi; ln++ {
+				at := ln
+				if ln < len(sizingShift) {
+					at = ln + sizingShift[ln]
+				}
+				trimByLine[at] = rs.prefixTrim
+			}
+		}
 		lines = strings.Split(rendered, "\n")
 		for i := range lines {
-			lines[i] = prefix + lines[i]
+			lines[i] = strings.Repeat(" ", max(margin-trimByLine[i], 0)) + lines[i]
 		}
 		rendered = strings.Join(lines, "\n")
 	}

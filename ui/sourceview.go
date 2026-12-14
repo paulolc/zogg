@@ -31,6 +31,11 @@ type savedRenderedView struct {
 	selIdx       int
 	hoff         int
 	maxLineWidth int
+	// The rendered view's text selection, held while the
+	// source shows its own (v2.4.7): selection coordinates
+	// address the text as shown, so the two views cannot
+	// share one selection.
+	tsel textSel
 }
 
 // isCodeDocument reports whether the current document is a
@@ -72,7 +77,9 @@ func (m *pagerModel) enterSourceView() {
 		selIdx:       m.selIdx,
 		hoff:         m.hoff,
 		maxLineWidth: m.maxLineWidth,
+		tsel:         m.tsel,
 	}
+	m.tsel = textSel{}
 	// Tabs would break the pan transform's cell accounting;
 	// expand them to the usual stop.
 	m.sourceContent = strings.ReplaceAll(m.documentSource(), "\t", "    ")
@@ -102,6 +109,7 @@ func (m *pagerModel) exitSourceView() {
 	// is restored into the resized viewport.
 	m.applyBreadcrumbSize()
 	if m.savedView != nil {
+		m.tsel = m.savedView.tsel
 		m.selIdx = m.savedView.selIdx
 		m.hoff = m.savedView.hoff
 		m.maxLineWidth = m.savedView.maxLineWidth
@@ -110,17 +118,24 @@ func (m *pagerModel) exitSourceView() {
 		m.viewport.SetYOffset(m.savedView.yoff)
 		m.savedView = nil
 	} else {
+		m.tsel = textSel{}
 		m.refreshContent()
 	}
 	m.syncTocPanel()
 }
 
 // sourceViewKey handles one key press while the source shows.
-// Scrolling and panning work; the link walk, the panel and the
-// document actions (edit, copy, reload, follow) do not — the
-// source is for reading. History keys leave the source first,
-// so the stop they capture is the rendered view's.
+// Scrolling, panning and text selection/copy (v2.4.7) work;
+// the link walk, the panel and the document actions (edit,
+// reload, follow) do not — the source is for reading. History
+// keys leave the source first, so the stop they capture is the
+// rendered view's.
 func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
+	// As in the rendered view, any key other than the copy
+	// keys dismisses a text selection (v2.4.7).
+	if msg.String() != "y" && msg.String() != "Y" {
+		m.clearTextSelection()
+	}
 	switch msg.String() {
 	case keyEsc:
 		// Esc precedence (design B15): an active search
@@ -164,8 +179,8 @@ func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "right":
 		m.panStep(dirRight)
 	case "y", "Y":
-		// Re-copy a selection made in the rendered view;
-		// source view itself is unchanged (design B10).
+		// Re-copy the source selection (v2.4.7); both keys
+		// copy the source text as shown.
 		if m.tsel.active {
 			return m.copySelection()
 		}

@@ -77,6 +77,21 @@ func IsMarkdownFile(filename string) bool {
 // zogg's centred column depends on that shared edge (design F3). The
 // CLI print path keeps GlamourStyle unchanged.
 func GlamourStyleForPager(style string) glamour.TermRendererOption {
+	return pagerStyle(style, false)
+}
+
+// GlamourStyleForPagerDiagram is GlamourStyleForPager for a
+// diagram rendered by the external mermaid renderer (v2.4.7,
+// Paulo Dec 13, 2026): the stylesheet's code_block style does
+// not apply to externally rendered diagrams, and the diagram
+// text takes the terminal's default colours, independent of
+// code blocks. The document margin stays, so the diagram
+// aligns with the prose; only colour-bearing properties go.
+func GlamourStyleForPagerDiagram(style string) glamour.TermRendererOption {
+	return pagerStyle(style, true)
+}
+
+func pagerStyle(style string, diagram bool) glamour.TermRendererOption {
 	return func(tr *glamour.TermRenderer) error {
 		styleConfig, err := styleConfigFor(style, false)
 		if err != nil {
@@ -87,11 +102,33 @@ func GlamourStyleForPager(style string) glamour.TermRendererOption {
 		}
 		zero := uint(0)
 		styleConfig.CodeBlock.Margin = &zero
+		if diagram {
+			styleConfig.CodeBlock = ansi.StyleCodeBlock{}
+			styleConfig.CodeBlock.Margin = &zero
+			styleConfig.Document.Color = nil
+			styleConfig.Document.BackgroundColor = nil
+		}
 		if err := glamour.WithStyles(styleConfig)(tr); err != nil {
 			return fmt.Errorf("glamour: error applying styles: %w", err)
 		}
 		return nil
 	}
+}
+
+// DocumentMargin reports the document margin (cells on each
+// side) of the style the pager renders with, zero when the
+// style sets none. The wide-table width arithmetic (v2.4.7)
+// needs it: a table's available width is the column width
+// less the section indent and both document margins.
+func DocumentMargin(style string) (int, error) {
+	cfg, err := styleConfigFor(style, false)
+	if err != nil {
+		return 0, err
+	}
+	if cfg.Document.Margin == nil {
+		return 0, nil
+	}
+	return int(*cfg.Document.Margin), nil //nolint:gosec // style margins are small
 }
 
 // HeadingUpperFlags resolves the style the pager renders with and

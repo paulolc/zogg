@@ -20,11 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 13, 2026 queue, index.md history root,
-  paste, navbar title, corner frame and button reverse
-  video, was delivered in v2.4.6 on Paulo's explicit notice
-  the same day; see "Fixes and small adjustments — v2.4.6"
-  under Already implemented.)
+- (empty — the Dec 13–14, 2026 queue, source-view
+  selection/copy, corner frame in source view, diagram
+  styling and wide tables, was delivered in v2.4.7 on
+  Paulo's explicit notice Dec 14, 2026; see "Fixes and
+  small adjustments — v2.4.7" under Already implemented.)
 
 ## Contents
 
@@ -1752,3 +1752,44 @@ very small terminals; never overlaps text.
 **Dialog button reverse video inside only.** The focused
 button's reverse video covers its interior only, not its
 frame.
+
+### Fixes and small adjustments — v2.4.7
+
+Delivered Dec 14, 2026 on Paulo's explicit notice, from the
+next-patch-release queue (fixes/adjustments, no B numbers).
+
+**Text selection and copy in view source.** Drag selection,
+copy-on-release, `y`/`Y` re-copy, auto-scroll at the edges
+and pan translation work in source view as in the rendered
+view, copying the source text as shown; Shift-release copies
+the same (both forms are the source). A click follows
+nothing. Each view keeps its own selection: the rendered
+selection is held while the source shows and restored on
+toggle back. Any key other than the copy keys, and the
+wheel, dismiss a source selection as in the rendered view.
+
+**Corner frame in view source.** Neither arm draws in
+source view; the frame belongs to the rendered text body
+only and returns on toggle back.
+
+**No code-block style on externally rendered diagrams.**
+A mermaid diagram rendered by the external renderer renders
+without the stylesheet's `code_block` style and without the
+document colour, in the terminal's default colours; the
+document margin stays so it aligns with the prose. Ordinary
+code blocks keep stylesheet styling; a missing or failing
+renderer leaves the source fence styled as code, unchanged.
+
+**Wide tables use full terminal width.** A top-level table
+whose headers had to be shortened to fit the text column
+renders wider than the column, up to the full terminal
+width, or only as wide as its headers need if that fits
+before the terminal edge. Trigger is header shortening, not
+body overflow (body cells wrap as before). The table centres
+on the text column, clamped to the terminal edges, breaking
+into the margins; wider than the terminal it clips and pans
+as before. Tables fitting the column are unchanged; tables
+nested in a blockquote or list keep their block's width.
+The navbar panel still paints over the margin area, so a
+wide table's left part sits under an open panel until it
+collapses.

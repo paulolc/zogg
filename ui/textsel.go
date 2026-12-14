@@ -75,7 +75,7 @@ func (m *pagerModel) pressAt(x, panelY, textY int) {
 	y := textY
 	// A press the table-of-contents panel claims (design B1)
 	// never starts a text selection.
-	if m.tocPressAt(x, panelY) {
+	if !m.sourceView && m.tocPressAt(x, panelY) {
 		m.tsel.pressSet = false
 		m.tsel.dragging = false
 		return
@@ -102,7 +102,7 @@ func (m *pagerModel) dragTo(x, panelY, textY int) {
 	y := textY
 	// Motion during a press the table-of-contents panel claimed
 	// (design B1) is not a text drag.
-	if m.tocPress != tocPressNone {
+	if !m.sourceView && m.tocPress != tocPressNone {
 		return
 	}
 	if !m.tsel.pressSet {
@@ -131,8 +131,10 @@ func (m *pagerModel) dragTo(x, panelY, textY int) {
 	m.tsel.end = m.screenToContent(x, y)
 	m.refreshContent()
 	// A drag auto-scroll anchors the panel like any scroll
-	// (design B1).
-	m.syncTocPanel()
+	// (design B1); the panel is hidden in source view.
+	if !m.sourceView {
+		m.syncTocPanel()
+	}
 }
 
 // releaseAt completes a press at screen cell (x, y). A drag leaves
@@ -145,6 +147,8 @@ func (m *pagerModel) dragTo(x, panelY, textY int) {
 // shiftHeld (design B10) chooses the copy form at release:
 // Shift held copies the Markdown source, without it the
 // rendered text, as before. Gesture and visuals are identical.
+// In source view both forms are the source text as shown
+// (v2.4.7), so Shift changes nothing there.
 func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, bool) {
 	y := textY
 	// A press the table-of-contents panel claimed completes
@@ -163,7 +167,7 @@ func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, b
 	case wasDragging:
 		m.tsel.end = m.screenToContent(x, y)
 		m.refreshContent()
-		if shiftHeld {
+		if shiftHeld && !m.sourceView {
 			return m.copySelectionSource(), true
 		}
 		return m.copySelection(), true
@@ -177,7 +181,7 @@ func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, b
 		m.tocSel = -1
 		m.tsel.end = m.screenToContent(x, y)
 		m.refreshContent()
-		if shiftHeld {
+		if shiftHeld && !m.sourceView {
 			return m.copySelectionSource(), true
 		}
 		return m.copySelection(), true
@@ -188,7 +192,13 @@ func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, b
 // routes as c — OSC 52 and the native system clipboard — and
 // returns the command that shows the confirmation status message.
 func (m *pagerModel) copySelection() tea.Cmd {
-	text := m.selectedText(buildPlainMap(m.cleanContent))
+	// In source view the selection addresses the source
+	// text as shown, and that is what copies (v2.4.7).
+	content := m.cleanContent
+	if m.sourceView {
+		content = m.sourceContent
+	}
+	text := m.selectedText(buildPlainMap(content))
 	// Copy using OSC 52
 	termenv.Copy(text)
 	// Copy using native system clipboard

@@ -2285,3 +2285,28 @@ toward the far end, default terminal colour; vertical only
 without the blank row, skipped in overlay mode. Dialog
 button reverse video covers the interior only, not the
 frame.
+
+## v2.4.7 — source selection, diagram style, wide tables
+
+Patch release from the next-patch queue, built Dec 14, 2026
+on Paulo's explicit notice. Text selection and copy work in
+view source exactly as in the rendered view — drag, reverse
+video, copy-on-release, `y`/`Y`, edge auto-scroll, pan
+translation — copying the source text as shown; each view
+holds its own selection, the rendered one restored on
+toggle back. The corner frame does not draw in source view.
+Externally rendered mermaid diagrams render in a style
+variant with the stylesheet's `code_block` block cleared
+and the document colour dropped, so diagram text takes the
+terminal's default colours while ordinary code blocks keep
+stylesheet styling; a failed renderer still leaves the
+source fence styled as code. Wide tables: when a top-level
+table's headers need more width than the column offers
+(column less section indent and document margins; need is
+header plain widths plus padding and frame borders), the
+table splits into its own render segment at
+min(need, terminal width), centred on the text column and
+clamped to the terminal edges, its lines omitting part of
+the centring-margin prefix; link fragments shift with it.
+Body-cell overflow alone does not trigger it, and tables
+fitting the column render unchanged.

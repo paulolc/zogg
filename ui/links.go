@@ -211,6 +211,19 @@ type sourceSegment struct {
 	indent  int  // section indent (cells); code segments carry their section's
 	text    string
 	lo, hi  int // source line range covered by the segment
+	// diagram marks a code segment holding an externally
+	// rendered mermaid diagram (v2.4.7): it renders without
+	// the stylesheet's code_block style.
+	diagram bool
+	// tableWidth, when positive, is a wide table's render
+	// width (v2.4.7); shift/hasShift give its left shift
+	// relative to the text column, which may be negative.
+	tableWidth int
+	shift      int
+	hasShift   bool
+	// prefixTrim is how much of the centring margin prefix
+	// a wide table's lines omit (v2.4.7).
+	prefixTrim int
 }
 
 // splitRenderSegments splits markdown into segments at fenced code blocks
@@ -334,9 +347,10 @@ func indentLines(s string, n int) string {
 
 // segmentRenderer builds a renderer for one segment: wrap is the word-wrap
 // width, sectionIndent says whether the fork's section-indentation option
-// is responsible for the segment's indentation, and extra are the extra
-// links (implicit and reference-definition) that occur in the segment.
-type segmentRenderer func(wrap int, sectionIndent bool, extra []glamour.ExtraLink) (*glamour.TermRenderer, error)
+// is responsible for the segment's indentation, extra are the extra
+// links (implicit and reference-definition) that occur in the segment,
+// and diagram asks for the diagram style variant (v2.4.7).
+type segmentRenderer func(wrap int, sectionIndent bool, extra []glamour.ExtraLink, diagram bool) (*glamour.TermRenderer, error)
 
 // extraLinksForSegment returns the extra links (implicit and
 // reference-definition, design B5) whose source offsets fall inside
@@ -382,14 +396,37 @@ func renderWithSegments(
 	newRenderer segmentRenderer,
 	markdown string,
 	width int,
+	termWidth int,
+	margin int,
+	docMargin int,
 	a *sourceAnalysis,
 	extra []srcLink,
+	artRanges [][2]int,
 ) (string, []glamour.Link, []renderedSegment, error) {
 	segs := splitRenderSegments(markdown, a)
-	single := len(segs) == 1 && !segs[0].code && (segs[0].heading || segs[0].indent == 0)
+	// Externally rendered diagrams (v2.4.7) are the code
+	// segments inside the substitution's art ranges.
+	for i := range segs {
+		if !segs[i].code {
+			continue
+		}
+		for _, r := range artRanges {
+			if segs[i].lo >= r[0] && segs[i].hi <= r[1] {
+				segs[i].diagram = true
+			}
+		}
+	}
+	// Wide tables (v2.4.7) split out of their prose segments
+	// and render at their own width, centred on the terminal.
+	lines := strings.Split(markdown, "\n")
+	segs = expandWideTableSegments(segs, lines,
+		findWideTables(lines, a, width, termWidth, docMargin),
+		width, termWidth, margin, docMargin)
+	single := len(segs) == 1 && !segs[0].code && segs[0].tableWidth == 0 &&
+		(segs[0].heading || segs[0].indent == 0)
 	if single {
 		seg := segs[0]
-		r, err := newRenderer(width, seg.heading, extraLinksForSegment(extra, seg, a))
+		r, err := newRenderer(width, seg.heading, extraLinksForSegment(extra, seg, a), false)
 		if err != nil {
 			return "", nil, nil, fmt.Errorf("error creating glamour renderer: %w", err)
 		}
@@ -415,6 +452,13 @@ func renderWithSegments(
 		if seg.code {
 			wrap = 0
 			sectionIndent = false
+		} else if seg.tableWidth > 0 {
+			// A wide table (v2.4.7) renders at its own
+			// width plus the document margins the style
+			// adds around it; its shift, below, centres
+			// it on the terminal.
+			wrap = seg.tableWidth + 2*docMargin
+			sectionIndent = false
 		} else if !seg.heading {
 			// A continuation starts mid-section. Render at the reduced
 			// width and apply the section indent here, since the fork's
@@ -430,7 +474,10 @@ func renderWithSegments(
 		if seg.heading {
 			manualIndent = 0
 		}
-		r, err := newRenderer(wrap, sectionIndent, extraLinksForSegment(extra, seg, a))
+		if seg.hasShift {
+			manualIndent = seg.shift
+		}
+		r, err := newRenderer(wrap, sectionIndent, extraLinksForSegment(extra, seg, a), seg.diagram)
 		if err != nil {
 			return "", nil, nil, fmt.Errorf("error creating glamour renderer: %w", err)
 		}
@@ -445,16 +492,21 @@ func renderWithSegments(
 				code: seg.code, srcLo: seg.lo, srcHi: seg.hi, renLo: -1, renHi: -1})
 			continue
 		}
-		if manualIndent > 0 {
-			trimmed = indentLines(trimmed, manualIndent)
+		if manualIndent != 0 {
+			trimmed = shiftLines(trimmed, manualIndent)
 		}
+		// Link fragments shift with the lines, less a wide
+		// table's margin-prefix trim: buildLinkBuild adds
+		// the full margin back, and the table's frame sits
+		// prefixTrim cells left of it (v2.4.7).
+		fragIndent := manualIndent - seg.prefixTrim
 		for _, l := range links {
 			frags := make([]glamour.LinkFragment, 0, len(l.Fragments))
 			for _, f := range l.Fragments {
 				f.Line += line - lead
-				if manualIndent > 0 {
-					f.Start += manualIndent
-					f.End += manualIndent
+				if fragIndent != 0 {
+					f.Start += fragIndent
+					f.End += fragIndent
 				}
 				frags = append(frags, f)
 			}
@@ -465,7 +517,8 @@ func renderWithSegments(
 		parts = append(parts, trimmed)
 		renSegs = append(renSegs, renderedSegment{
 			code: seg.code, srcLo: seg.lo, srcHi: seg.hi,
-			renLo: line, renHi: line + strings.Count(trimmed, "\n")})
+			renLo: line, renHi: line + strings.Count(trimmed, "\n"),
+			prefixTrim: seg.prefixTrim})
 		line += strings.Count(trimmed, "\n") + 2 // lines + the joining blank line
 	}
 	if len(parts) == 0 {
