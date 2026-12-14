@@ -29,9 +29,9 @@ import (
 
 var (
 	// Version as provided by goreleaser; the source default identifies a
-	// build from source as zogg 2.4.8 (semantic versioning — release
+	// build from source as zogg 2.5.0 (semantic versioning — release
 	// tooling may override this via ldflags).
-	Version = "2.4.8"
+	Version = "2.5.0"
 	// CommitSHA as provided by goreleaser.
 	CommitSHA = ""
 
@@ -58,6 +58,7 @@ var (
 	panIndicatorL    string
 	tocMinMargin     int
 	breadcrumb       bool
+	persistFolds     bool
 	shellMode        bool
 	shellRootFlag    string
 	shellRoot        string
@@ -208,6 +209,7 @@ func validateOptions(cmd *cobra.Command) error {
 	panIndicatorL = viper.GetString("pan_indicator_left")
 	tocMinMargin = viper.GetInt("toc_min_margin")
 	breadcrumb = viper.GetBool("breadcrumb")
+	persistFolds = viper.GetBool("persist_folds")
 	shellRoot = viper.GetString("shell_root")
 	if shellRootFlag != "" {
 		shellRoot = shellRootFlag
@@ -482,6 +484,7 @@ func runTUI(path string, content string) error {
 	cfg.PanIndicatorLeft = panIndicatorL
 	cfg.TocMinMargin = tocMinMargin
 	cfg.Breadcrumb = breadcrumb
+	cfg.PersistFolds = persistFolds
 	cfg.EnableMouse = mouse
 	cfg.PreserveNewLines = preserveNewLines
 	if shellMode {
@@ -628,6 +631,7 @@ func init() {
 	viper.SetDefault("pan_indicator_left", "< ")
 	viper.SetDefault("toc_min_margin", 50)
 	viper.SetDefault("breadcrumb", true)
+	viper.SetDefault("persist_folds", false)
 	viper.SetDefault("shell_web", false)
 	viper.SetDefault("shell_renderers", false)
 
