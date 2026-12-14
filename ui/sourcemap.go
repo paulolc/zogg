@@ -141,32 +141,65 @@ func alignSegment(out []srcRange, plainLines []string, seg renderedSegment, subs
 	if len(ren) == 0 || len(src) == 0 {
 		return
 	}
-	const window = 300
+	// Match window (v2.5.1): a rendered word's source origin
+	// is almost always within a few dozen source words of
+	// the pointer — syntax and link destinations account for
+	// the gap. A wide window lets repeated boilerplate (the
+	// same table in section after section, wrapped cell
+	// continuations repeating words the pointer already
+	// passed) match a far identical phrase and drag the
+	// pointer, and with it the source map, toward the
+	// document's end: view source then landed at the end
+	// from anywhere. The window widens only on a sustained
+	// unmatched streak, resyncing after a large source skip
+	// (an HTML block, a reference-definition list) that
+	// rendered to few or no words.
 	sIdx := 0
+	unmatched := 0
 	for ri, rt := range ren {
-		best, bestScore := -1, -1
+		window := 48 << min(unmatched/12, 3)
+		best, bestScore, bestAdj := -1, -1, -100
 		for j := sIdx; j < len(src) && j < sIdx+window; j++ {
 			if src[j].word != rt.word {
 				continue
 			}
 			score := confirmScore(ren, ri, src, j)
-			// Prefer higher score; on a tie the nearer match
-			// (iteration order already gives that).
-			if score > bestScore {
-				best, bestScore = j, score
+			// Distance penalty (v2.5.1): repeated prose —
+			// the same table headers and boilerplate in
+			// section after section — otherwise lets a far
+			// identical phrase outscore the true near match
+			// (whose confirmation breaks on link syntax)
+			// and drags the pointer, and with it the
+			// source map, toward the document's end. The
+			// true match is almost always within a few
+			// dozen words: syntax and destinations.
+			adj := score
+			switch d := j - sIdx; {
+			case d > 120:
+				adj -= 3
+			case d > 40:
+				adj -= 2
+			case d > 8:
+				adj--
+			}
+			if adj > bestAdj {
+				best, bestScore, bestAdj = j, score, adj
 				if score >= 4 && j == sIdx {
 					break
 				}
 			}
 		}
 		if best < 0 {
+			unmatched++
 			continue // generated word; no source counterpart
 		}
 		if bestScore == 0 && best-sIdx > 40 {
 			// An unconfirmed far match is likelier a
 			// coincidence than the word's origin.
+			unmatched++
 			continue
 		}
+		unmatched = 0
 		sIdx = best + 1
 		r := toOrig(src[best].line, src[best].line)
 		cur := out[rt.line]

@@ -197,6 +197,9 @@ type linkBuild struct {
 	// details are the <details> regions found, in canonical
 	// rendered coordinates (design B2).
 	details []foldable
+	// paragraphs are the top-level paragraphs, likewise
+	// (design B2, v2.5.1).
+	paragraphs []foldable
 }
 
 // --- segmented rendering (design F3; v1.2.0: section-aware segments) ---

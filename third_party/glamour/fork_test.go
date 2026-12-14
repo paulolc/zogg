@@ -1165,3 +1165,42 @@ func TestItemBlockSuffixAfterContent(t *testing.T) {
 		t.Errorf("ordered list: got %q, want %q", got, want)
 	}
 }
+
+func TestWithListItemParagraphSeparation(t *testing.T) {
+	src := "1. One?\n\n   **Answer**\n\n   Body text.\n\n2. Two?\n"
+	r, err := NewTermRenderer(
+		WithStyles(styles.DarkStyleConfig),
+		WithWordWrap(80),
+		WithListItemParagraphSeparation(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.Render(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vis := visibleText(out)
+	for _, merged := range []string{"One?Answer", "AnswerBody"} {
+		if strings.Contains(vis, merged) {
+			t.Errorf("paragraphs merged (%q):\n%s", merged, vis)
+		}
+	}
+	for _, want := range []string{"1. One?", "Answer", "Body text.", "2. Two?"} {
+		if !strings.Contains(vis, want) {
+			t.Errorf("missing %q:\n%s", want, vis)
+		}
+	}
+	// Default stays upstream (merged).
+	r2, err := NewTermRenderer(WithStyles(styles.DarkStyleConfig), WithWordWrap(80))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out2, err := r2.Render(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(visibleText(out2), "One?Answer") {
+		t.Errorf("default rendering changed:\n%s", visibleText(out2))
+	}
+}

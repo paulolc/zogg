@@ -2372,3 +2372,31 @@ search occurrences (search runs over the canonical text).
 Arrival selection skips fold stops. A nil-watcher guard in
 watchFile rides along: watcher creation failure (fd
 exhaustion) panicked the full test suite.
+
+## v2.5.1 — inline details, source entry, fold adjustments
+
+Patch release from the next-patch queue, built Dec 14, 2026
+on Paulo's explicit notice. Inline `<details>` regions — a
+one-line `<details><summary>Answer</summary>…</details>`
+inside a list item — fold like block regions: the transform
+rewrites them to summary and body paragraphs indented into
+the item, and the glamour fork's new
+`WithListItemParagraphSeparation` (fork v2.2.4, vendored)
+renders a list item's later paragraphs on their own lines
+instead of upstream's flush merge, so numbering stays
+intact. Source-view entry no longer lands at the end: the
+source map's word alignment matched repeated boilerplate —
+the same table in section after section, wrapped cell
+continuations repeating words the pointer had passed — far
+ahead and dragged the pointer with it; the match window is
+now capped at a few dozen words, widening only on a
+sustained unmatched streak to resync after large source
+skips, with a distance penalty on candidates. Fold
+adjustments: indicator glyphs are `-`/`+` (unfolded/
+folded, tree convention); collapsing a header groups its
+child sections under it, each keeping its own fold state
+(`z` collapses the folds below, re-expanding restores
+children as they were); top-level paragraphs are fold
+stops, collapsing one hiding everything after it until the
+end of its section; a collapsed region carries a separator
+line below it instead of the v2.5.0 box.

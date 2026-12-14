@@ -92,10 +92,22 @@ type sourceAnalysis struct {
 	// section block runs from one heading to just before the next
 	// heading of the same or a higher level (design B5).
 	sectionHeads []headingLine
-	codeLn     map[int]bool
-	excluded   [][2]int // byte ranges never implicitly matched (explicit link text, code spans, image alt text)
-	sectionOf  []string // section path key per line (components joined with \x00)
-	pathOf     map[string][]string
+	codeLn       map[int]bool
+	excluded     [][2]int // byte ranges never implicitly matched (explicit link text, code spans, image alt text)
+	sectionOf    []string // section path key per line (components joined with \x00)
+	pathOf       map[string][]string
+	// paragraphs are the top-level paragraphs, for paragraph
+	// folding (design B2, v2.5.1).
+	paragraphs []paraInfo
+}
+
+// paraInfo is a top-level paragraph's source lines, the
+// level of its governing heading (0 before any heading),
+// and its opening words.
+type paraInfo struct {
+	lo, hi int
+	level  int
+	title  string
 }
 
 func isWordRune(r rune) bool {
@@ -442,6 +454,21 @@ func analyzeSourceUpper(source string, upper [7]bool) *sourceAnalysis {
 				text: text,
 				dest: string(t.Destination),
 			})
+		case *ast.Paragraph:
+			if t.Parent() != nil && t.Parent().Kind() == ast.KindDocument {
+				if segs := t.Lines(); segs != nil && segs.Len() > 0 {
+					lo := lineOf(segs.At(0).Start)
+					last := segs.At(segs.Len() - 1)
+					hi := lineOf(max(last.Start, last.Stop-1))
+					title := nodeText(src, t)
+					if len(title) > 40 {
+						title = title[:40]
+					}
+					a.paragraphs = append(a.paragraphs, paraInfo{
+						lo: lo, hi: hi, level: len(stack), title: title,
+					})
+				}
+			}
 		case *ast.FencedCodeBlock, *ast.CodeBlock:
 			if segs := t.Lines(); segs != nil {
 				for i := 0; i < segs.Len(); i++ {

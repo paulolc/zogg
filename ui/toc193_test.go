@@ -56,14 +56,20 @@ func TestToc193LeftPansBeforeEnteringNoSelection(t *testing.T) {
 
 func TestToc193LeftPansBeforeEnteringWithSelection(t *testing.T) {
 	m := renderTocPager(t, tocWideBody(), 300, 24)
-	// Down past the fold stops to the "first" link (B2).
-	for i := 0; i < 5 && (m.selIdx < 0 || m.links[m.selIdx].kind == kindFold); i++ {
+	// Down past the fold stops to the "first" link (B2):
+	// Right from the paragraph stop reaches the link on
+	// its line (v2.5.1).
+	for i := 0; i < 15 && (m.selIdx < 0 || m.links[m.selIdx].kind == kindFold); i++ {
 		m, _ = m.update(kDown)
+		if m.selIdx >= 0 && strings.HasPrefix(m.links[m.selIdx].foldKey, "p:") {
+			m, _ = m.update(kRight)
+		}
 	}
 	link := m.selIdx
 	if link < 0 {
 		t.Fatal("down selected no text link")
 	}
+	m.hoff = 0              // drop the selection-visibility pan
 	m, _ = m.update(kRight) // no link right of it on its line: pans
 	if m.hoff != 8 {
 		t.Fatalf("hoff = %d, want 8 (right panned)", m.hoff)
@@ -71,15 +77,21 @@ func TestToc193LeftPansBeforeEnteringWithSelection(t *testing.T) {
 	if m.selIdx != link {
 		t.Fatalf("the pan pruned the selection (selIdx = %d, want %d)", m.selIdx, link)
 	}
-	// Left un-pans instead of entering; the selection survives.
-	m, _ = m.update(kLeft)
-	if m.hoff != 0 || m.tocSel != -1 {
-		t.Fatalf("left with hoff > 0: hoff=%d tocSel=%d, want a pan back to 0, no entry",
-			m.hoff, m.tocSel)
+	// Left moves to the paragraph stop on the link's line
+	// (v2.5.1), then un-pans instead of entering.
+	for i := 0; i < 5 && m.hoff > 0; i++ {
+		m, _ = m.update(kLeft)
+		if m.tocSel != -1 {
+			t.Fatalf("left entered the panel at hoff %d, before the limit", m.hoff)
+		}
 	}
-	if m.selIdx != link {
-		t.Fatalf("selIdx = %d after un-panning, want the link %d kept", m.selIdx, link)
+	if m.hoff != 0 {
+		t.Fatalf("hoff = %d, want pan back to 0", m.hoff)
 	}
+	if m.selIdx != link-1 {
+		t.Fatalf("selIdx = %d after un-panning, want the paragraph stop %d", m.selIdx, link-1)
+	}
+	link = m.selIdx
 	// At the limit, Left enters, remembering the link for the
 	// restoring exits.
 	m, _ = m.update(kLeft)

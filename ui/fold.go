@@ -5,8 +5,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-
-	runewidth "github.com/mattn/go-runewidth"
 )
 
 // Collapsible sections (design B2, settled Dec 14, 2026):
@@ -18,16 +16,23 @@ import (
 // walking onto it shows it in reverse video, Enter toggles.
 // x expands all folds inside the selected section, z
 // collapses all folds below it; X/Z expand/collapse every
-// fold in the document. A folded heading section (not a
-// details region) is boxed, with the hidden-line count on
-// the heading. Navigation into folded content reveals it.
+// fold in the document. A collapsed region carries the
+// hidden-line count and a separator line below it (v2.5.1;
+// the v2.5.0 box is gone), and the indicator glyphs are
+// -/+ (unfolded/folded). Paragraphs are foldable too
+// (v2.5.1): collapsing one hides everything after it until
+// the end of its section. Collapsing a heading groups its
+// child sections under it, each keeping its own fold state;
+// z is what collapses the folds below. Navigation into
+// folded content reveals it.
 // Copying a selection that covers a collapsed section copies
 // its full contents.
 //
 // Implementation: the canonical render always holds the full
 // document (canonContent and friends); applyFolds derives
 // the display content — hidden lines removed, indicator
-// cells spliced in, folded headings boxed — and remaps
+// cells spliced in, separator under collapsed regions —
+// and remaps
 // links, anchors, TOC entries, the source map and search
 // occurrences into display coordinates. Fold stops ride in
 // m.links as kindFold entries, so the positional walk,
@@ -38,6 +43,7 @@ type foldKind int
 const (
 	foldHeading foldKind = iota
 	foldDetails
+	foldParagraph
 )
 
 // foldable is one foldable region in canonical rendered
@@ -46,7 +52,7 @@ const (
 type foldable struct {
 	key           string
 	kind          foldKind
-	level         int // heading level; 99 for details
+	level         int // heading level; governing level for paragraphs; 99 for details
 	headLine      int
 	headEnd       int
 	end           int
@@ -65,11 +71,15 @@ func (m *pagerModel) folded(f foldable) bool {
 }
 
 // buildFoldables derives the foldable regions from the
-// canonical headings and the details regions the render
-// found. Heading keys are slug plus occurrence, so duplicate
-// headings keep separate state; details keys are index plus
-// summary text.
-func (m *pagerModel) buildFoldables(details []foldable) []foldable {
+// canonical headings and the details and paragraph regions
+// the render found. Heading keys are slug plus occurrence,
+// so duplicate headings keep separate state; details and
+// paragraph keys are index plus title text. A paragraph's
+// end is computed here: the end of its section — just
+// before the next heading of the governing level or higher
+// (any heading, before the first) — capped by an enclosing
+// details region.
+func (m *pagerModel) buildFoldables(details, paragraphs []foldable) []foldable {
 	nLines := strings.Count(m.canonContent, "\n") + 1
 	var out []foldable
 	slugCount := map[string]int{}
@@ -115,6 +125,35 @@ func (m *pagerModel) buildFoldables(details []foldable) []foldable {
 		d.kind = foldDetails
 		d.level = 99
 		out = append(out, d)
+	}
+	headTaken := map[int]bool{}
+	for _, f := range out {
+		headTaken[f.headLine] = true
+	}
+	for i, p := range paragraphs {
+		if headTaken[p.headLine] {
+			continue // a heading or summary already stops here
+		}
+		end := nLines - 1
+		for _, h := range m.canonToc {
+			if h.line > p.headLine && (p.level == 0 || h.level <= p.level) {
+				end = h.line - 1
+				break
+			}
+		}
+		for _, d := range details {
+			if d.headLine < p.headLine && p.headLine <= d.end && d.end < end {
+				end = d.end
+			}
+		}
+		if end <= p.headEnd {
+			continue // nothing after it in its section to hide
+		}
+		p.key = fmt.Sprintf("p:%d:%s", i, p.title)
+		p.kind = foldParagraph
+		p.end = end
+		p.defaultFolded = false
+		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].headLine != out[j].headLine {
@@ -190,121 +229,71 @@ func (m *pagerModel) applyFolds() {
 		dispSrc = append(dispSrc, src)
 	}
 
+	// Folded regions by head-end line: the hidden-line
+	// count and the separator line follow the head's last
+	// line (a wrapped heading, a multi-line paragraph).
+	byHeadEnd := map[int][]foldable{}
+	for _, f := range m.foldables {
+		if m.folded(f) {
+			byHeadEnd[f.headEnd] = append(byHeadEnd[f.headEnd], f)
+		}
+	}
+
 	for i, line := range canonLines {
 		if hidden[i] {
 			continue
 		}
-		folds := byHead[i]
-		if len(folds) == 0 {
-			emit(line, i, dispCanon, srcFor(i))
-			continue
-		}
-		f := folds[0]
-		isFolded := m.folded(f)
-		// Indicator cells: the two blank cells left of the
-		// heading/summary text when they exist, else two
-		// inserted cells shifting the line.
-		plain := plainLines[i]
-		first, _, ok := textExtent(plain)
-		if !ok {
-			first = m.margin
-		}
-		indCol := first - 2
-		shift := 0
-		// The indicator cells are blank at rest; the glyph
-		// is painted only while the walk selects the stop.
 		out := line
-		if indCol >= 0 && strings.TrimSpace(cellSlice(plain, indCol, first)) == "" {
-			// Blank cells already there: nothing to splice.
-		} else {
-			indCol = first
-			shift = 2
-			out = spliceCells(out, first, first, "  ")
+		if folds := byHead[i]; len(folds) > 0 {
+			// Indicator cells: the two blank cells left of
+			// the heading/summary/paragraph text when they
+			// exist, else two inserted cells shifting the
+			// line. Blank at rest; the glyph is painted
+			// only while the walk selects the stop.
+			plain := plainLines[i]
+			first, _, ok := textExtent(plain)
+			if !ok {
+				first = m.margin
+			}
+			indCol := first - 2
+			shift := 0
+			if indCol < 0 || strings.TrimSpace(cellSlice(plain, indCol, first)) != "" {
+				indCol = first
+				shift = 2
+				out = spliceCells(out, first, first, "  ")
+			}
+			m.lineShift[i] = shift
+			m.indicatorCol = setIndicatorCol(m.indicatorCol, i, indCol)
 		}
-		m.lineShift[i] = shift
-		m.indicatorCol = setIndicatorCol(m.indicatorCol, i, indCol)
-
 		headSrc := srcFor(i)
-		if isFolded {
+		ending := byHeadEnd[i]
+		if len(ending) > 0 {
+			f := ending[0]
 			// Source copy of the folded head expands to the
-			// whole section's source (design B2/Q8).
+			// whole region's source (design B2/Q8).
 			if endSrc := srcFor(f.end); headSrc.lo >= 0 && endSrc.hi > headSrc.hi {
 				headSrc.hi = endSrc.hi
 			}
-			hiddenCount := 0
-			for ln := f.headEnd + 1; ln <= f.end; ln++ {
-				if strings.TrimSpace(plainLines[ln]) != "" {
-					hiddenCount++
-				}
-			}
-			// Trim trailing blanks from the count's span by
-			// counting only up to the last non-blank line.
-			_ = hiddenCount
-			count := 0
+			// Hidden-line count, to the last non-blank
+			// hidden line.
 			last := f.headEnd
-			for ln := f.headEnd + 1; ln <= f.end; ln++ {
+			for ln := f.headEnd + 1; ln <= f.end && ln < len(plainLines); ln++ {
 				if strings.TrimSpace(plainLines[ln]) != "" {
 					last = ln
 				}
 			}
-			count = last - f.headEnd
-			if count > 0 {
+			if count := last - f.headEnd; count > 0 {
 				out = strings.TrimRight(out, " ") +
 					fmt.Sprintf(" (%d lines)", count)
 			}
 		}
-
-		boxed := isFolded && f.kind == foldHeading
-		if boxed {
-			left := m.margin
-			right := left + textWidth - 1
-			if w := runewidth.StringWidth(buildPlainMap(out).plain); w+1 > right {
-				right = w + 1
-			}
-			top := strings.Repeat(" ", left) + "╭" +
-				strings.Repeat("─", max(0, right-left-1)) + "╮"
-			bottom := strings.Repeat(" ", left) + "╰" +
-				strings.Repeat("─", max(0, right-left-1)) + "╯"
-			emit(top, i, dispBox, headSrc)
-			// Side borders: left at the margin, right at the
-			// box edge, padding the line out to it.
-			if pw := runewidth.StringWidth(buildPlainMap(out).plain); pw < right {
-				out += strings.Repeat(" ", right-pw)
-			}
-			out = replaceCells(out, left, left+1, "│")
-			out = replaceCells(out, right, right+1, "│")
-			emit(out, i, dispCanon, headSrc)
-			// Wrapped heading continuation lines stay inside
-			// the box; they are emitted by the main loop, so
-			// only single-line headings box cleanly — a
-			// wrapped heading's box bottom follows its last
-			// line via the pending flag below.
-			if f.headEnd == i {
-				emit(bottom, i, dispBox, headSrc)
-			} else {
-				m.pendingBoxBottom = &pendingBox{afterCanon: f.headEnd, text: bottom, src: headSrc}
-			}
-		} else {
-			emit(out, i, dispCanon, headSrc)
-		}
-		// A blank separator after a folded region whose next
-		// visible line is not blank, so the box/summary does
-		// not sit flush against what follows.
-		if isFolded {
-			next := -1
-			for ln := f.end + 1; ln < len(canonLines); ln++ {
-				if !hidden[ln] {
-					next = ln
-					break
-				}
-			}
-			if next >= 0 && strings.TrimSpace(plainLines[next]) != "" {
-				emit("", -1, dispBlank, headSrc)
-			}
-		}
-		if m.pendingBoxBottom != nil && m.pendingBoxBottom.afterCanon == i {
-			emit(m.pendingBoxBottom.text, i, dispBox, m.pendingBoxBottom.src)
-			m.pendingBoxBottom = nil
+		emit(out, i, dispCanon, headSrc)
+		if len(ending) > 0 {
+			// Separator line below the collapsed region
+			// (v2.5.1, replacing the v2.5.0 box).
+			sep := strings.Repeat(" ", m.margin) +
+				strings.Repeat("─", textWidth)
+			emit(sep, i, dispSep, headSrc)
 		}
 	}
 	m.cleanContent = strings.Join(disp, "\n")
@@ -347,9 +336,11 @@ func (m *pagerModel) applyFolds() {
 			continue // inside a folded ancestor: not walkable
 		}
 		col := m.indicatorCol[f.headLine]
-		glyph := "▾"
+		// Tree convention (v2.5.1): - unfolded (collapse),
+		// + folded (expand).
+		glyph := "-"
 		if m.folded(f) {
-			glyph = "▸"
+			glyph = "+"
 		}
 		// Byte offsets of the indicator cell in the display
 		// content, for the selected-glyph painting.
@@ -443,15 +434,9 @@ type dispLineKind int
 
 const (
 	dispCanon dispLineKind = iota
-	dispBox
+	dispSep
 	dispBlank
 )
-
-type pendingBox struct {
-	afterCanon int
-	text       string
-	src        srcRange
-}
 
 func setIndicatorCol(m map[int]int, line, col int) map[int]int {
 	if m == nil {
@@ -637,16 +622,32 @@ type detailsRegionSrc struct {
 }
 
 var (
-	detailsOpenRe  = regexp.MustCompile(`(?i)^\s*<details(\s[^>]*)?>\s*(.*)$`)
-	detailsCloseRe = regexp.MustCompile(`(?i)^\s*</details\s*>\s*$`)
+	detailsOpenRe  = regexp.MustCompile(`(?i)<details(\s[^>]*)?>`)
+	detailsCloseRe = regexp.MustCompile(`(?i)</details\s*>`)
 	summaryRe      = regexp.MustCompile(`(?i)<summary(\s[^>]*)?>(.*?)</summary\s*>`)
 	htmlTagRe      = regexp.MustCompile(`<[^>]+>`)
+	listItemRe     = regexp.MustCompile(`^(\s*)(?:[-*+]|\d+[.)])(\s+)`)
 )
 
-// transformDetails rewrites block-level <details> regions
-// into ordinary Markdown — the summary as a bold paragraph,
-// the body as-is — so glamour renders the body as Markdown
-// instead of literal HTML. It returns the transformed
+// listContentIndent is the indentation of a list item's
+// content — where continuation paragraphs align — or "" when
+// the line is not a list item.
+func listContentIndent(line string) string {
+	m := listItemRe.FindStringSubmatch(line)
+	if m == nil {
+		return ""
+	}
+	return strings.Repeat(" ", len(m[0]))
+}
+
+// transformDetails rewrites <details> regions into ordinary
+// Markdown — the summary as a bold paragraph, the body
+// as-is — so glamour renders the body as Markdown instead
+// of literal HTML. Block-level regions and inline regions
+// alike (v2.5.1): a one-line
+// `<details><summary>Answer</summary>…</details>` following
+// a numbered question folds to its summary inside the list
+// item, numbering intact. It returns the transformed
 // source, a per-transformed-line map to original source
 // ranges (for source copy), and the regions found. Details
 // inside fenced code are left alone.
@@ -659,8 +660,8 @@ func transformDetails(src string) (string, []srcRange, []detailsRegionSrc) {
 	var lineMap []srcRange
 	var regions []detailsRegionSrc
 	type openRegion struct {
-		idx         int // index into regions
-		summaryLine int
+		idx    int // index into regions
+		indent string
 	}
 	var stack []openRegion
 	emit := func(s string, origLo, origHi int) int {
@@ -668,6 +669,143 @@ func transformDetails(src string) (string, []srcRange, []detailsRegionSrc) {
 		lineMap = append(lineMap, srcRange{origLo, origHi})
 		return len(out) - 1
 	}
+	emitBlank := func(orig int) {
+		if len(out) > 0 && strings.TrimSpace(out[len(out)-1]) != "" {
+			emit("", orig, orig)
+		}
+	}
+	// indentBody aligns a body line under the region's
+	// indent when it does not already carry it, so an
+	// unindented body stays inside its list item.
+	indentBody := func(s, indent string) string {
+		if indent == "" || strings.TrimSpace(s) == "" ||
+			strings.HasPrefix(s, indent) {
+			return s
+		}
+		return indent + strings.TrimLeft(s, " ")
+	}
+
+	// List context of the previous original line, for a
+	// region that starts right after a list item with no
+	// blank line between: it belongs to that item.
+	prevNonBlank := ""
+	blankSincePrev := true
+
+	// process handles one original line's content, which
+	// may hold a whole region, an opening, a closing, or
+	// several regions in sequence. It returns how many
+	// following original lines it consumed (a summary
+	// looked ahead to).
+	var process func(content string, orig int) int
+	process = func(content string, orig int) int {
+		consumed := 0
+		for {
+			openLoc := detailsOpenRe.FindStringIndex(content)
+			closeLoc := detailsCloseRe.FindStringIndex(content)
+			// A closing tag before any opening closes the
+			// innermost region; text before it is body,
+			// text after it is processed afresh.
+			if len(stack) > 0 && closeLoc != nil &&
+				(openLoc == nil || closeLoc[0] < openLoc[0]) {
+				top := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				if before := strings.TrimSpace(content[:closeLoc[0]]); before != "" {
+					emit(indentBody(before, top.indent), orig, orig)
+				}
+				emitBlank(orig)
+				regions[top.idx].endLine = emit("", orig, orig)
+				content = content[closeLoc[1]:]
+				if strings.TrimSpace(content) == "" {
+					return consumed
+				}
+				// A suffix sharing the closing line: a new
+				// paragraph at the parent indent, unless it
+				// opens another region or is a list item.
+				if detailsOpenRe.MatchString(content) ||
+					listItemRe.MatchString(content) {
+					continue
+				}
+				indent := ""
+				if len(stack) > 0 {
+					indent = stack[len(stack)-1].indent
+				}
+				emit(indentBody(strings.TrimSpace(content), indent), orig, orig)
+				return consumed
+			}
+			if openLoc == nil {
+				// Ordinary line; inside a region it is body.
+				if len(stack) > 0 {
+					content = indentBody(content, stack[len(stack)-1].indent)
+				}
+				emit(content, orig, orig)
+				return consumed
+			}
+			// An opening tag. The prefix before it is
+			// emitted as its own line; the region's indent
+			// follows the prefix's list context, else the
+			// previous line's, else the line's own indent.
+			prefix := content[:openLoc[0]]
+			attrs := detailsOpenRe.FindStringSubmatch(content[openLoc[0]:openLoc[1]])[1]
+			open := regexp.MustCompile(`(?i)\bopen\b`).MatchString(attrs)
+			rest := content[openLoc[1]:]
+			indent := ""
+			switch {
+			case strings.TrimSpace(prefix) != "":
+				emit(strings.TrimRight(prefix, " "), orig, orig)
+				if li := listContentIndent(prefix); li != "" {
+					indent = li
+				} else {
+					indent = prefix[:len(prefix)-len(strings.TrimLeft(prefix, " "))]
+				}
+			case len(stack) > 0:
+				indent = stack[len(stack)-1].indent
+				if li := listContentIndent(prevNonBlank); li != "" && !blankSincePrev {
+					indent = li
+				}
+			case !blankSincePrev && listContentIndent(prevNonBlank) != "":
+				indent = listContentIndent(prevNonBlank)
+			default:
+				indent = prefix // the line's own leading spaces
+			}
+			// Summary on the same line, or on following
+			// lines when the rest is blank.
+			title := ""
+			summaryOrig := orig
+			if sm := summaryRe.FindStringSubmatch(rest); sm != nil {
+				title = strings.TrimSpace(htmlTagRe.ReplaceAllString(sm[2], ""))
+				rest = summaryRe.ReplaceAllString(rest, "")
+			} else if strings.TrimSpace(rest) == "" {
+				for j := orig + 1; j < len(lines) && j <= orig+3; j++ {
+					if sm := summaryRe.FindStringSubmatch(lines[j]); sm != nil {
+						title = strings.TrimSpace(htmlTagRe.ReplaceAllString(sm[2], ""))
+						summaryOrig = j
+						consumed = j - orig
+						break
+					}
+					if strings.TrimSpace(lines[j]) != "" {
+						break
+					}
+				}
+			}
+			if title == "" {
+				title = "Details"
+			}
+			emitBlank(orig)
+			summaryLine := emit(indent+"**"+title+"**", orig, summaryOrig)
+			emit("", summaryOrig, summaryOrig)
+			regions = append(regions, detailsRegionSrc{
+				summaryLine: summaryLine, open: open, title: title,
+			})
+			stack = append(stack, openRegion{idx: len(regions) - 1, indent: indent})
+			content = strings.TrimSpace(rest)
+			if content == "" {
+				return consumed
+			}
+			// Body text sharing the opening line, possibly
+			// with the closing tag: loop to handle it.
+		}
+	}
+
 	inFence := false
 	var fenceChar byte
 	fenceLen := 0
@@ -685,56 +823,13 @@ func transformDetails(src string) (string, []srcRange, []detailsRegionSrc) {
 			}
 			continue
 		}
-		if m := detailsOpenRe.FindStringSubmatch(line); m != nil {
-			open := regexp.MustCompile(`(?i)\bopen\b`).MatchString(m[1])
-			rest := m[2]
-			// Summary on the same line, or on following lines.
-			title := ""
-			summaryOrig := i
-			bodyStart := i + 1
-			if sm := summaryRe.FindStringSubmatch(rest); sm != nil {
-				title = strings.TrimSpace(htmlTagRe.ReplaceAllString(sm[2], ""))
-				rest = strings.TrimSpace(summaryRe.ReplaceAllString(rest, ""))
-			} else {
-				// Look ahead a few lines for <summary>.
-				for j := i + 1; j < len(lines) && j <= i+3; j++ {
-					if sm := summaryRe.FindStringSubmatch(lines[j]); sm != nil {
-						title = strings.TrimSpace(htmlTagRe.ReplaceAllString(sm[2], ""))
-						summaryOrig = j
-						bodyStart = j + 1
-						break
-					}
-					if strings.TrimSpace(lines[j]) != "" {
-						break
-					}
-				}
-			}
-			if title == "" {
-				title = "Details"
-			}
-			emit("", i, i)
-			summaryLine := emit("**"+title+"**", i, summaryOrig)
-			emit("", summaryOrig, summaryOrig)
-			regions = append(regions, detailsRegionSrc{
-				summaryLine: summaryLine, open: open, title: title,
-			})
-			stack = append(stack, openRegion{idx: len(regions) - 1, summaryLine: summaryLine})
-			if rest != "" {
-				// Body text sharing the opening line.
-				emit(rest, i, i)
-			}
-			i = bodyStart - 1
-			continue
+		i += process(line, i)
+		if strings.TrimSpace(line) == "" {
+			blankSincePrev = true
+		} else {
+			prevNonBlank = line
+			blankSincePrev = false
 		}
-		if detailsCloseRe.MatchString(line) && len(stack) > 0 {
-			top := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			emit("", i, i)
-			end := emit("", i, i)
-			regions[top.idx].endLine = end
-			continue
-		}
-		emit(line, i, i)
 	}
 	// Unclosed regions run to the end.
 	for _, top := range stack {
@@ -772,6 +867,49 @@ func detailsFoldables(regions []detailsRegionSrc, srcMap []srcRange) []foldable 
 			end:           end,
 			title:         r.title,
 			defaultFolded: !r.open,
+		})
+	}
+	return out
+}
+
+// paragraphFoldables maps top-level paragraphs to canonical
+// rendered coordinates. Paragraph source lines are in
+// substituted coordinates (mermaid art in place); subst maps
+// them to transformed lines, and srcMap — still addressing
+// transformed lines at this point — maps rendered lines
+// back to them. The section end is computed in
+// buildFoldables, which knows the headings.
+func paragraphFoldables(paras []paraInfo, subst []srcRange, srcMap []srcRange) []foldable {
+	var out []foldable
+	for _, p := range paras {
+		lo, hi := p.lo, p.hi
+		if lo >= 0 && lo < len(subst) && subst[lo].lo >= 0 {
+			lo = subst[lo].lo
+		}
+		if hi >= 0 && hi < len(subst) && subst[hi].hi >= 0 {
+			hi = subst[hi].hi
+		}
+		head, headEnd := -1, -1
+		for ln, sr := range srcMap {
+			if sr.lo < 0 {
+				continue
+			}
+			if head < 0 && sr.lo <= hi && lo <= sr.hi {
+				head = ln
+			}
+			if sr.lo <= hi && lo <= sr.hi {
+				headEnd = ln
+			}
+		}
+		if head < 0 {
+			continue
+		}
+		out = append(out, foldable{
+			kind:     foldParagraph,
+			level:    p.level,
+			headLine: head,
+			headEnd:  headEnd,
+			title:    p.title,
 		})
 	}
 	return out

@@ -63,11 +63,19 @@ func selectFold(t *testing.T, m *pagerModel, title string) {
 	t.Fatalf("no fold stop for %q in %v", title, m.links)
 }
 
-func TestFoldWalkToggleBoxCount(t *testing.T) {
+func TestFoldWalkToggleSeparatorCount(t *testing.T) {
 	m := renderTocPager(t, foldBody, 200, 40)
-	// Indicator hidden at rest: no glyph in the content.
-	if strings.Contains(dispPlain(m), "▸") || strings.Contains(dispPlain(m), "▾") {
-		t.Fatal("indicator glyph visible at rest")
+	// Indicator hidden at rest: the fold stop's cell is
+	// blank in the display content.
+	for _, l := range m.links {
+		if l.kind != kindFold {
+			continue
+		}
+		line := strings.Split(dispPlain(m), "\n")[l.line]
+		if cellSlice(line, l.col, l.col+1) != " " {
+			t.Fatalf("indicator visible at rest on %q", line)
+		}
+		break
 	}
 	// Walk down onto the first fold stop: glyph appears in
 	// reverse video in the painted content.
@@ -75,19 +83,24 @@ func TestFoldWalkToggleBoxCount(t *testing.T) {
 	if m.selIdx < 0 || m.links[m.selIdx].kind != kindFold {
 		t.Fatalf("down selected %v, want a fold stop", m.links)
 	}
-	painted := m.viewport.View()
-	if !strings.Contains(plainOf(painted), "▾") {
+	if got := m.links[m.selIdx].foldGlyph; got != "-" {
+		t.Errorf("selected indicator glyph = %q, want -", got)
+	}
+	if !strings.Contains(plainOf(m.viewport.View()), "-") {
 		t.Error("selected indicator glyph not painted")
 	}
-	// Enter folds Alpha: body hidden, box + count shown.
+	// Enter folds Alpha: body hidden, separator + count shown.
 	selectFold(t, &m, "Alpha")
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	plain := dispPlain(m)
 	if strings.Contains(plain, "Alpha body one") {
 		t.Error("folded body still visible")
 	}
-	if !strings.Contains(plain, "╭") || !strings.Contains(plain, "╰") {
-		t.Error("folded heading not boxed")
+	if strings.Contains(plain, "╭") || strings.Contains(plain, "╰") {
+		t.Error("folded heading still boxed")
+	}
+	if !strings.Contains(plain, "────") {
+		t.Error("separator line below folded heading missing")
 	}
 	if !strings.Contains(plain, "lines)") {
 		t.Errorf("hidden-line count missing:\n%s", plain)
@@ -132,7 +145,7 @@ func TestFoldDetailsDefaultAndToggle(t *testing.T) {
 	if !strings.Contains(dispPlain(m), "Details body secret") {
 		t.Error("details unfold failed")
 	}
-	// No box around a folded details summary.
+	// Separator below a folded details summary too, no box.
 	selectFold(t, &m, "Open details")
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	plain = dispPlain(m)
@@ -141,7 +154,7 @@ func TestFoldDetailsDefaultAndToggle(t *testing.T) {
 	}
 	for _, ln := range strings.Split(plain, "\n") {
 		if strings.Contains(ln, "Open details") && strings.Contains(ln, "│") {
-			t.Error("details summary boxed, want no box")
+			t.Error("details summary boxed, want separator only")
 		}
 	}
 }
@@ -221,7 +234,7 @@ func TestFoldCopyFullContents(t *testing.T) {
 	if !strings.Contains(got, "Alpha body one") || !strings.Contains(got, "Sub body") {
 		t.Errorf("rendered copy missing hidden contents:\n%s", got)
 	}
-	if strings.Contains(got, "╭") || strings.Contains(got, "lines)") {
+	if strings.Contains(got, "╭") || strings.Contains(got, "────") || strings.Contains(got, "lines)") {
 		t.Errorf("rendered copy includes fold chrome:\n%s", got)
 	}
 	src, n := m.selectionSourceText()
@@ -261,7 +274,7 @@ func TestFoldPersistConfig(t *testing.T) {
 		m.onContentRendered(contentRenderedMsg{
 			content: b.content, links: b.links, anchors: b.anchors,
 			headings: b.headings, margin: b.margin, srcMap: b.srcMap,
-			srcLines: b.srcLines, details: b.details, width: m.viewport.Width(),
+			srcLines: b.srcLines, details: b.details, paragraphs: b.paragraphs, width: m.viewport.Width(),
 		})
 		return m
 	}

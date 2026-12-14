@@ -132,6 +132,12 @@ type Options struct {
 	// top of which the per-level nesting indent applies unchanged.
 	ListBaseIndent int
 
+	// ListItemParagraphSeparation separates a list item's
+	// second and later paragraphs from what precedes them
+	// with a blank line. Upstream renders them flush
+	// against the previous paragraph, merging the text.
+	ListItemParagraphSeparation bool
+
 	// H1Uppercase renders H1 heading text in ALL CAPS.
 	H1Uppercase bool
 

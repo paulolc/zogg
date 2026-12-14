@@ -20,11 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 14, 2026 queue, wide table alignment,
-  source view wrap and source entry position, was delivered
-  in v2.4.8 on Paulo's explicit notice the same day; see
-  "Fixes and small adjustments — v2.4.8" under Already
-  implemented.)
+- (empty — the Dec 14, 2026 queue, inline details, source
+  entry position, fold icons, collapse grouping, paragraph
+  folding and separator line, was delivered in v2.5.1 on
+  Paulo's explicit notice the same day; see "Fixes and
+  small adjustments — v2.5.1" under Already implemented.)
 
 ## Contents
 
@@ -102,12 +102,13 @@ Already implemented:
   file path or a URL, Tab completion, Up/Down history recall;
   URLs sanitised to browser limits (2048 characters, RFC 3986
   characters, http/https, host required) (v2.4.0).
-- **B2 — Collapsible sections:** every heading and every
-  `<details>` region folds to its heading/summary line; the
-  fold indicator is a hidden walk stop, Enter toggles,
-  x/z/X/Z expand/collapse, folded headings boxed with a
-  hidden-line count, navbar minus, navigation reveals,
-  copy takes full contents (v2.5.0).
+- **B2 — Collapsible sections:** every heading, every
+  `<details>` region (inline too) and every paragraph
+  folds; the fold indicator is a hidden walk stop
+  (`-`/`+`), Enter toggles, x/z/X/Z expand/collapse,
+  collapsed regions carry a hidden-line count and a
+  separator line below, navbar minus, navigation reveals,
+  copy takes full contents (v2.5.0; v2.5.1 adjustments).
 - **Default terminal colour for chrome and headers** (fix,
   v2.4.5): the "Table of Contents" title, navbar mouseover,
   open/close arrow, first breadcrumb and uppercase headers
@@ -1801,6 +1802,45 @@ accounted; proportional position when no source map.
 Leaving restores the rendered position exactly, no reverse
 mapping.
 
+### Fixes and small adjustments — v2.5.1
+
+Delivered Dec 14, 2026 on Paulo's explicit notice, from the
+next-patch-release queue (fixes/adjustments, no B numbers).
+Glamour fork v2.2.4 vendored.
+
+**Inline details regions.** A one-line
+`<details><summary>Answer</summary>…</details>` inside a
+list item folds like a block region: summary as the fold
+line inside the item, body hidden until unfolded, list
+numbering intact. The fork gained
+`WithListItemParagraphSeparation` (v2.2.4) so the summary
+and body paragraphs render on their own lines instead of
+merging flush into the question.
+
+**Source view entry position.** The source-map word
+alignment dragged its pointer to far identical boilerplate
+(the same table in section after section, wrapped cell
+continuations), so view source landed near the end from
+anywhere. The match window is now capped, widening only on
+a sustained unmatched streak to resync after large source
+skips, with a distance penalty on candidate matches.
+
+**Fold icons `-`/`+`.** Tree convention: `-` unfolded,
+`+` folded, replacing `▾`/`▸`.
+
+**Collapse groups children, states kept.** Collapsing a
+header groups all child sections under it, each keeping
+its own fold state; `z` collapses the folds below;
+re-expanding restores children as they were.
+
+**Paragraphs foldable.** Top-level paragraphs are walk
+stops; collapsing one hides everything after it until the
+end of its section, the paragraph remaining as the visible
+head, with the same Enter/x/z/X/Z and icon semantics.
+
+**Separator line, no box.** Collapsed regions have only a
+separator line below them; the v2.5.0 box is gone.
+
 ### B2 — Collapsible sections and subsections
 
 Status: done (v2.5.0, Dec 14, 2026, on Paulo's explicit
@@ -1829,14 +1869,15 @@ proposal):
 - Mouse (Q3): click the fold indicator toggles; clicking
   heading text does nothing.
 
-Indicator (Q4): `▾` unfolded / `▸` folded at the heading's
-left, hidden-line count on folded headings
-(`▸ 3. ANATOMY OF A PROMPT PACKAGE (42 lines)`) — with Q2,
-the indicator itself shows on walk selection; the folded
-count remains the at-rest signal. **A folded section (not a
-details/summary region) has a box drawn around it**
-(Dec 14, 2026): the folded heading line sits inside a
-border box spanning the text width.
+Indicator (Q4): `-` unfolded / `+` folded at the heading's
+left (v2.5.1, replacing `▾`/`▸`), hidden-line count on
+folded headings — with Q2, the indicator itself shows on
+walk selection; the folded count remains the at-rest
+signal. **A collapsed region has only a separator line
+below it** (v2.5.1, replacing the v2.5.0 box). Paragraphs
+are foldable too (v2.5.1): collapsing one hides everything
+after it until the end of its section. Inline
+`<details>` regions fold like block ones (v2.5.1).
 
 Default (Q5): all unfolded on open.
 

@@ -222,8 +222,13 @@ func TestToc191AnchorFollowLandsTitleFirst(t *testing.T) {
 	// Select the [Installation](#installation) link and follow
 	// it: the shared jump machinery must land on the title,
 	// not on the prose mention in Getting Started.
-	for i := 0; i < 5 && (m.selIdx < 0 || m.links[m.selIdx].dest != "#installation"); i++ {
+	// Down onto the paragraph fold stop, Right to the link
+	// on its line (paragraph stops, v2.5.1).
+	for i := 0; i < 10 && (m.selIdx < 0 || m.links[m.selIdx].dest != "#installation"); i++ {
 		m, _ = m.update(kDown)
+		if m.selIdx >= 0 && strings.HasPrefix(m.links[m.selIdx].foldKey, "p:") {
+			m, _ = m.update(kRight)
+		}
 	}
 	if m.selIdx < 0 || m.links[m.selIdx].dest != "#installation" {
 		t.Fatalf("selected link = %v, want the #installation anchor link", m.links)

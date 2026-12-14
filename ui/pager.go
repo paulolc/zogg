@@ -48,8 +48,10 @@ type (
 		// srcMap/srcLines feed source copy (design B10).
 		srcMap   []srcRange
 		srcLines []string
-		// details are the <details> regions (design B2).
-		details []foldable
+		// details are the <details> regions (design B2);
+		// paragraphs the top-level paragraphs (v2.5.1).
+		details    []foldable
+		paragraphs []foldable
 		// width is the viewport width the content was rendered for.
 		// A result whose width no longer matches the pager's viewport
 		// is stale — a newer render for the current width is already
@@ -240,19 +242,18 @@ type pagerModel struct {
 	// maps; cleanContent, links, anchors, toc and srcMap
 	// above are the display derivation applyFolds builds
 	// from them under the current fold state.
-	canonContent     string
-	canonLinks       []docLink
-	canonAnchors     map[string]int
-	canonToc         []tocEntry
-	canonSrcMap      []srcRange
-	foldables        []foldable
-	foldState        map[string]bool
-	dispToCanon      []int
-	dispKind         []dispLineKind
-	canonToDisp      []int
-	lineShift        map[int]int
-	indicatorCol     map[int]int
-	pendingBoxBottom *pendingBox
+	canonContent string
+	canonLinks   []docLink
+	canonAnchors map[string]int
+	canonToc     []tocEntry
+	canonSrcMap  []srcRange
+	foldables    []foldable
+	foldState    map[string]bool
+	dispToCanon  []int
+	dispKind     []dispLineKind
+	canonToDisp  []int
+	lineShift    map[int]int
+	indicatorCol map[int]int
 
 	watcher *fsnotify.Watcher
 }
@@ -480,7 +481,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	m.canonSrcMap = msg.srcMap
 	m.srcLines = msg.srcLines
 	m.margin = msg.margin
-	m.foldables = m.buildFoldables(msg.details)
+	m.foldables = m.buildFoldables(msg.details, msg.paragraphs)
 	sourceMaxWidth := m.maxLineWidth
 	m.applyFolds()
 	if m.sourceView && m.savedView != nil {
@@ -961,8 +962,11 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 	link := m.links[m.selIdx]
 	if link.kind == kindFold {
 		// Enter on a fold indicator toggles it (design B2).
+		// Folding shrinks the content; force a full repaint
+		// or the renderer's line diff leaves stale rows
+		// where the hidden lines were (v2.5.1, PTY-found).
 		m.toggleFold(link.foldKey)
-		return nil, true
+		return tea.ClearScreen, true
 	}
 	if m.remoteBase != "" {
 		return m.followFromRemote(link)
@@ -1586,7 +1590,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// Fold keys (design B2): x/z act on the selected
 			// fold indicator, X/Z on the whole document.
 			if m.foldKeyAction(msg.String()) {
-				return m, nil
+				return m, tea.ClearScreen
 			}
 
 		case "enter":
@@ -2199,7 +2203,7 @@ func (m *pagerModel) renderCmd(md string, prevDoc *markdown, prevRemoteBase stri
 			log.Error("error rendering with Glamour", "error", err)
 			return errMsg{err: err, loadID: id}
 		}
-		return contentRenderedMsg{content: b.content, links: b.links, anchors: b.anchors, headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, details: b.details, width: snapshot.viewport.Width(), loadID: id}
+		return contentRenderedMsg{content: b.content, links: b.links, anchors: b.anchors, headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, details: b.details, paragraphs: b.paragraphs, width: snapshot.viewport.Width(), loadID: id}
 	}
 	return tea.Batch(tick, render)
 }
@@ -2304,6 +2308,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 			glamour.WithLinkDestinationPolicy(glamansi.LinkDestinationsHidden),
 			glamour.WithTableFrame(glamansi.TableFrameHeavyBox),
 			glamour.WithListBaseIndent(2),
+			glamour.WithListItemParagraphSeparation(),
 			glamour.WithH1Uppercase(),
 			glamour.WithLinksInCodeBlocks(),
 		}
@@ -2478,6 +2483,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	if len(detailsRegions) > 0 {
 		build.details = detailsFoldables(detailsRegions, srcMap)
 	}
+	build.paragraphs = paragraphFoldables(a.paragraphs, subst, srcMap)
 	if detailsMap != nil {
 		for i, r := range srcMap {
 			if r.lo < 0 {

@@ -1,8 +1,8 @@
-# The zogg fork of glamour
+# The glowex fork of glamour
 
-This fork (module path `charm.land/glamour/v2`, unchanged so zogg can consume
+This fork (module path `charm.land/glamour/v2`, unchanged so glowex can consume
 it through a `replace` directive and future rebases against upstream stay
-small) extends glamour v2.1.0 with the rendering capabilities the zogg
+small) extends glamour v2.1.0 with the rendering capabilities the glowex
 Markdown browser needs at the renderer layer. It is a **strict superset of
 upstream v2.1.0**: every addition is an opt-in renderer option, and a
 consumer that sets none of them renders byte-identically to upstream —
@@ -49,9 +49,15 @@ v2.2.1; the version is declared in this document and the release notes only.
   outside the quote bar: the width budget charged the bar token's
   extra cell only when section indentation was enabled, leaving
   upstream's one-cell under-charge in place on that path. The charge
-  now also applies when link destinations are hidden, the zogg
+  now also applies when link destinations are hidden, the glowex
   pager's other always-on option. A render with fully default
   options still stays byte-identical to upstream.
+
+**v2.2.4** is for zogg v2.5.1, adding one option:
+`WithListItemParagraphSeparation` separates a list item's second and later
+paragraphs with a blank line instead of upstream's flush merge, so inline
+`<details>` summary/body paragraphs inside a numbered question render as
+their own lines.
 
 Contents:
 
@@ -60,6 +66,7 @@ Contents:
    - [Table frame](#table-frame)
    - [Section indentation](#section-indentation)
    - [List base indent](#list-base-indent)
+   - [List item paragraph separation](#list-item-paragraph-separation)
    - [H1 uppercase](#h1-uppercase)
 2. [The link interface](#the-link-interface)
    - [Input: extra links](#input-extra-links)
@@ -170,12 +177,23 @@ body indent.
 ### List base indent
 
 ```go
-glamour.WithListBaseIndent(2) // zogg uses 2
+glamour.WithListBaseIndent(2) // glowex uses 2
 ```
 
 Adds a configurable base indent to lists that are not nested inside other
 lists. The renderer's existing per-level nesting applies unchanged on top of
 it; nested lists and the content around the list are unaffected.
+
+### List item paragraph separation
+
+```go
+glamour.WithListItemParagraphSeparation()
+```
+
+A list item's second and later paragraphs are separated from what precedes
+them by a blank line. Upstream renders them flush, merging the text
+(`1. One?AnswerBody`). zogg's inline `<details>` regions become summary
+and body paragraphs inside the item and need the separation.
 
 ### H1 uppercase
 
@@ -204,7 +222,7 @@ glamour.WithExtraLinks(ansi.ExtraLink{Text: "docs/README.md", Destination: "file
 `WithExtraLinks` supplies text-to-destination pairs that the renderer treats
 as links during rendering: every occurrence of `Text` in the document's text
 is styled like link text and wrapped in an OSC 8 hyperlink to `Destination`.
-This is zogg's mechanism for implicit filesystem links (and, later,
+This is glowex's mechanism for implicit filesystem links (and, later,
 catalog links): the text is usually a file's name and the destination an
 absolute path.
 
@@ -269,7 +287,7 @@ Every OSC 8 hyperlink region of the output is reported, which covers
 explicit links, autolinks, images, links injected via `WithExtraLinks`
 (including inside code blocks with `WithLinksInCodeBlocks`), and the
 numbered reference lists printed after tables. It works with both hyperlink
-modes and with the destination policy hidden — the intended zogg
+modes and with the destination policy hidden — the intended glowex
 combination is "hide destinations, locate them via the map".
 
 The map is built by scanning the rendered output's OSC 8 sequences

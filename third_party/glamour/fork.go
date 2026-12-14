@@ -104,6 +104,18 @@ func WithListBaseIndent(indent int) TermRendererOption {
 	}
 }
 
+// WithListItemParagraphSeparation separates a list item's
+// second and later paragraphs from what precedes them with
+// a blank line, instead of upstream's flush merge. zogg's
+// inline <details> regions become summary and body
+// paragraphs inside the item and need the separation.
+func WithListItemParagraphSeparation() TermRendererOption {
+	return func(tr *TermRenderer) error {
+		tr.ansiOptions.ListItemParagraphSeparation = true
+		return nil
+	}
+}
+
 // WithH1Uppercase renders H1 heading text in ALL CAPS. This is a rendering
 // option only; it does not affect anchor or slug semantics.
 func WithH1Uppercase() TermRendererOption {
