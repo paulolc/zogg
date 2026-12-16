@@ -29,9 +29,9 @@ import (
 
 var (
 	// Version as provided by goreleaser; the source default identifies a
-	// build from source as zogg 2.6.2 (semantic versioning — release
+	// build from source as zogg 2.7.0 (semantic versioning — release
 	// tooling may override this via ldflags).
-	Version = "2.6.2"
+	Version = "2.7.0"
 	// CommitSHA as provided by goreleaser.
 	CommitSHA = ""
 
@@ -203,7 +203,7 @@ func validateOptions(cmd *cobra.Command) error {
 	htmlConverter = viper.GetString("html_converter")
 	if !viper.IsSet("html_converter") {
 		// Unset selects the native converter (design B24,
-		// v2.6.2); an explicit "" disables HTML loading.
+		// v2.7.0); an explicit "" disables HTML loading.
 		htmlConverter = "native"
 	}
 	htmlConvTimeout = viper.GetInt("html_converter_timeout")
