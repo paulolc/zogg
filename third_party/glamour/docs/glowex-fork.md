@@ -59,6 +59,15 @@ paragraphs with a blank line instead of upstream's flush merge, so inline
 `<details>` summary/body paragraphs inside a numbered question render as
 their own lines.
 
+**v2.2.5** is for zogg v2.6.1, adding the code block `wrap` style option:
+`"code_block": { "wrap": "body" | "wide" | "none" }` wraps code lines at
+the text body width, at the terminal edge, or never (the default).
+`WithCodeBlockWrapWidths(body, wide)` supplies the two widths as total
+rendered line widths; the document margin and the block's indent come off
+them in the renderer. Newlines in the code are always respected, wrapped
+continuation lines carry a `↳ ` marker, and a stylesheet without `wrap`
+renders byte-identically to upstream.
+
 Contents:
 
 1. [Options](#options)

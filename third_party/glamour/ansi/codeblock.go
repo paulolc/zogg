@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/formatters"
@@ -134,6 +137,40 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 	})
 	defer iw.Close() //nolint:errcheck
 
+	// Code line wrapping (fork v2.2.5): the code_block
+	// style's "wrap" option — "body" at the text body
+	// width, "wide" at the terminal edge, "none" (the
+	// default) never. The option widths are total rendered
+	// line widths; the document margin and this block's
+	// indent prefix come off them here.
+	wrapLimit := 0
+	if rules.Wrap != nil {
+		switch *rules.Wrap {
+		case "body":
+			wrapLimit = ctx.options.CodeBlockWrapBodyWidth
+		case "wide":
+			wrapLimit = ctx.options.CodeBlockWrapWideWidth
+		}
+	}
+	if wrapLimit > 0 {
+		docMargin := 0
+		if ctx.options.Styles.Document.Margin != nil {
+			docMargin = int(*ctx.options.Styles.Document.Margin)
+		}
+		wrapLimit -= docMargin + int(indentation+margin) + e.SectionIndent
+		if wrapLimit < 8 {
+			wrapLimit = 0
+		}
+	}
+	writeCode := func(s string) error {
+		s = ctx.injectCodeLinks(s)
+		if wrapLimit > 0 {
+			s = wrapCodeLines(s, wrapLimit)
+		}
+		_, err := io.WriteString(iw, s)
+		return err
+	}
+
 	if style != nil {
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockPrefix)
 
@@ -142,7 +179,7 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 		if err != nil {
 			return fmt.Errorf("glamour: error highlighting code: %w", err)
 		}
-		if _, err := io.WriteString(iw, ctx.injectCodeLinks(code.String())); err != nil {
+		if err := writeCode(code.String()); err != nil {
 			return fmt.Errorf("glamour: error writing code: %w", err)
 		}
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockSuffix)
@@ -158,10 +195,37 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 	if err := el.Render(&code, ctx); err != nil {
 		return err
 	}
-	if _, err := io.WriteString(iw, ctx.injectCodeLinks(code.String())); err != nil {
+	if err := writeCode(code.String()); err != nil {
 		return fmt.Errorf("glamour: error writing code: %w", err)
 	}
 	return nil
+}
+
+// wrapCodeLines wraps each line of rendered code to limit
+// cells (fork v2.2.5). Newlines in the code are always
+// respected — each original line wraps independently — and
+// every wrapped continuation line carries a "↳ " marker in
+// its first two cells, so it cannot be mistaken for a new
+// code line. ANSI sequences are preserved across breaks.
+func wrapCodeLines(s string, limit int) string {
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		if ansi.StringWidth(line) <= limit {
+			continue
+		}
+		wrapped := strings.Split(ansi.Wrap(line, limit, " "), "\n")
+		var out []string
+		out = append(out, wrapped[0])
+		for _, cont := range wrapped[1:] {
+			// The marker takes two cells: rewrap the
+			// continuation to fit beside it.
+			for _, sub := range strings.Split(ansi.Wrap(cont, limit-2, " "), "\n") {
+				out = append(out, "↳ "+sub)
+			}
+		}
+		lines[i] = strings.Join(out, "\n")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // highlight writes code to w, colored with style. It chooses the lexer and

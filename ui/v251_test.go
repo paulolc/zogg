@@ -145,9 +145,9 @@ const paraBody = `# Title
 
 ## Section
 
-First paragraph stays visible as the head.
+First paragraph stays visible as the head and wraps over several rendered lines so that collapsing it hides its own continuation lines else at all.
 
-Second paragraph is hidden by the fold.
+Second paragraph stays visible below the fold.
 
 ### Subsection
 
@@ -176,12 +176,17 @@ func TestParagraphFolding(t *testing.T) {
 	if !strings.Contains(plain, "First paragraph stays visible") {
 		t.Error("paragraph head hidden")
 	}
-	for _, bad := range []string{
-		"Second paragraph", "Subsection body",
+	// v2.6.1: only the paragraph itself collapses; the
+	// paragraph below and the subsection stay visible.
+	for _, want := range []string{
+		"Second paragraph stays visible", "Subsection body also hidden",
 	} {
-		if strings.Contains(plain, bad) {
-			t.Errorf("paragraph fold leaked %q:\n%s", bad, plain)
+		if !strings.Contains(plain, want) {
+			t.Errorf("paragraph fold hid %q:\n%s", want, plain)
 		}
+	}
+	if strings.Contains(plain, "continuation lines") {
+		t.Errorf("paragraph continuation still visible:\n%s", plain)
 	}
 	if !strings.Contains(plain, "Next section text") {
 		t.Error("next section wrongly hidden")
@@ -192,7 +197,7 @@ func TestParagraphFolding(t *testing.T) {
 	// Enter again restores.
 	selectFold(t, &m, "First paragraph stays visible as the hea")
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if !strings.Contains(dispPlain(m), "Second paragraph") {
+	if !strings.Contains(dispPlain(m), "continuation lines") {
 		t.Error("paragraph unfold did not restore")
 	}
 }

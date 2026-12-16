@@ -77,6 +77,15 @@ type StyleCodeBlock struct {
 	StyleBlock
 	Theme  string  `json:"theme,omitempty"`
 	Chroma *Chroma `json:"chroma,omitempty"`
+	// Wrap selects code line wrapping (fork v2.2.5):
+	// "body" wraps at the text body width, "wide" at the
+	// terminal edge, "none" (the default) never wraps.
+	// The widths themselves come from the renderer options
+	// (WithCodeBlockWrapWidths); without them, or with any
+	// other value, lines are not wrapped. Newlines in the
+	// code are always respected, and wrapped continuation
+	// lines carry a "↳ " marker.
+	Wrap *string `json:"wrap,omitempty"`
 }
 
 // StyleList holds the style settings for a list.

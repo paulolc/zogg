@@ -35,11 +35,17 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   (`breadcrumb: false` disables it).
 - Horizontal panning (`less -S` style) for wide tables, code and
   diagrams; Mermaid blocks render as text art through an external
-  renderer (figurehead by default).
+  renderer (figurehead by default). The stylesheet's `code_block`
+  style applies whenever no external renderer handles the fence,
+  including its `wrap` option: `"body"` wraps code lines at the
+  text body width, `"wide"` at the terminal edge, `"none"` (the
+  default) never; wrapped continuations carry a `↳` marker and
+  the block stays left-aligned with the text body.
 - Text selection with copy on mouse-up, view-source on `v`, and the
   current path or URL printed on exit for copy-paste.
 - Collapsible sections: every heading, every `<details>` region
-  (inline too) and every paragraph folds. The fold indicator
+  (inline too) and every multi-line paragraph folds (a paragraph
+  folds to its first line, hiding only itself). The fold indicator
   (`-`/`+`) is a hidden stop in the cursor-key walk (reverse video
   when selected); Enter toggles it, `x`/`z` expand/collapse inside
   the selected section, `X`/`Z` expand/collapse all sections at

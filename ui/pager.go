@@ -2308,7 +2308,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	// responsible for the segment: it is for a segment that starts at a
 	// top-level heading (the fork can track the heading), and off for a
 	// continuation segment, which starts mid-section and is indented here.
-	newRenderer := func(wrap int, sectionIndent bool, extra []glamour.ExtraLink, diagram bool) (*glamour.TermRenderer, error) {
+	newRenderer := func(wrap int, sectionIndent bool, extra []glamour.ExtraLink, diagram bool, bodyWidth, wideWidth int) (*glamour.TermRenderer, error) {
 		segStyleOpt := styleOpt
 		if diagram {
 			segStyleOpt = diagramStyleOpt
@@ -2322,6 +2322,12 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 			glamour.WithListItemParagraphSeparation(),
 			glamour.WithH1Uppercase(),
 			glamour.WithLinksInCodeBlocks(),
+			// Code block wrap widths (v2.6.1): inert
+			// unless the stylesheet sets code_block
+			// "wrap": "body" or "wide"; externally
+			// rendered diagrams clear the whole
+			// code_block style, wrap included.
+			glamour.WithCodeBlockWrapWidths(bodyWidth, wideWidth),
 		}
 		if sectionIndent {
 			// Zero selects the fork's default step of 3, cap 12; the
@@ -2377,7 +2383,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	var sizingShift []int
 	var srcMap []srcRange
 	if isCode {
-		r, err := newRenderer(width, false, nil, false)
+		r, err := newRenderer(width, false, nil, false, m.viewport.Width(), m.viewport.Width())
 		if err != nil {
 			return linkBuild{}, fmt.Errorf("error creating glamour renderer: %w", err)
 		}

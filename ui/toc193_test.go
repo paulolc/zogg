@@ -77,8 +77,9 @@ func TestToc193LeftPansBeforeEnteringWithSelection(t *testing.T) {
 	if m.selIdx != link {
 		t.Fatalf("the pan pruned the selection (selIdx = %d, want %d)", m.selIdx, link)
 	}
-	// Left moves to the paragraph stop on the link's line
-	// (v2.5.1), then un-pans instead of entering.
+	// Left un-pans instead of entering; the one-line
+	// paragraph has no fold stop (v2.6.1), so the link
+	// stays selected.
 	for i := 0; i < 5 && m.hoff > 0; i++ {
 		m, _ = m.update(kLeft)
 		if m.tocSel != -1 {
@@ -88,8 +89,8 @@ func TestToc193LeftPansBeforeEnteringWithSelection(t *testing.T) {
 	if m.hoff != 0 {
 		t.Fatalf("hoff = %d, want pan back to 0", m.hoff)
 	}
-	if m.selIdx != link-1 {
-		t.Fatalf("selIdx = %d after un-panning, want the paragraph stop %d", m.selIdx, link-1)
+	if m.selIdx != link {
+		t.Fatalf("selIdx = %d after un-panning, want the link %d", m.selIdx, link)
 	}
 	link = m.selIdx
 	// At the limit, Left enters, remembering the link for the

@@ -2438,3 +2438,54 @@ only, children's states untouched (with no indicator
 selected, the heading governing the view top is used). A
 stylesheet `"link": {"underline": false}` removes the
 resting link underline; the walk mark stays reverse video.
+
+## v2.6.1 — the Dec 16 queue
+
+Patch release built Dec 16, 2026 on Paulo's explicit notice.
+Glamour fork v2.2.5 vendored.
+
+**Fold stops inside tables/lists (bug).** In
+bp-24-open-topics.md a details fold stop appeared mid-table
+with a separator and could not fully uncollapse; same class
+in a list. Root cause: the source map's monotonic word
+alignment. A rendered table interleaves cells line by line
+while source rows are whole, so cell words fall behind the
+pointer; the unmatched streak widens the match window until
+an identical phrase later in the document — the details
+answer repeating the table's wording — steals the pointer,
+dragging the map (and the details fold stops mapped through
+it) into the table. Fix: rendered table lines align
+structurally to the source row their words best overlap
+(continuation lines stay with their table; repeated
+identical tables resolve at/after the pointer), and
+details/paragraph foldable mapping is monotonic in document
+order. No fold stop is created inside a table; details in
+list items keep their legitimate stop on the summary line.
+
+**Walked link highlight (bug).** A selected link in a table
+cell showed no reverse video: fragment byte offsets
+addressed the canonical content but were painted onto the
+display content (separator lines, count suffixes, indicator
+shifts). applyFolds now recomputes fragment byte offsets
+from display line and cell columns.
+
+**Paragraph collapse scope.** Collapsing a paragraph hides
+only that paragraph's remaining lines, its first line
+staying as head with count and separator (supersedes the
+v2.5.1 collapse-to-section-end semantics). A one-line
+paragraph has nothing to hide and gets no fold stop.
+
+**Code block style + wrap.** The `code_block` style is
+observed whenever no external renderer handles the fence;
+externally rendered diagrams (mermaid today) remain exempt.
+New style option `"code_block": {"wrap": ...}`: `body`
+wraps code lines at the text body width, `wide` at the
+terminal edge, `none` (default) never wraps. Newlines in
+the code are always respected, wrapped continuation lines
+carry a `↳ ` marker, and the block's left edge stays aligned
+with the text body in every mode. Implemented in the glamour
+fork (v2.2.5): the style field plus
+`WithCodeBlockWrapWidths(body, wide)` supplying total
+rendered line widths; zogg computes them per segment
+(column width / terminal edge, less centring margin and
+segment indent).

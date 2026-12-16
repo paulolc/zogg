@@ -20,13 +20,12 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 15–16, 2026 queue, F5/Ctrl+R reload,
-  README default, Open dialog pill box, C/Z/E/X fold keys
-  and link underline style, was delivered in v2.6.0 with
-  B23 wikilinks on Paulo's explicit notice Dec 16, 2026;
-  see "Fixes and small adjustments — v2.6.0" under Already
-  implemented. The Dec 15 collapsing/expanding placeholder
-  was superseded by the C/Z/E/X item.)
+- (empty — the Dec 16, 2026 queue, fold stops inside
+  tables/lists, walked-link highlight, paragraph collapse
+  scope and code block style/wrap, was delivered in
+  v2.6.1 on Paulo's explicit notice the same day; see
+  "Fixes and small adjustments — v2.6.1" under Already
+  implemented.)
 
 ## Contents
 
@@ -1808,6 +1807,40 @@ source line through the source map, frontmatter lines
 accounted; proportional position when no source map.
 Leaving restores the rendered position exactly, no reverse
 mapping.
+
+### Fixes and small adjustments — v2.6.1
+
+Delivered Dec 16, 2026 on Paulo's explicit notice, from the
+next-patch-release queue (fixes/adjustments, no B numbers).
+Glamour fork v2.2.5 vendored.
+
+**Fold stops inside tables/lists.** Root cause was the
+source map: rendered table lines interleaving cells dragged
+the monotonic word-alignment pointer to an identical phrase
+later in the document (a details answer repeating the
+table's wording in bp-24-open-topics.md), so the details
+fold stop landed mid-table and could not fully uncollapse.
+Table lines now align structurally to their source row;
+details/paragraph mapping is monotonic. Collapse/expand is
+fully reversible.
+
+**Walked link highlight.** Fragment byte offsets were
+canonical-content offsets painted onto display content;
+they are now recomputed in display coordinates, so a
+selected link in a table cell shows reverse video.
+
+**Paragraph collapse scope.** Only the current paragraph
+collapses, to its first line (supersedes v2.5.1
+collapse-to-section-end); a one-line paragraph gets no
+fold stop.
+
+**Code block style + wrap.** `code_block` style observed
+when no external renderer handles the fence (mermaid
+exempt, as before). New style option `wrap`: `body` wraps
+at the text body width, `wide` at the terminal edge,
+`none` default no wrapping; continuation lines carry a
+`↳ ` marker; newlines always respected; left edge aligned
+with the text body. Fork v2.2.5 (`WithCodeBlockWrapWidths`).
 
 ### Fixes and small adjustments — v2.6.0
 

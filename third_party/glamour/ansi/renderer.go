@@ -138,6 +138,16 @@ type Options struct {
 	// against the previous paragraph, merging the text.
 	ListItemParagraphSeparation bool
 
+	// CodeBlockWrapBodyWidth and CodeBlockWrapWideWidth are
+	// the total rendered line widths (document margin and
+	// code indent included) the code_block style's "wrap"
+	// option wraps at: "body" the text body width, "wide"
+	// the terminal edge (fork v2.2.5). Zero disables that
+	// wrap mode. The style default is "none", so setting
+	// the widths alone changes nothing.
+	CodeBlockWrapBodyWidth int
+	CodeBlockWrapWideWidth int
+
 	// H1Uppercase renders H1 heading text in ALL CAPS.
 	H1Uppercase bool
 

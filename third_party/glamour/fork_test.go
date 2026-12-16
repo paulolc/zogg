@@ -1204,3 +1204,61 @@ func TestWithListItemParagraphSeparation(t *testing.T) {
 		t.Errorf("default rendering changed:\n%s", visibleText(out2))
 	}
 }
+
+func TestCodeBlockWrapOption(t *testing.T) {
+	long := "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu"
+	src := "```\n" + long + "\nshort line\n```\n"
+	render := func(wrap string) string {
+		cfg := styles.DarkStyleConfig
+		if wrap != "" {
+			cfg.CodeBlock.Wrap = &wrap
+		}
+		r, err := NewTermRenderer(
+			WithStyles(cfg),
+			WithWordWrap(0),
+			WithCodeBlockWrapWidths(30, 60),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := r.Render(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return visibleText(out)
+	}
+	// Default (none): the long line is untouched.
+	if vis := render(""); !strings.Contains(vis, long) {
+		t.Errorf("default wrapped the code line:\n%s", vis)
+	}
+	if vis := render("none"); !strings.Contains(vis, long) {
+		t.Errorf("wrap none wrapped the code line:\n%s", vis)
+	}
+	// Body: wraps at 30 total, continuations marked, the
+	// short original line stays its own line.
+	vis := render("body")
+	if strings.Contains(vis, long) {
+		t.Errorf("wrap body did not wrap:\n%s", vis)
+	}
+	if !strings.Contains(vis, "↳ ") {
+		t.Errorf("continuation marker missing:\n%s", vis)
+	}
+	for _, line := range strings.Split(vis, "\n") {
+		if len([]rune(strings.TrimRight(line, " "))) > 30 {
+			t.Errorf("body-wrapped line over 30 cells: %q", line)
+		}
+	}
+	if !strings.Contains(vis, "short line") {
+		t.Errorf("short line lost:\n%s", vis)
+	}
+	// Wide: wraps at 60, so fewer lines than body.
+	wide := render("wide")
+	if strings.Count(wide, "↳") >= strings.Count(vis, "↳") {
+		t.Errorf("wide should wrap less than body:\nwide:\n%s\nbody:\n%s", wide, vis)
+	}
+	for _, line := range strings.Split(wide, "\n") {
+		if len([]rune(strings.TrimRight(line, " "))) > 60 {
+			t.Errorf("wide-wrapped line over 60 cells: %q", line)
+		}
+	}
+}

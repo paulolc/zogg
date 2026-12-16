@@ -116,6 +116,24 @@ func WithListItemParagraphSeparation() TermRendererOption {
 	}
 }
 
+// WithCodeBlockWrapWidths supplies the widths the
+// code_block style's "wrap" option wraps code lines at
+// (fork v2.2.5): body is the text body width ("wrap":
+// "body"), wide the terminal edge ("wrap": "wide"), both
+// as total rendered line widths including the document
+// margin and the code block's own indent. The style
+// default "none" never wraps, so supplying widths alone
+// renders byte-identically to upstream; wrapped
+// continuation lines carry a "↳ " marker, and newlines
+// in the code are always respected.
+func WithCodeBlockWrapWidths(body, wide int) TermRendererOption {
+	return func(tr *TermRenderer) error {
+		tr.ansiOptions.CodeBlockWrapBodyWidth = body
+		tr.ansiOptions.CodeBlockWrapWideWidth = wide
+		return nil
+	}
+}
+
 // WithH1Uppercase renders H1 heading text in ALL CAPS. This is a rendering
 // option only; it does not affect anchor or slug semantics.
 func WithH1Uppercase() TermRendererOption {

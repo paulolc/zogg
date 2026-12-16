@@ -363,7 +363,10 @@ func indentLines(s string, n int) string {
 // is responsible for the segment's indentation, extra are the extra
 // links (implicit and reference-definition) that occur in the segment,
 // and diagram asks for the diagram style variant (v2.4.7).
-type segmentRenderer func(wrap int, sectionIndent bool, extra []glamour.ExtraLink, diagram bool) (*glamour.TermRenderer, error)
+// bodyWidth and wideWidth are the code_block wrap widths
+// (v2.6.1): total rendered line widths for the style's
+// "wrap": "body" and "wrap": "wide" modes.
+type segmentRenderer func(wrap int, sectionIndent bool, extra []glamour.ExtraLink, diagram bool, bodyWidth, wideWidth int) (*glamour.TermRenderer, error)
 
 // extraLinksForSegment returns the extra links (implicit and
 // reference-definition, design B5) whose source offsets fall inside
@@ -395,6 +398,26 @@ func extraLinksForSegment(links []srcLink, seg sourceSegment, a *sourceAnalysis)
 		out = append(out, glamour.ExtraLink{Text: l.text, Destination: l.dest})
 	}
 	return out
+}
+
+// codeWrapWidths computes the code_block wrap widths for a
+// segment (v2.6.1): "body" wraps at the text column's right
+// edge, "wide" at the terminal's right edge, both as total
+// rendered line widths before the centring margin prefix is
+// added — so wide subtracts that margin, and both subtract
+// the segment's manual indent, which shifts the rendered
+// lines right after rendering. The block's left edge stays
+// aligned with the text body in every mode.
+func codeWrapWidths(width, termWidth, margin, manualIndent int) (int, int) {
+	body := width - manualIndent
+	wide := body
+	if termWidth > 0 {
+		wide = termWidth - margin - manualIndent
+	}
+	if wide < body {
+		wide = body
+	}
+	return body, wide
 }
 
 // renderWithSegments renders markdown segment by segment using renderers
@@ -440,7 +463,8 @@ func renderWithSegments(
 		(segs[0].heading || segs[0].indent == 0)
 	if single {
 		seg := segs[0]
-		r, err := newRenderer(width, seg.heading, extraLinksForSegment(extra, seg, a), false)
+		bodyWidth, wideWidth := codeWrapWidths(width, termWidth, margin, 0)
+		r, err := newRenderer(width, seg.heading, extraLinksForSegment(extra, seg, a), false, bodyWidth, wideWidth)
 		if err != nil {
 			return "", nil, nil, fmt.Errorf("error creating glamour renderer: %w", err)
 		}
@@ -492,7 +516,8 @@ func renderWithSegments(
 		if seg.hasShift {
 			manualIndent = seg.shift
 		}
-		r, err := newRenderer(wrap, sectionIndent, extraLinksForSegment(extra, seg, a), seg.diagram)
+		bodyWidth, wideWidth := codeWrapWidths(width, termWidth, margin, manualIndent)
+		r, err := newRenderer(wrap, sectionIndent, extraLinksForSegment(extra, seg, a), seg.diagram, bodyWidth, wideWidth)
 		if err != nil {
 			return "", nil, nil, fmt.Errorf("error creating glamour renderer: %w", err)
 		}

@@ -22,8 +22,9 @@ import (
 // hidden-line count and a separator line below it (v2.5.1;
 // the v2.5.0 box is gone), and the indicator glyphs are
 // -/+ (unfolded/folded). Paragraphs are foldable too
-// (v2.5.1): collapsing one hides everything after it until
-// the end of its section. Collapsing a heading groups its
+// (v2.5.1; scope narrowed v2.6.1): collapsing one hides
+// only the rest of that paragraph, its first line staying
+// as the head. Collapsing a heading groups its
 // child sections under it, each keeping its own fold state;
 // z is what collapses the folds below. Navigation into
 // folded content reveals it.
@@ -76,11 +77,10 @@ func (m *pagerModel) folded(f foldable) bool {
 // canonical headings and the details and paragraph regions
 // the render found. Heading keys are slug plus occurrence,
 // so duplicate headings keep separate state; details and
-// paragraph keys are index plus title text. A paragraph's
-// end is computed here: the end of its section — just
-// before the next heading of the governing level or higher
-// (any heading, before the first) — capped by an enclosing
-// details region.
+// paragraph keys are index plus title text. A paragraph
+// folds to its first line, hiding only its own remaining
+// lines (v2.6.1); a one-line paragraph has nothing to hide
+// and gets no stop.
 func (m *pagerModel) buildFoldables(details, paragraphs []foldable) []foldable {
 	nLines := strings.Count(m.canonContent, "\n") + 1
 	var out []foldable
@@ -136,24 +136,16 @@ func (m *pagerModel) buildFoldables(details, paragraphs []foldable) []foldable {
 		if headTaken[p.headLine] {
 			continue // a heading or summary already stops here
 		}
-		end := nLines - 1
-		for _, h := range m.canonToc {
-			if h.line > p.headLine && (p.level == 0 || h.level <= p.level) {
-				end = h.line - 1
-				break
-			}
+		if p.headEnd <= p.headLine {
+			continue // one rendered line: nothing to hide
 		}
-		for _, d := range details {
-			if d.headLine < p.headLine && p.headLine <= d.end && d.end < end {
-				end = d.end
-			}
-		}
-		if end <= p.headEnd {
-			continue // nothing after it in its section to hide
-		}
+		// Only the paragraph itself collapses (v2.6.1):
+		// its first line is the head, its remaining lines
+		// the body. Paragraphs below stay visible.
 		p.key = fmt.Sprintf("p:%d:%s", i, p.title)
 		p.kind = foldParagraph
-		p.end = end
+		p.end = p.headEnd
+		p.headEnd = p.headLine
 		p.defaultFolded = false
 		out = append(out, p)
 	}
@@ -372,6 +364,38 @@ func (m *pagerModel) applyFolds() {
 		}
 		return links[i].col < links[j].col
 	})
+	// Fragment byte offsets address the display content,
+	// which differs from the canonical content the link map
+	// was built against (separator lines, count suffixes,
+	// indicator shifts): recompute them from the display
+	// line and cell columns, or the underline/reverse
+	// painting lands on stale offsets and a walked link —
+	// a table cell's, say — shows no highlight (v2.6.1).
+	{
+		pm := buildPlainMap(m.cleanContent)
+		dispPlainLines := strings.Split(pm.plain, "\n")
+		lineStart := make([]int, len(dispPlainLines))
+		off := 0
+		for i, ln := range dispPlainLines {
+			lineStart[i] = off
+			off += len(ln) + 1
+		}
+		for li := range links {
+			for fi := range links[li].frags {
+				fr := &links[li].frags[fi]
+				if fr.line < 0 || fr.line >= len(dispPlainLines) {
+					continue
+				}
+				plain := dispPlainLines[fr.line]
+				b0 := lineStart[fr.line] + cellOffset(plain, fr.cstart)
+				b1 := lineStart[fr.line] + cellOffset(plain, fr.cend)
+				if b0 >= 0 && b1 > b0 && b1 < len(pm.rawOfPlain) {
+					fr.start = pm.rawOfPlain[b0]
+					fr.end = pm.rawOfPlain[b1]
+				}
+			}
+		}
+	}
 	m.links = links
 
 	// Display anchors: visible headings only.
@@ -935,18 +959,22 @@ func transformDetails(src string) (string, []srcRange, []detailsRegionSrc) {
 // source lines).
 func detailsFoldables(regions []detailsRegionSrc, srcMap []srcRange) []foldable {
 	var out []foldable
+	prevHead := -1
 	for _, r := range regions {
 		head, end := -1, -1
 		for ln, sr := range srcMap {
-			if sr.lo < 0 {
+			if sr.lo < 0 || ln <= prevHead {
 				continue
 			}
 			if head < 0 && sr.lo <= r.summaryLine && r.summaryLine <= sr.hi {
 				head = ln
 			}
-			if sr.lo <= r.endLine {
+			if head >= 0 && sr.lo <= r.endLine {
 				end = ln
 			}
+		}
+		if head >= 0 {
+			prevHead = head
 		}
 		if head < 0 || end <= head {
 			continue
@@ -972,6 +1000,7 @@ func detailsFoldables(regions []detailsRegionSrc, srcMap []srcRange) []foldable 
 // buildFoldables, which knows the headings.
 func paragraphFoldables(paras []paraInfo, subst []srcRange, srcMap []srcRange) []foldable {
 	var out []foldable
+	prevHead := -1
 	for _, p := range paras {
 		lo, hi := p.lo, p.hi
 		if lo >= 0 && lo < len(subst) && subst[lo].lo >= 0 {
@@ -982,19 +1011,20 @@ func paragraphFoldables(paras []paraInfo, subst []srcRange, srcMap []srcRange) [
 		}
 		head, headEnd := -1, -1
 		for ln, sr := range srcMap {
-			if sr.lo < 0 {
+			if sr.lo < 0 || ln < prevHead {
 				continue
 			}
 			if head < 0 && sr.lo <= hi && lo <= sr.hi {
 				head = ln
 			}
-			if sr.lo <= hi && lo <= sr.hi {
+			if head >= 0 && sr.lo <= hi && lo <= sr.hi {
 				headEnd = ln
 			}
 		}
 		if head < 0 {
 			continue
 		}
+		prevHead = head
 		out = append(out, foldable{
 			kind:     foldParagraph,
 			level:    p.level,

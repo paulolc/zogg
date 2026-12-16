@@ -135,11 +135,124 @@ func tokenizeWords(lines []string, lo, hi int) []wordTok {
 // source, so generated words (image labels, bullets' text)
 // do not steal a later source word and drag the pointer past
 // real content.
+// tableRowLine reports whether a source line is a Markdown
+// table row (header or body, not the separator), allowing a
+// blockquote prefix.
+func tableRowLine(line string) bool {
+	s := strings.TrimSpace(line)
+	for strings.HasPrefix(s, ">") {
+		s = strings.TrimSpace(s[1:])
+	}
+	if !strings.HasPrefix(s, "|") || strings.Count(s, "|") < 2 {
+		return false
+	}
+	// Separator row: only pipes, dashes, colons, spaces.
+	return strings.Trim(s, "|-: ") != ""
+}
+
 func alignSegment(out []srcRange, plainLines []string, seg renderedSegment, substLines []string, toOrig func(int, int) srcRange) {
 	ren := tokenizeWords(plainLines, seg.renLo, min(seg.renHi, len(plainLines)-1))
 	src := tokenizeWords(substLines, seg.srcLo, seg.srcHi)
 	if len(ren) == 0 || len(src) == 0 {
 		return
+	}
+	// Table lines align structurally, not by the monotonic
+	// word pointer (v2.6.1): a rendered table interleaves
+	// its cells line by line while the source rows are
+	// whole, so cell words fall behind the pointer, the
+	// unmatched streak widens the match window, and an
+	// identical phrase later in the document (a details
+	// answer repeating the table's wording) steals the
+	// pointer — dragging the source map, and with it the
+	// details fold stops, into the middle of the table.
+	// Each rendered table line maps to the source row its
+	// words best overlap; the pointer advances past that
+	// row and never rewinds.
+	rowWords := map[int]map[string]bool{}
+	for ln := seg.srcLo; ln <= seg.srcHi && ln < len(substLines); ln++ {
+		if ln < 0 || !tableRowLine(substLines[ln]) {
+			continue
+		}
+		set := map[string]bool{}
+		for _, tok := range tokenizeWords(substLines, ln, ln) {
+			set[tok.word] = true
+		}
+		rowWords[ln] = set
+	}
+	// First source token index past each line, for pointer
+	// advancement after a table row.
+	pastLine := map[int]int{}
+	for i, tok := range src {
+		pastLine[tok.line] = i + 1
+	}
+	tableLineRow := map[int]int{} // rendered line -> source row, -1 none
+	lastTableRenLine, lastTableRow := -10, -1
+	rowForTableLine := func(line, pointerLine int) int {
+		if row, ok := tableLineRow[line]; ok {
+			return row
+		}
+		row := -1
+		if len(rowWords) > 0 && line >= 0 && line < len(plainLines) &&
+			strings.Contains(plainLines[line], "┃") {
+			words := tokenizeWords(plainLines, line, line)
+			scores := map[int]int{}
+			best := 0
+			for ln, set := range rowWords {
+				score := 0
+				for _, w := range words {
+					if set[w.word] {
+						score++
+					}
+				}
+				scores[ln] = score
+				if score > best {
+					best = score
+				}
+			}
+			if best > 0 {
+				// A line continuing the previous rendered
+				// table line belongs to the same table:
+				// its row is the previous row or one of
+				// the next few source lines, even when a
+				// repeated identical table later in the
+				// document scores the same.
+				if lastTableRow >= 0 && line-lastTableRenLine <= 2 {
+					for ln := lastTableRow; ln <= lastTableRow+3; ln++ {
+						if scores[ln] == best {
+							row = ln
+							break
+						}
+					}
+				}
+				if row < 0 {
+					// First line of a table: among equal
+					// scores prefer the first row at or
+					// after the pointer, else the last
+					// row before it — never the
+					// document's first identical table.
+					for ln, score := range scores {
+						if score != best {
+							continue
+						}
+						switch {
+						case row < 0:
+							row = ln
+						case ln >= pointerLine && row < pointerLine:
+							row = ln
+						case ln >= pointerLine && row >= pointerLine && ln < row:
+							row = ln
+						case ln < pointerLine && row < pointerLine && ln > row:
+							row = ln
+						}
+					}
+				}
+			}
+		}
+		tableLineRow[line] = row
+		if row >= 0 {
+			lastTableRenLine, lastTableRow = line, row
+		}
+		return row
 	}
 	// Match window (v2.5.1): a rendered word's source origin
 	// is almost always within a few dozen source words of
@@ -157,6 +270,18 @@ func alignSegment(out []srcRange, plainLines []string, seg renderedSegment, subs
 	sIdx := 0
 	unmatched := 0
 	for ri, rt := range ren {
+		pointerLine := seg.srcHi + 1
+		if sIdx < len(src) {
+			pointerLine = src[sIdx].line
+		}
+		if row := rowForTableLine(rt.line, pointerLine); row >= 0 {
+			out[rt.line] = toOrig(row, row)
+			if past := pastLine[row]; past > sIdx {
+				sIdx = past
+			}
+			unmatched = 0
+			continue
+		}
 		window := 48 << min(unmatched/12, 3)
 		best, bestScore, bestAdj := -1, -1, -100
 		for j := sIdx; j < len(src) && j < sIdx+window; j++ {
