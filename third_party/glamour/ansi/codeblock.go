@@ -132,6 +132,53 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 		style = styles.Get(rules.Theme)
 	}
 
+	// Code block background (fork v2.2.6): a stylesheet
+	// background — chroma.background.background_color, or
+	// the code_block block's own background_color — never
+	// reached the terminal. Chroma's terminal formatters
+	// deliberately clear the Background pseudo-token before
+	// formatting, and the block primitive styles only the
+	// prefix/suffix, not the highlighted text. Propagate
+	// the effective background into every token entry that
+	// does not set its own, so it survives formatting.
+	// Stylesheets setting neither background render
+	// byte-identically to upstream.
+	if style != nil {
+		bg := rules.BackgroundColor
+		if rules.Chroma != nil && rules.Chroma.Background.BackgroundColor != nil {
+			bg = rules.Chroma.Background.BackgroundColor
+		}
+		if bg != nil {
+			if colour := chroma.ParseColour(*bg); colour.IsSet() {
+				builder := style.Builder()
+				types := append(style.Types(), chroma.Text)
+				for _, tt := range types {
+					if tt == chroma.Background {
+						continue
+					}
+					entry := builder.Get(tt)
+					// Get inherits the Background entry, so
+					// an unset own background still reports
+					// the inherited one; only a token whose
+					// resolved background differs from the
+					// effective one carries its own. With a
+					// theme (no chroma section) the differing
+					// background is the theme's ground, which
+					// the stylesheet's explicit outer
+					// background overrides.
+					if rules.Chroma != nil && entry.Background.IsSet() && entry.Background != colour {
+						continue
+					}
+					entry.Background = colour
+					builder.AddEntry(tt, entry)
+				}
+				if built, err := builder.Build(); err == nil {
+					style = built
+				}
+			}
+		}
+	}
+
 	iw := NewIndentWriter(w, int(indentation+margin)+e.SectionIndent, func(_ io.Writer) {
 		_, _ = renderText(w, bs.Current().Style.StylePrimitive, " ")
 	})

@@ -68,6 +68,19 @@ them in the renderer. Newlines in the code are always respected, wrapped
 continuation lines carry a `↳ ` marker, and a stylesheet without `wrap`
 renders byte-identically to upstream.
 
+**v2.2.6** is a fix release for zogg v2.6.2, with no new options: a code
+block background in the stylesheet — `code_block.background_color` or
+`code_block.chroma.background.background_color` — now reaches the rendered
+code. Chroma's terminal formatters deliberately clear the Background
+pseudo-token before formatting, and the block primitive styles only the
+prefix/suffix, so neither background ever appeared; the effective
+background is now propagated into every token entry that does not set its
+own (an explicit outer background also overrides a theme's ground). A
+stylesheet setting neither background renders byte-identically to
+upstream; the built-in styles set a chroma background, so their code
+blocks gain the ground their style always specified, and the goldens
+moved accordingly.
+
 Contents:
 
 1. [Options](#options)

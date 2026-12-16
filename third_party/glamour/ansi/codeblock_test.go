@@ -84,3 +84,54 @@ func TestCodeBlockChromaStyleBadColor(t *testing.T) {
 		})
 	}
 }
+
+// TestCodeBlockBackgroundApplied (fork v2.2.6): a stylesheet
+// code block background — outer background_color and
+// chroma.background.background_color — reaches the rendered
+// code lines. Chroma's terminal formatters clear the
+// Background pseudo-token, so the background must be
+// propagated into the token entries.
+func TestCodeBlockBackgroundApplied(t *testing.T) {
+	bg := "#f3f3f3"
+	// terminal256 writes #f3f3f3 as background color 255.
+	for _, tc := range []struct {
+		name  string
+		style func() StyleConfig
+	}{
+		{"chroma background", func() StyleConfig {
+			s := chromaTestStyle("#d0d0d0")
+			s.CodeBlock.Chroma.Background.BackgroundColor = &bg
+			return s
+		}},
+		{"outer background", func() StyleConfig {
+			s := chromaTestStyle("#d0d0d0")
+			s.CodeBlock.BackgroundColor = &bg
+			return s
+		}},
+		{"outer background with theme", func() StyleConfig {
+			var s StyleConfig
+			s.CodeBlock.Theme = "dracula"
+			s.CodeBlock.BackgroundColor = &bg
+			return s
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := renderCodeBlock(tc.style())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got, "48;5;255") {
+				t.Errorf("no background SGR 48;5;255 in %q", got)
+			}
+		})
+	}
+
+	// No background in the stylesheet: none invented.
+	got, err := renderCodeBlock(chromaTestStyle("#d0d0d0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got, "48;") {
+		t.Errorf("background SGR invented in %q", got)
+	}
+}

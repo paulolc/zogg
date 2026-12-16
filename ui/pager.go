@@ -2328,6 +2328,10 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 			// rendered diagrams clear the whole
 			// code_block style, wrap included.
 			glamour.WithCodeBlockWrapWidths(bodyWidth, wideWidth),
+			// Truecolor chroma (v2.6.2): stylesheet hex
+			// colours render as authored (48;2;…), not
+			// quantised to the 256-colour palette.
+			glamour.WithChromaFormatter("terminal16m"),
 		}
 		if sectionIndent {
 			// Zero selects the fork's default step of 3, cap 12; the

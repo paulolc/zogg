@@ -20,12 +20,10 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 16, 2026 queue, fold stops inside
-  tables/lists, walked-link highlight, paragraph collapse
-  scope and code block style/wrap, was delivered in
-  v2.6.1 on Paulo's explicit notice the same day; see
-  "Fixes and small adjustments — v2.6.1" under Already
-  implemented.)
+- (empty — the Dec 16, 2026 item, code block
+  background_color not applied, was delivered in v2.6.2 on
+  Paulo's explicit notice the same day; see "Fixes and
+  small adjustments — v2.6.2" under Already implemented.)
 
 ## Contents
 
@@ -1807,6 +1805,23 @@ source line through the source map, frontmatter lines
 accounted; proportional position when no source map.
 Leaving restores the rendered position exactly, no reverse
 mapping.
+
+### Fixes and small adjustments — v2.6.2
+
+Delivered Dec 16, 2026 on Paulo's explicit notice, from the
+next-patch-release queue (fixes/adjustments, no B numbers).
+Glamour fork v2.2.6 vendored.
+
+**Code block background_color.** Neither
+`code_block.background_color` nor
+`chroma.background.background_color` reached the render:
+chroma's terminal formatters clear the Background
+pseudo-token, and the block primitive styles only the
+prefix/suffix. The fork now propagates the effective
+background into every token entry without its own; the
+pager renders chroma in truecolor (`terminal16m`), so
+stylesheet hex colours appear as authored. Mermaid
+exemption unchanged.
 
 ### Fixes and small adjustments — v2.6.1
 

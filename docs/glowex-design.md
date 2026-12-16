@@ -2489,3 +2489,30 @@ fork (v2.2.5): the style field plus
 rendered line widths; zogg computes them per segment
 (column width / terminal edge, less centring margin and
 segment indent).
+
+## v2.6.2 — code block background
+
+Patch release built Dec 16, 2026 on Paulo's explicit notice.
+Glamour fork v2.2.6 vendored.
+
+**Code block background_color (bug).** Paulo's style set
+`code_block.background_color: "#f3f3f3"` and
+`chroma.background.background_color: "#f3f3f3"`; the rendered
+YAML block kept the terminal black ground, confirmed after
+restart. Root cause in the fork's code block render: chroma's
+terminal formatters (`terminal256`, `terminal16m`)
+deliberately clear the Background pseudo-token before
+formatting, so a background set only there is discarded, and
+the code_block block primitive styles only the
+prefix/suffix, never the highlighted text. Fix (fork
+v2.2.6): the effective background — chroma.background first,
+else the outer background_color — is propagated into every
+chroma token entry that does not set its own; an explicit
+outer background also overrides a theme's ground. A
+stylesheet setting neither background renders as before;
+built-in styles set a chroma background, so their code
+blocks gain the specified ground. The pager also selects
+the `terminal16m` chroma formatter (v2.6.2), so stylesheet
+hex colours render truecolor as authored instead of
+quantised to 256 colours. Externally rendered diagrams
+(mermaid) remain exempt from the code_block style.
