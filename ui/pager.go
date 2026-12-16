@@ -116,10 +116,11 @@ type pagerModel struct {
 	currentDocument markdown
 
 	// zogg link state for the rendered document.
-	links        []docLink
-	anchors      map[string]int
-	selIdx       int // selected link index, -1 for none
-	cleanContent string
+	links         []docLink
+	linkUnderline bool // stylesheet link underline (v2.6.0)
+	anchors       map[string]int
+	selIdx        int // selected link index, -1 for none
+	cleanContent  string
 
 	// Horizontal panning (design B9): hoff is the live pan
 	// offset in cells; maxLineWidth is the widest rendered
@@ -264,6 +265,7 @@ func newPagerModel(common *commonModel) pagerModel {
 
 	m := pagerModel{
 		common:        common,
+		linkUnderline: utils.LinkUnderline(common.cfg.GlamourStyle),
 		state:         pagerStateBrowse,
 		viewport:      vp,
 		selIdx:        -1,
@@ -669,7 +671,7 @@ func (m *pagerModel) refreshContent() {
 	s := m.cleanContent
 	var styled []fragStyle
 	if len(m.links) > 0 {
-		styled = append(styled, linkFragStyles(m.links, m.selIdx)...)
+		styled = append(styled, linkFragStyles(m.links, m.selIdx, m.linkUnderline)...)
 	}
 	// Search occurrences (design B15) paint under the text
 	// selection, which is appended after them and wins
@@ -1537,7 +1539,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				cmds = append(cmds, m.copySelectionSource())
 			}
 
-		case "r":
+		case "r", "f5", "ctrl+r":
 			// Reloading a remote document re-fetches and
 			// re-converts it, bypassing the cache (design B3).
 			if m.remoteBase != "" {
@@ -1586,9 +1588,10 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			m.enterSourceView()
 			return m, nil
 
-		case "x", "z", "X", "Z":
+		case "x", "z", "X", "Z", "C", "E":
 			// Fold keys (design B2): x/z act on the selected
-			// fold indicator, X/Z on the whole document.
+			// fold indicator, X/Z at its level within the
+			// parent, E/C on the whole document.
 			if m.foldKeyAction(msg.String()) {
 				return m, tea.ClearScreen
 			}
@@ -2126,7 +2129,7 @@ func (m pagerModel) helpView() (s string) {
 		"G/end   go to bottom",
 		"c       copy contents",
 		"e       edit this document",
-		"r       reload this document",
+		"r/F5    reload this document",
 		"esc     previous page (history)",
 		"q       exit",
 	}
@@ -2154,7 +2157,8 @@ func (m pagerModel) helpView() (s string) {
 	s += "/        search              " + "n/N      next/previous match" + "\n"
 	s += "o        open path or URL    " + "tab      complete (in dialog)" + "\n"
 	s += "Y        copy source         " + "shift+drag-release copy source" + "\n"
-	s += "x/z      expand/collapse in section  " + "X/Z  expand/collapse all folds" + "\n"
+	s += "x/z      expand/collapse in section  " + "X/Z  expand/collapse level in parent\n" +
+		"E/C      expand/collapse all folds" + "\n"
 
 	s = indent(s, 2)
 
@@ -2248,6 +2252,13 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	var detailsRegions []detailsRegionSrc
 	if !isCode {
 		markdown, detailsMap, detailsRegions = transformDetails(markdown)
+	}
+
+	// Wikilinks become standard Markdown links (design B23),
+	// resolved against the document; line-preserving, so the
+	// source map still addresses the original text.
+	if !isCode {
+		markdown = m.transformWikilinks(markdown)
 	}
 
 	// Mermaid blocks are rendered by the external renderer before

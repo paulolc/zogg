@@ -131,6 +131,19 @@ func DocumentMargin(style string) (int, error) {
 	return int(*cfg.Document.Margin), nil //nolint:gosec // style margins are small
 }
 
+// LinkUnderline reports whether links carry the resting
+// underline (v2.6.0): true unless the style's link block sets
+// "underline": false explicitly. Absent or true keeps the
+// underline affordance; a stylesheet that turns it off is
+// respected by the pager painting.
+func LinkUnderline(style string) bool {
+	cfg, err := styleConfigFor(style, false)
+	if err != nil {
+		return true
+	}
+	return cfg.Link.Underline == nil || *cfg.Link.Underline
+}
+
 // HeadingUpperFlags resolves the style the pager renders with and
 // reports, for heading levels 1–6 (indexed by level; index 0 is
 // unused), whether that level's text is rendered in ALL CAPS.

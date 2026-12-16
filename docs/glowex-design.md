@@ -2400,3 +2400,41 @@ children as they were); top-level paragraphs are fold
 stops, collapsing one hiding everything after it until the
 end of its section; a collapsed region carries a separator
 line below it instead of the v2.5.0 box.
+
+## v2.6.0 — wikilinks (B23) and the Dec 15–16 queue
+
+Minor release built Dec 16, 2026 on Paulo's explicit notice:
+everything in the patch queue plus B23 wikilinks support.
+
+**B23 wikilinks.** `[[target]]`, `[[target|display]]`,
+`[[target#heading]]`, `[[#heading]]` and `![[file]]` embeds
+are rewritten to standard Markdown links/images before
+rendering (ui/wikilinks.go), line-preserving so the source
+map and source copy keep addressing the original text; they
+walk, click, underline and report the resolved destination
+in the status bar like authored links. Display defaults to
+the target (with `› heading` when an anchor is present);
+the alias wins. Resolution: target as a path relative to
+the document's directory, `.md` appended when extensionless;
+failing that, a recursive search of the document directory
+tree for `<basename>.md`, exact name then case-insensitive,
+shallowest winning, shell confinement respected. Remote
+documents resolve as a relative URL path. A broken target
+stays a link to the authored path; following it reports
+"Cannot open …" without navigating. Fenced code and code
+spans are untouched. Precedence: a wikilink is an explicit
+link, so its text is excluded from implicit (F0) and
+reference-definition (B5) matching.
+
+**Queue.** F5 and Ctrl+R reload like `r` (and refresh the
+listing). `README.md` loads as history root when no
+`index.md` exists; index has priority. The Open dialog
+input sits in a pill box at fixed dialog width and scrolls
+horizontally; the dialog no longer expands with the string.
+Fold keys: `C` collapses all document folds (old `Z`), `E`
+expands all (old `X`); `Z`/`X` collapse/expand all sections
+at the selected header level within the parent section
+only, children's states untouched (with no indicator
+selected, the heading governing the view top is used). A
+stylesheet `"link": {"underline": false}` removes the
+resting link underline; the walk mark stays reverse video.

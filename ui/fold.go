@@ -15,8 +15,10 @@ import (
 // hidden at rest and is a stop in the navigation walk:
 // walking onto it shows it in reverse video, Enter toggles.
 // x expands all folds inside the selected section, z
-// collapses all folds below it; X/Z expand/collapse every
-// fold in the document. A collapsed region carries the
+// collapses all folds below it; E/C expand/collapse every
+// fold in the document; X/Z expand/collapse all sections
+// at the selected header level within the parent section
+// only, children keeping their state (v2.6.0). A collapsed region carries the
 // hidden-line count and a separator line below it (v2.5.1;
 // the v2.5.0 box is gone), and the indicator glyphs are
 // -/+ (unfolded/folded). Paragraphs are foldable too
@@ -541,24 +543,65 @@ func (m *pagerModel) toggleFold(key string) {
 	}
 }
 
-// foldKeyAction implements x/z on the selected indicator
-// and X/Z anywhere (design B2). x expands the selected
-// section and every fold inside it; z collapses every fold
-// below the selected heading — its descendant folds, not
-// the section itself. X expands all document folds; Z
-// collapses all.
+// foldKeyAction implements the fold keys (design B2):
+// x expands the selected section and every fold inside it;
+// z collapses every fold below the selected heading — its
+// descendant folds, not the section itself. E/C expand/
+// collapse every fold in the document (v2.6.0; C took over
+// the old Z, E the old X). X/Z expand/collapse all sections
+// at the selected header level within the parent section
+// only — at H2, all H2 sections under the same H1, not H2s
+// under other H1s — without changing children's collapse
+// status.
 func (m *pagerModel) foldKeyAction(key string) bool {
 	switch key {
-	case "X", "Z":
+	case "E", "C":
 		changes := map[string]bool{}
 		for _, f := range m.foldables {
-			changes[f.key] = key == "Z"
+			changes[f.key] = key == "C"
 		}
 		anchor := ""
 		if f, ok := m.selectedFold(); ok {
 			anchor = f.key
 		}
 		m.setFolds(changes, anchor)
+		return true
+	case "X", "Z":
+		f, ok := m.selectedFold()
+		if !ok || f.kind != foldHeading {
+			// No heading indicator selected: act on the
+			// heading governing the top of the view.
+			f, ok = m.governingHeadingFold()
+			if !ok {
+				return false
+			}
+		}
+		// Parent section: nearest preceding heading of a
+		// higher level; its end bounds the sibling set.
+		parentEnd := int(^uint(0) >> 1)
+		for _, g := range m.foldables {
+			if g.kind == foldHeading && g.level < f.level &&
+				g.headLine < f.headLine && f.headLine <= g.end {
+				if g.end < parentEnd {
+					parentEnd = g.end
+				}
+			}
+		}
+		changes := map[string]bool{}
+		for _, g := range m.foldables {
+			if g.kind == foldHeading && g.level == f.level &&
+				g.headLine <= parentEnd {
+				// Same level and inside the parent: a
+				// sibling. Headings before the parent
+				// cannot share the level inside its
+				// range unless the parent is the
+				// document itself.
+				if parentEnd == int(^uint(0)>>1) || g.headLine > parentStart(m, f) {
+					changes[g.key] = key == "Z"
+				}
+			}
+		}
+		m.setFolds(changes, f.key)
 		return true
 	case "x", "z":
 		f, ok := m.selectedFold()
@@ -579,6 +622,54 @@ func (m *pagerModel) foldKeyAction(key string) bool {
 		return true
 	}
 	return false
+}
+
+// parentStart is the head line of f's parent heading, or -1
+// when f is at the top level.
+func parentStart(m *pagerModel, f foldable) int {
+	start := -1
+	bestLevel := -1
+	for _, g := range m.foldables {
+		if g.kind == foldHeading && g.level < f.level &&
+			g.headLine < f.headLine && f.headLine <= g.end &&
+			g.level > bestLevel {
+			bestLevel = g.level
+			start = g.headLine
+		}
+	}
+	return start
+}
+
+// governingHeadingFold is the foldable heading governing the
+// top visible line, for X/Z with no indicator selected.
+func (m *pagerModel) governingHeadingFold() (foldable, bool) {
+	top := m.viewport.YOffset()
+	canon := -1
+	if top >= 0 && top < len(m.dispToCanon) {
+		canon = m.dispToCanon[top]
+	}
+	var best foldable
+	found := false
+	for _, f := range m.foldables {
+		if f.kind != foldHeading {
+			continue
+		}
+		if canon >= 0 && f.headLine <= canon && canon <= f.end {
+			if !found || f.level > best.level {
+				best, found = f, true
+			}
+		}
+	}
+	if found {
+		return best, true
+	}
+	// Above the first heading: the first heading foldable.
+	for _, f := range m.foldables {
+		if f.kind == foldHeading {
+			return f, true
+		}
+	}
+	return foldable{}, false
 }
 
 // revealCanonLine unfolds every folded region whose body

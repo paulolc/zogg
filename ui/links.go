@@ -1087,12 +1087,12 @@ func highlightLink(content string, link docLink) string {
 // parameter 5 is applied on its own, which is the blink attribute, and
 // the links flash. A plain underline takes the link text's colour.
 func styleLinks(content string, links []docLink, sel int) string {
-	return applyFragStyles(content, linkFragStyles(links, sel))
+	return applyFragStyles(content, linkFragStyles(links, sel, true))
 }
 
 // linkFragStyles returns the styled fragments for the link painting:
 // every link underlined, the selected one additionally reversed.
-func linkFragStyles(links []docLink, sel int) []fragStyle {
+func linkFragStyles(links []docLink, sel int, underline bool) []fragStyle {
 	ulOn := "\x1b[4m"
 	ulOff := "\x1b[24m"
 	styled := make([]fragStyle, 0, len(links))
@@ -1114,8 +1114,17 @@ func linkFragStyles(links []docLink, sel int) []fragStyle {
 			}
 			continue
 		} else if i == sel {
-			on = revVideoOn + ulOn
-			off = ulOff + revVideoOff
+			// Walk mark is reverse video; the resting
+			// underline joins it only when the style
+			// allows underline (v2.6.0).
+			if underline {
+				on = revVideoOn + ulOn
+				off = ulOff + revVideoOff
+			} else {
+				on, off = revVideoOn, revVideoOff
+			}
+		} else if !underline {
+			continue
 		}
 		for _, f := range l.frags {
 			styled = append(styled, fragStyle{frag: f, on: on, off: off})

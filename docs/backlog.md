@@ -20,11 +20,13 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 14, 2026 queue, inline details, source
-  entry position, fold icons, collapse grouping, paragraph
-  folding and separator line, was delivered in v2.5.1 on
-  Paulo's explicit notice the same day; see "Fixes and
-  small adjustments — v2.5.1" under Already implemented.)
+- (empty — the Dec 15–16, 2026 queue, F5/Ctrl+R reload,
+  README default, Open dialog pill box, C/Z/E/X fold keys
+  and link underline style, was delivered in v2.6.0 with
+  B23 wikilinks on Paulo's explicit notice Dec 16, 2026;
+  see "Fixes and small adjustments — v2.6.0" under Already
+  implemented. The Dec 15 collapsing/expanding placeholder
+  was superseded by the C/Z/E/X item.)
 
 ## Contents
 
@@ -105,10 +107,15 @@ Already implemented:
 - **B2 — Collapsible sections:** every heading, every
   `<details>` region (inline too) and every paragraph
   folds; the fold indicator is a hidden walk stop
-  (`-`/`+`), Enter toggles, x/z/X/Z expand/collapse,
-  collapsed regions carry a hidden-line count and a
-  separator line below, navbar minus, navigation reveals,
-  copy takes full contents (v2.5.0; v2.5.1 adjustments).
+  (`-`/`+`), Enter toggles, x/z inside/below, X/Z at level
+  within parent, E/C whole document, collapsed regions
+  carry a hidden-line count and a separator line below,
+  navbar minus, navigation reveals, copy takes full
+  contents (v2.5.0; v2.5.1 adjustments; keys v2.6.0).
+- **B23 — Wikilinks:** `[[target]]`, `[[target|display]]`,
+  `[[target#heading]]`, `[[#heading]]`, `![[file]]` embeds
+  as walkable links, resolved relative to the document
+  then by directory-tree search (v2.6.0).
 - **Default terminal colour for chrome and headers** (fix,
   v2.4.5): the "Table of Contents" title, navbar mouseover,
   open/close arrow, first breadcrumb and uppercase headers
@@ -1802,6 +1809,30 @@ accounted; proportional position when no source map.
 Leaving restores the rendered position exactly, no reverse
 mapping.
 
+### Fixes and small adjustments — v2.6.0
+
+Delivered Dec 16, 2026 on Paulo's explicit notice, with
+B23 wikilinks, as a minor release.
+
+**F5 / Ctrl+R reload.** Same as `r`; in the listing they
+refresh it.
+
+**README.md directory default.** Loads as history root
+when no `index.md`; index has priority.
+
+**Open dialog input pill box.** Rounded pill box around
+the input at fixed dialog width; long input scrolls
+horizontally, the dialog does not expand.
+
+**Collapse/expand keys C/Z/E/X.** C collapses all document
+folds (old Z), E expands all (old X); Z/X collapse/expand
+all sections at the selected header level within the
+parent section only, children untouched.
+
+**Link underline style respected.** Stylesheet
+`"link": {"underline": false}` removes the resting
+underline; walk mark remains reverse video.
+
 ### Fixes and small adjustments — v2.5.1
 
 Delivered Dec 14, 2026 on Paulo's explicit notice, from the
@@ -1900,4 +1931,25 @@ unaffected; scroll/selection never point inside. **Copy
 copies the full contents of selected collapsed sections**
 — selecting across a folded heading copies its hidden
 content too, rendered and source forms alike.
+
+
+### B23 — Wikilinks (`[[double brackets]]`)
+
+Status: done (v2.6.0, Dec 16, 2026, on Paulo's explicit
+notice; readings settled at build time and recorded here).
+
+`[[target]]`, `[[target|display]]`, `[[target#heading]]`,
+`[[#heading]]` and `![[file]]` embeds are rewritten to
+standard Markdown links/images before rendering,
+line-preserving; display defaults to the target (`›
+heading` appended with an anchor), alias wins. Resolution:
+relative to the document's directory, `.md` appended when
+extensionless; failing that, recursive directory-tree
+search for `<basename>.md`, exact then case-insensitive,
+shallowest winning, shell confinement respected; remote
+documents resolve as a relative URL path. Broken targets
+stay links; following reports "Cannot open …". Code spans
+and fences untouched. A wikilink is an explicit link: its
+text is excluded from implicit and reference-definition
+matching.
 

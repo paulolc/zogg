@@ -18,9 +18,14 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
 ## What it does
 
 - Opens a file, a directory (file listing), a URL, or piped Markdown.
-  With no argument it resumes the previous session, history included.
+  With no argument it resumes the previous session, history included;
+  a start directory's `index.md` (else `README.md`) loads as the
+  history root. `r`, F5 or Ctrl+R reloads the document.
 - Links are first-class: inline, reference, autolink, implicit
-  (filesystem-derived) and reference-definition links are all walkable;
+  (filesystem-derived), reference-definition and wikilinks
+  (`[[target]]`, `[[target|display]]`, `[[target#heading]]`,
+  `[[#heading]]`, `![[file]]` embeds — resolved relative to the
+  document, then by searching its directory tree) are all walkable;
   `#anchor` links jump within the document, relative links open the
   target document, and http(s) links load in the pager — HTML converted
   to Markdown by an external converter you configure.
@@ -37,8 +42,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   (inline too) and every paragraph folds. The fold indicator
   (`-`/`+`) is a hidden stop in the cursor-key walk (reverse video
   when selected); Enter toggles it, `x`/`z` expand/collapse inside
-  the selected section, `X`/`Z` expand/collapse the whole
-  document. Collapsed regions carry a hidden-line count and a
+  the selected section, `X`/`Z` expand/collapse all sections at
+  the selected level within its parent, `E`/`C` expand/collapse
+  the whole document. Collapsed regions carry a hidden-line count and a
   separator line below, and folded sections are marked `-` in the
   table of contents; navigation into folded content reveals it,
   and copying a selection over a collapsed section copies its

@@ -328,31 +328,39 @@ func newModel(cfg Config, content string) tea.Model {
 		return m
 	}
 	if info.IsDir() {
-		// index.md as the history root (v2.4.6): with no
-		// resumed document (handled above), a start
-		// directory containing an index.md opens it as the
-		// first history stop; the file browser shows only
-		// when no file is loaded. Esc from the root reaches
-		// the listing as from any oldest stop. Shell
-		// confinement applies to the index as to any file.
-		index := filepath.Join(path, "index.md")
-		if cfg.servedPath(index) {
-			if data, err := os.ReadFile(index); err == nil {
-				if idxInfo, err := os.Stat(index); err == nil && !idxInfo.IsDir() {
-					note := index
-					if path == "." {
-						note = "index.md"
-					}
-					m.state = stateShowDocument
-					m.pager.currentDocument = markdown{
-						localPath: index,
-						Note:      note,
-						Body:      string(utils.RemoveFrontmatter(data)),
-						Modtime:   idxInfo.ModTime(),
-					}
-					return m
-				}
+		// index.md/README.md as the history root (v2.4.6;
+		// README v2.6.0, index priority): with no resumed
+		// document (handled above), a start directory
+		// containing one opens it as the first history
+		// stop; the file browser shows only when no file
+		// is loaded. Esc from the root reaches the listing
+		// as from any oldest stop. Shell confinement
+		// applies to it as to any file.
+		for _, name := range []string{"index.md", "README.md"} {
+			index := filepath.Join(path, name)
+			if !cfg.servedPath(index) {
+				continue
 			}
+			data, err := os.ReadFile(index)
+			if err != nil {
+				continue
+			}
+			idxInfo, err := os.Stat(index)
+			if err != nil || idxInfo.IsDir() {
+				continue
+			}
+			note := index
+			if path == "." {
+				note = name
+			}
+			m.state = stateShowDocument
+			m.pager.currentDocument = markdown{
+				localPath: index,
+				Note:      note,
+				Body:      string(utils.RemoveFrontmatter(data)),
+				Modtime:   idxInfo.ModTime(),
+			}
+			return m
 		}
 		m.state = stateShowStash
 	} else {
@@ -495,7 +503,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// history Previous there, and the pager asks to return
 			// to the listing via exitPagerMsg at the oldest stop
 			// (design B6). Fall through to the pager routing below.
-		case "r":
+		case "r", "f5", "ctrl+r":
 			var cmd tea.Cmd
 			if m.state == stateShowStash {
 				// pass through all keys if we're editing the filter

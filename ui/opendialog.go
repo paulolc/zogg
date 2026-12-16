@@ -639,14 +639,21 @@ func (m model) openDialogModal() []string {
 	const title = "OPEN"
 	sugg := openSuggestions(m.common.cfg, st.baseDir,
 		st.input.Value(), m.common.openHistory)
-	desired := min(max(runewidth.StringWidth(st.input.Value())+1, 48), 64)
-	for _, c := range sugg {
-		desired = max(desired,
-			min(runewidth.StringWidth(c)+2, 64))
+	// Fixed dialog width (v2.6.0): the input sits in a pill
+	// box and scrolls horizontally; neither it nor the
+	// dialog expands with the string length.
+	inner := modalInnerWidth(m.common.width, 56, title)
+	st.input.SetWidth(max(inner-4, 1))
+	pillTop := "╭" + strings.Repeat("─", max(inner-2, 0)) + "╮"
+	pillBot := "╰" + strings.Repeat("─", max(inner-2, 0)) + "╯"
+	if inner < 2 {
+		pillTop, pillBot = "╭", "╰"
 	}
-	inner := modalInnerWidth(m.common.width, desired, title)
-	st.input.SetWidth(max(inner-1, 1))
-	body := []modalRow{modalRow(st.input.View())}
+	body := []modalRow{
+		modalRow(pillTop),
+		modalRow("│ " + st.input.View() + " │"),
+		modalRow(pillBot),
+	}
 	if st.err != "" {
 		body = append(body, modalRow(fitModalText(st.err, inner)))
 	}
@@ -676,8 +683,9 @@ func (m model) openDialogModal() []string {
 // click refocuses the input. It returns the command to run
 // and whether a repaint is needed (the box may shrink).
 // The geometry mirrors overlayModal's centring of
-// openDialogModal's box: top border, blank, input, optional
-// error row, then the dropdown rows.
+// openDialogModal's box: top border, blank, the input pill
+// box (three rows), optional error row, then the dropdown
+// rows.
 func (m *model) openDialogClick(x, y int) (tea.Cmd, bool) {
 	st := m.openDlg
 	box := m.openDialogModal()
@@ -687,7 +695,7 @@ func (m *model) openDialogClick(x, y int) (tea.Cmd, bool) {
 	}
 	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
 	boxW := ansi.PrintableRuneWidth(box[0])
-	if y == boxY+2 && x > boxX && x < boxX+boxW {
+	if y >= boxY+2 && y <= boxY+4 && x > boxX && x < boxX+boxW {
 		st.focusInput()
 		return nil, false
 	}
@@ -696,7 +704,7 @@ func (m *model) openDialogClick(x, y int) (tea.Cmd, bool) {
 	if len(sugg) == 0 {
 		return nil, false
 	}
-	firstRow := boxY + 3 // top border, blank, input
+	firstRow := boxY + 5 // top border, blank, pill box
 	if st.err != "" {
 		firstRow++
 	}

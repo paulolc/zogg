@@ -159,18 +159,18 @@ func TestFoldDetailsDefaultAndToggle(t *testing.T) {
 	}
 }
 
-func TestFoldKeysXZ(t *testing.T) {
+func TestFoldKeysCE(t *testing.T) {
 	m := renderTocPager(t, foldBody, 200, 40)
-	// Z collapses all heading folds; X expands all.
-	m, _ = m.update(tea.KeyPressMsg{Code: 'Z', Text: "Z"})
+	// C collapses all folds; E expands all (v2.6.0).
+	m, _ = m.update(tea.KeyPressMsg{Code: 'C', Text: "C"})
 	plain := dispPlain(m)
 	if strings.Contains(plain, "Alpha body one") || strings.Contains(plain, "Beta body") {
-		t.Error("Z did not collapse all")
+		t.Error("C did not collapse all")
 	}
-	m, _ = m.update(tea.KeyPressMsg{Code: 'X', Text: "X"})
+	m, _ = m.update(tea.KeyPressMsg{Code: 'E', Text: "E"})
 	plain = dispPlain(m)
 	if !strings.Contains(plain, "Alpha body one") || !strings.Contains(plain, "Details body secret") {
-		t.Error("X did not expand all")
+		t.Error("E did not expand all")
 	}
 	// z on Alpha collapses folds below (Alpha Sub), not Alpha.
 	selectFold(t, &m, "Alpha")
@@ -192,7 +192,7 @@ func TestFoldKeysXZ(t *testing.T) {
 
 func TestFoldAnchorAndSearchReveal(t *testing.T) {
 	m := renderTocPager(t, foldBody, 200, 40)
-	m, _ = m.update(tea.KeyPressMsg{Code: 'Z', Text: "Z"})
+	m, _ = m.update(tea.KeyPressMsg{Code: 'C', Text: "C"})
 	// Anchor into folded Alpha Sub reveals the chain.
 	if _, ok := m.jumpToAnchor("alpha-sub"); !ok {
 		t.Fatal("anchor jump failed")
@@ -201,7 +201,7 @@ func TestFoldAnchorAndSearchReveal(t *testing.T) {
 		t.Error("anchor jump did not reveal folded section")
 	}
 	// Search for text inside a folded section reveals on jump.
-	m, _ = m.update(tea.KeyPressMsg{Code: 'Z', Text: "Z"})
+	m, _ = m.update(tea.KeyPressMsg{Code: 'C', Text: "C"})
 	m.openSearch()
 	for _, r := range "Beta body" {
 		m.searchKey(tea.KeyPressMsg{Code: r, Text: string(r)})
