@@ -81,6 +81,17 @@ upstream; the built-in styles set a chroma background, so their code
 blocks gain the ground their style always specified, and the goldens
 moved accordingly.
 
+**v2.2.7** is for zogg v2.7.0: a code block with a stylesheet
+background renders as a rounded-corner framed panel filled with that
+background, extending to the text body width when the renderer supplies
+it (`WithCodeBlockWrapWidths`), instead of a ground behind the glyphs
+only. No background, no frame: upstream rendering. The same release
+adds the `zogg_minimal_lexers` build tag: instead of chroma's full
+embedded registry it compiles a curated subset (yaml, json, toml, ini,
+xml, go, python, bash, markdown, diff, sql, rust, c, cpp, java,
+javascript, typescript, html, css, dockerfile, makefile) for
+small/embedded systems; unknown languages fall back to plain text.
+
 Contents:
 
 1. [Options](#options)

@@ -59,10 +59,13 @@ type Config struct {
 	// by main.
 	MermaidCacheDir string
 
-	// HTMLConverter is the external HTML-to-Markdown command
-	// (design B3): a full command line or a script path
-	// (v1.10.0), invoked with the page's final URL appended as
-	// the last argument and the HTML on stdin — so
+	// HTMLConverter selects HTML-to-Markdown conversion
+	// (design B3, B24): "native" converts in-process with
+	// readability extraction (the default when the config
+	// value is unset); any other non-empty value is an
+	// external command line or script path (v1.10.0),
+	// invoked with the page's final URL appended as the
+	// last argument and the HTML on stdin — so
 	// `mdream --origin` works unwrapped. Empty disables HTML
 	// loading (HTML links return to the OS opener); Markdown
 	// targets still load.

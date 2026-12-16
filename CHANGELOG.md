@@ -1,0 +1,369 @@
+# Changelog
+
+All notable changes to zogg (formerly glowex, a fork of Charm's
+glow). Versions follow semantic versioning. **Rule: this file is
+updated at every release, in the release commit** — features,
+fixes and adjustments alike, with backlog item numbers where they
+exist. Entries before v2.7.0 were reconstructed retroactively
+(Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
+and the git history.
+
+## v2.7.0 — 2026-12-16
+
+- **B24 native HTML conversion:** HTML pages convert in-process
+  (Mozilla Readability extraction via readeck/go-readability,
+  then html-to-markdown) when `html_converter` is unset or
+  `"native"`; an external converter command still wins when
+  configured, `""` disables HTML loading. Readability falls
+  back to full-page conversion when extraction yields too
+  little; frontmatter carries title/byline/source. Available in
+  shell mode whenever `shell_web` is on. No Node/mdream needed.
+- **B25 compile-time lexer subset:** `-tags zogg_minimal_lexers`
+  builds with a curated chroma lexer subset (yaml, json, toml,
+  ini, xml, go, python, bash, markdown, diff, sql, rust, c, cpp,
+  java, javascript, typescript, html, css, dockerfile,
+  makefile) instead of the full registry, for small/embedded
+  systems; default build unchanged. Glamour fork v2.2.7.
+- **Code block framed panel:** a code block with a stylesheet
+  background renders as a rounded-corner framed box filled with
+  that background to the frame, extending to the text body
+  width (fork v2.2.7).
+- **Reference definitions after a code block** render invisible
+  again and their labels are linkable, internal `#anchor`
+  destinations included. Root cause: a footnote-style line
+  elsewhere in the document poisoned the definitions block
+  appended to each render segment; only valid definitions are
+  collected now, and anchor-destination extra links are located
+  in the rendered text.
+- **Source tree cleanup:** all Go source moved under `src/`
+  (`src/` main package, `src/ui`, `src/utils`); build with
+  `go build -o zogg ./src`.
+- **CHANGELOG.md** added, retroactive to v1.2.0, with the
+  standing rule to update it at every release.
+
+## v2.6.2 — 2026-12-16
+
+- Code block `background_color` (outer and
+  `chroma.background`) now reaches the render: chroma's
+  terminal formatters clear the Background token, so the fork
+  (v2.2.6) propagates the effective background into every token
+  entry. Stylesheet hex colours render truecolor
+  (`terminal16m`) instead of quantised to 256 colours.
+
+## v2.6.1 — 2026-12-16
+
+- Fold stops no longer land mid-table/mid-list and cannot get
+  stuck uncollapsible: table lines align structurally to their
+  source row in the source map (a details answer repeating a
+  table's wording previously stole the alignment pointer).
+- Walked links in table cells show the reverse-video highlight
+  (fragment offsets recomputed in display coordinates).
+- Paragraph collapse affects only the current paragraph,
+  superseding the v2.5.1 collapse-to-section-end semantics.
+- `code_block` style observed when no external renderer handles
+  the fence (mermaid exempt); new style option
+  `"wrap": "body" | "wide" | "none"` (default `none`),
+  continuations marked `↳ `, newlines respected, left edge
+  aligned with the text body (fork v2.2.5).
+
+## v2.6.0 — 2026-12-16
+
+- **B23 wikilinks:** `[[target]]`, `[[target|display]]`,
+  `[[target#heading]]`, `[[#heading]]`, `![[file]]` embeds as
+  walkable links; resolution relative to the document, then
+  directory-tree search by basename; broken targets report on
+  follow.
+- F5 and Ctrl+R reload, same as `r`.
+- `README.md` loads by default as history root, `index.md`
+  taking priority.
+- Open dialog input in a pill box, fixed width, horizontal
+  scrolling instead of expanding with the string.
+- Fold keys: C/E collapse/expand all document folds; Z/X
+  collapse/expand at the selected header level within the
+  parent section only, children untouched.
+- Stylesheet `"link": {"underline": false}` removes the resting
+  link underline.
+
+## v2.5.1 — 2026-12-14
+
+- Inline `<details>` inside list items fold; summary as fold
+  line, numbering intact (fork v2.2.4 list-item paragraph
+  separation).
+- View-source entry lands at the rendered position (source-map
+  alignment window capped; repeated boilerplate no longer drags
+  the pointer to the document end).
+- Fold icons `-` unfolded / `+` folded.
+- Collapsing a header groups child sections while each child
+  keeps its own fold state (`z` excepted).
+- Paragraphs are foldable.
+- Collapsed regions carry only a separator line below; the
+  v2.5.0 box removed.
+
+## v2.5.0 — 2026-12-14
+
+- **B2 collapsible sections:** every heading and
+  `<details>`/`<summary>` region folds; hidden fold indicator
+  as a walk stop (reverse video when selected), Enter/click
+  toggles, `x`/`z` expand/collapse inside/below, `X`/`Z`
+  document-wide (later remapped, v2.6.0), hidden-line count,
+  navbar `-` on folded sections, navigation into folded content
+  reveals it, copy takes full collapsed contents,
+  `persist_folds` config for cross-session fold state.
+
+## v2.4.8 — 2026-12-14
+
+- Wide tables left-aligned with the text body, extending right
+  only.
+- Source view wraps long lines to the text width with exact
+  selection/copy across wrap boundaries; search wrap-aware.
+- View-source entry scrolls to roughly the rendered position.
+
+## v2.4.7 — 2026-12-14
+
+- Text selection/copy in source view; each view keeps its own
+  selection.
+- Corner frame no longer drawn in source view.
+- Externally rendered diagrams ignore the `code_block` style.
+- Wide tables (header would shorten) render wider than the text
+  column, up to the terminal width.
+
+## v2.4.6 — 2026-12-13
+
+- `index.md` in the start directory loads as history root;
+  startup precedence: resumed history → `index.md` → file
+  browser.
+- Paste (Shift+Insert/bracketed) works in dialog and search
+  inputs.
+- Navbar title `TABLE OF CONTENTS` in bold caps with an empty
+  line below.
+- Corner frame at the text body's top-left, fading arms.
+- Dialog button reverse video covers the interior only, not the
+  frame.
+
+## v2.4.5 — 2026-12-13
+
+- Default terminal colour, bold: TABLE OF CONTENTS title,
+  navbar mouseover, open/close arrow, nearest breadcrumb and
+  uppercase headers no longer force white; stylesheet colours
+  still win.
+- Dialog redesign: rounded frame, title centred in CAPS in the
+  top border, equal-width centred buttons, underlined shortcut
+  letters, no help text, Esc closes, terminal default colours.
+  One EXIT/STAY exit dialog in both modes; Esc in the file
+  listing opens it.
+
+## v2.4.4 — 2026-12-13
+
+- Logo in explicit RGB `#000000` on `#ffffff` (palette black
+  rendered amber in some terminal themes; v2.4.3 not accepted).
+
+## v2.4.3 — 2026-12-13
+
+- Logo black on brightest white (palette colours; superseded by
+  v2.4.4).
+
+## v2.4.2 — 2026-12-12
+
+- Partial revert of v2.4.1 (not accepted): search autocomplete
+  dropdown and `< QUIT >` buttons removed; breadcrumb
+  underline-only-hyperlinked-text kept.
+- Open dialog gains the autocomplete dropdown: up to 6
+  completions (history first, then filesystem), Tab completes,
+  never automatic.
+
+## v2.4.1 — 2026-12-12
+
+- Dialog buttons, in-page search dropdown, breadcrumb separator
+  not underlined. Not accepted; see v2.4.2.
+
+## v2.4.0 — 2026-12-12
+
+- **B22 Open dialog:** `o` opens a modal taking a file path,
+  URL or `#anchor`, with history recall; URLs sanitised
+  (≤2048 chars, RFC 3986, http/https, host required), rejected
+  with a reason, never fetched.
+
+## v2.3.3 — 2026-12-12
+
+- Save As and exit confirmation become centred modal dialogs.
+
+## v2.3.2 — 2026-12-12
+
+- **B21 ephemeral session history:** `session_persistence:
+  memory` keeps history in RAM only; the shell-mode default.
+- File listing populated on every start (empty after resuming
+  into a document, fixed).
+
+## v2.3.1 — 2026-12-12
+
+- Any invocation carrying `-c` refused browse-only regardless
+  of argv0 (sshd command form).
+
+## v2.3.0 — 2026-12-12
+
+- **B10 source copy:** Shift-release or `Y` copies a selection's
+  Markdown source, structurally mapped (fenced blocks whole,
+  table rows verbatim).
+- **B17 SSH login shell:** browse-only login shell under sshd,
+  confined `shell_root`, editor/Save As disabled, `shell_web`
+  and `shell_renderers` opt-ins, exit confirmation, no
+  print-on-exit.
+- **B15 in-page search:** `/` incremental smart-case search,
+  `n`/`N`, status `3/17`, source-view search, paste support
+  (v2.4.6).
+
+## v2.2.0 — 2026-12-12
+
+- **B16 Save As:** `s` writes the document as source Markdown
+  or rendered text (colour escapes stripped only, every textual
+  element preserved), overwrite confirmation.
+- Breadcrumb adjustments: CAPS nearest heading, heading and
+  breadcrumb never together, nearest carries heading
+  indentation, ancestors underlined with hover.
+
+## v2.1.1 — 2026-12-12
+
+- Breadcrumb left-aligned to the text body, navbar title
+  centred, hover marks, underline on hyperlinked text only,
+  empty line under the breadcrumb.
+
+## v2.1.0 — 2026-12-12
+
+- **B12 breadcrumb bar:** frozen top row with the heading chain
+  governing the visible text, nearest first, ancestors dimmed,
+  underlined, clickable, middle-cut to fit.
+- Navbar title and marks; reverse-video logo (later RGB).
+- `GLOW_` environment fallback dropped.
+
+## v2.0.0 — 2026-12-12
+
+- **B18 rename glowex → zogg** (tribute to CMU's 1972 ZOG frame
+  hypertext system): binary, repo, module, config and caches
+  renamed, first-run migration from the glow-era directories,
+  old directories untouched as rollback. No shim.
+
+## v1.10.0 — 2026-12-12 (as glowex)
+
+- External renderers (HTML converter, mermaid) accept full
+  command lines; configurable timeouts
+  (`html_converter_timeout`, `mermaid_renderer_timeout`).
+- Loading spinner in the status bar with Esc-to-cancel for web
+  fetch/conversion, reload, startup URL, session restore and
+  rendering.
+- **B19 view source:** `v` toggles rendered ↔ Markdown as
+  authored.
+- **B20 print location on exit:** quitting prints the current
+  path/URL (with `#fragment`) to stdout;
+  `print_location_on_exit` config.
+
+## v1.9.3 — 2026-12-09
+
+- Navbar details: Left pans before entering the panel,
+  `<`/`>` handles not underlined, handle inside the box.
+
+## v1.9.2 — 2026-12-09
+
+- Navbar fixes: stylesheet `heading.upper` honoured at every
+  level (anchors/TOC for H2–H6 restored), separation column,
+  resize behaviour, hover marks, all-motion mouse reporting
+  (1003) for hover.
+
+## v1.9.1 — 2026-12-09
+
+- Navbar refinements; title-first anchor landing; heading
+  location preference fixes.
+
+## v1.9.0 — 2026-12-09
+
+- **B1 TOC side panel:** headings tree in the left margin or as
+  a collapsible overlay strip, clickable entries, walkable,
+  current section marked, space rule via `toc_min_margin`,
+  `t` toggles.
+- URL as sole CLI argument opens the pager on it.
+
+## v1.8.0 — 2026-12-09
+
+- **B3 web pages in the pager:** http(s) links load in the
+  pager; HTML converted by the external `html_converter`
+  command; disk/memory cache in wget-style layout; redirects,
+  content-type classification, relative destinations resolved
+  against the final URL.
+
+## v1.7.0 — 2026-12-09
+
+- **B9 horizontal panning:** `less -S` model, one offset for
+  the whole text area, `pan_step` config, edge indicators,
+  Shift+wheel.
+
+## v1.6.1 — 2026-12-09
+
+- Empty-alt linked images leave the walk whole, URL shown as
+  text; citation anchors unescape Markdown escapes; wrapped
+  blockquote words stay inside the bar (fork v2.2.3).
+
+## v1.6.0 — 2026-12-08
+
+- **B5 reference-definition links:** `[label]: destination`
+  makes the label linkable wherever it occurs in its section
+  (or in the fenced block/figure the definitions follow);
+  case-sensitive, word-bounded, longest wins; precedence
+  explicit > definition > implicit.
+
+## v1.5.0 — 2026-12-08
+
+- **B14 Mermaid diagrams** rendered to text by an external
+  renderer (`mermaid_renderer`, figurehead by default), cached
+  by content hash; failure leaves the source fence.
+
+## v1.4.1 — 2026-12-08
+
+- **B11 session resume:** bare invocation resumes the previous
+  session's full history stack from `zogg-state.json`;
+  `resume: false` starts in the browser.
+
+## v1.4.0 — 2026-12-08
+
+- **B6 anchor history:** anchor/navbar jumps are history stops
+  landing title-first; Esc is Previous; `history_size` config
+  (default 100).
+
+## v1.3.1 — 2026-12-08
+
+- Copy on mouse release; selection confined to each line's text
+  extent, common margin stripped.
+
+## v1.3.0 — 2026-12-08
+
+- Mouse text selection in the pager, reverse-video, edge
+  auto-scroll, `y` copies (OSC 52 + system clipboard);
+  click-to-follow on release.
+
+## v1.2.2 — 2026-12-08
+
+- Four renderer fixes: width-0 initial render stale-drop,
+  blockquote bars multiplying, list-item `block_suffix` after
+  the bullet, wrapped-link selection as one fragment
+  (fork v2.2.2).
+
+## v1.2.1 — 2026-12-07
+
+- Hanging section indentation; framed tables aligned with the
+  text column (fork v2.2.1).
+
+## v1.2.0 — 2026-12-06
+
+- Rendering policy moves into the glamour fork (v2.2.0,
+  vendored under `third_party/glamour`): hidden link
+  destinations (no visible addresses), heavy-box table frames,
+  indented header sections (B4), list base indent, H1
+  uppercase, extra links (implicit and reference-definition),
+  links in code blocks, link map for the walk. Every fork
+  change opt-in; defaults byte-identical to upstream.
+- Implicit links (F0) and link walking/following with
+  destination in the status bar, centred column with
+  `--max-indent`, from the initial glowex rounds.
+
+## Before v1.2.0
+
+Upstream Charm glow/glamour history; see the git log. The fork
+point is glow with the glamour v2.1.0 baseline.

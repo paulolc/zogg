@@ -20,10 +20,10 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 16, 2026 item, code block
-  background_color not applied, was delivered in v2.6.2 on
-  Paulo's explicit notice the same day; see "Fixes and
-  small adjustments — v2.6.2" under Already implemented.)
+- (empty — the Dec 16, 2026 queue, code block framed box
+  and reference definitions after a code block, was
+  delivered in v2.7.0 with B24/B25 on Paulo's explicit
+  notice the same day.)
 
 ## Contents
 
@@ -109,6 +109,11 @@ Already implemented:
   carry a hidden-line count and a separator line below,
   navbar minus, navigation reveals, copy takes full
   contents (v2.5.0; v2.5.1 adjustments; keys v2.6.0).
+- **B24 — Native HTML conversion:** readability extraction +
+  HTML→Markdown in Go; external converter still wins when
+  configured, empty disables (v2.7.0).
+- **B25 — Compile-time lexer subset:** `zogg_minimal_lexers`
+  build tag, curated subset, default full (v2.7.0).
 - **B23 — Wikilinks:** `[[target]]`, `[[target|display]]`,
   `[[target#heading]]`, `[[#heading]]`, `![[file]]` embeds
   as walkable links, resolved relative to the document
@@ -230,6 +235,43 @@ multi-choice is a separate question.
 - Navigation: widgets join the existing link walk as stops, or get
   a separate Tab-style cycle; how the status bar describes a widget
   stop; mouse hit-testing reuses the link fragment machinery.
+
+### B24 — Native HTML conversion (readability + html-to-markdown)
+
+Status: done, v2.7.0 (designed Dec 16, 2026, grill).
+
+Built-in HTML→Markdown conversion in Go, replacing the
+external converter (currently Node + mdream via
+`~/bin/html2md`): Mozilla Readability extraction
+(`codeberg.org/readeck/go-readability/v2`) feeding
+`github.com/JohannesKaufmann/html-to-markdown/v2`. Parity
+assessment Dec 16, 2026: better article extraction than
+mdream's isolateMain, equal conversion, loses Tailwind
+class interpretation, no Node dependency; binary growth
+~1–2 MB. Design: external `html_converter` command, when
+configured, still wins; native is default when unset; empty
+string disables HTML loading as today. Readability on by
+default, fallback to full-page conversion when extraction
+fails or yields too little. Frontmatter assembled from
+readability metadata (title, byline). Per-site declarative
+rules deferred to a follow-up item. Shell mode: native
+conversion available when `shell_web` on.
+
+### B25 — Compile-time chroma lexer subset
+
+Status: done, v2.7.0 (designed Dec 16, 2026, grill).
+
+Build tag `zogg_minimal_lexers` selecting a curated chroma
+lexer subset imported instead of the full embedded
+registry, for small/embedded systems; default build keeps
+all lexers. Subset: yaml, json, toml, ini, xml, go, python,
+bash, markdown, diff, sql, rust, c, cpp, java, javascript,
+typescript, html, css, dockerfile, makefile. Unknown
+languages fall back to plain text. Binary is 28 MB at
+v2.6.2, chroma the largest part; strip flags
+(`-ldflags="-s -w" -trimpath`) in documented build commands
+for both variants; both binary sizes reported in release
+notes.
 
 ### B8 — Sidenotes
 

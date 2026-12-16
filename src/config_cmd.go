@@ -40,10 +40,12 @@ resume: true
 mermaid_renderer: figurehead
 # seconds before a mermaid renderer run is killed (below 1 means 15)
 mermaid_renderer_timeout: 15
-# external HTML-to-Markdown converter for http(s) links: a full command line
-# or a script path, run with the page URL as last argument and the HTML on
-# stdin, e.g. "mdream --origin" (empty: HTML links open in the browser)
-html_converter: ""
+# HTML-to-Markdown conversion for http(s) links: "native" (the default
+# when unset) converts in-process with readability extraction; a full
+# command line or script path runs externally with the page URL as last
+# argument and the HTML on stdin, e.g. "mdream --origin"; empty disables
+# HTML loading (HTML links open in the browser)
+html_converter: "native"
 # seconds before an HTML converter run is killed (below 1 means 15)
 html_converter_timeout: 15
 # print the full path or address being shown to stdout after quitting

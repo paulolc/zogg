@@ -12,7 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/mattn/go-runewidth"
 	"github.com/muesli/reflow/ansi"
-	"github.com/paulolc/zogg/utils"
+	"github.com/paulolc/zogg/src/utils"
 )
 
 // Open dialog (design B22, Paulo Dec 12, 2026): `o` in the

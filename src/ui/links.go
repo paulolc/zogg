@@ -308,16 +308,22 @@ func splitRenderSegments(markdown string, a *sourceAnalysis) []sourceSegment {
 	return segs
 }
 
-var refDefRe = regexp.MustCompile(`^\s{0,3}\[[^\]]+\]:`)
-
 // referenceDefinitions collects the document's link reference
 // definitions so prose fragments rendered separately still resolve
-// their references.
+// their references. Only definitions that parse as definitions are
+// collected (v2.7.0): a footnote-style line such as
+// "[^1]: Footnotes are ..." matches the definition shape but is not
+// one, and appending it poisoned the whole collected block, making
+// every definition render as visible text in every segment.
 func referenceDefinitions(markdown string) string {
+	a := analyzeSource(markdown)
+	lines := strings.Split(markdown, "\n")
 	var defs []string
-	for _, ln := range strings.Split(markdown, "\n") {
-		if refDefRe.MatchString(ln) {
-			defs = append(defs, ln)
+	for _, b := range parseRefDefBlocks(a, nil) {
+		for _, d := range b.defs {
+			for ln := d.first; ln <= d.last && ln < len(lines); ln++ {
+				defs = append(defs, lines[ln])
+			}
 		}
 	}
 	return strings.Join(defs, "\n")
@@ -573,7 +579,7 @@ func renderWithSegments(
 // coordinates. Anchor-only links have no OSC 8 sequence, so the fork does
 // not report them; the source analysis still supplies those, and they are
 // located by text in the final content like heading anchors.
-func buildLinkBuild(content string, links []glamour.Link, a *sourceAnalysis, margin int) linkBuild {
+func buildLinkBuild(content string, links []glamour.Link, a *sourceAnalysis, margin int, extra ...[]srcLink) linkBuild {
 	pm := buildPlainMap(content)
 	plainLines := strings.Split(pm.plain, "\n")
 	rawLines := strings.Split(content, "\n")
@@ -653,8 +659,17 @@ func buildLinkBuild(content string, links []glamour.Link, a *sourceAnalysis, mar
 	// Anchor-only links: rendered without a hyperlink, so they are absent
 	// from the fork's map. Locate their text in source order.
 	if a != nil {
+		// Anchor candidates in source order: authored links
+		// plus extra (reference-definition/implicit) links
+		// whose destination is an anchor — the diagram names
+		// in the philosophy showcase (v2.7.0).
+		cands := append([]srcLink{}, a.explicit...)
+		for _, group := range extra {
+			cands = append(cands, group...)
+		}
+		sort.SliceStable(cands, func(i, j int) bool { return cands[i].start < cands[j].start })
 		cursor := 0
-		for _, l := range a.explicit {
+		for _, l := range cands {
 			if l.text == "" || classifyDest(l.dest) != kindAnchor {
 				continue
 			}

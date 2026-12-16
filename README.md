@@ -28,7 +28,8 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   document, then by searching its directory tree) are all walkable;
   `#anchor` links jump within the document, relative links open the
   target document, and http(s) links load in the pager — HTML converted
-  to Markdown by an external converter you configure.
+  to Markdown natively (readability extraction, no external tools),
+  or by an external converter command you configure.
 - A table-of-contents side panel tracks the visible section and is
   itself walkable; a breadcrumb bar at the top shows the heading
   chain governing the visible text, nearest heading first
@@ -70,8 +71,20 @@ The design record is [docs/glowex-design.md](docs/glowex-design.md)
 Build from source (Go 1.26.7 or later):
 
 ```bash
-go build -o zogg .
+go build -trimpath -ldflags="-s -w" -o zogg ./src
 ```
+
+For small or embedded systems, build with a curated subset of
+syntax-highlighting lexers instead of the full registry (unknown
+languages fall back to plain text):
+
+```bash
+go build -tags zogg_minimal_lexers -trimpath -ldflags="-s -w" -o zogg ./src
+```
+
+Source lives under `src/`; the glamour fork is vendored in
+`third_party/glamour/`. Release history is in
+[CHANGELOG.md](CHANGELOG.md), updated at every release.
 
 ## Configuration
 

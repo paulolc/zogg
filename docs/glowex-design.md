@@ -2516,3 +2516,55 @@ the `terminal16m` chroma formatter (v2.6.2), so stylesheet
 hex colours render truecolor as authored instead of
 quantised to 256 colours. Externally rendered diagrams
 (mermaid) remain exempt from the code_block style.
+
+## v2.7.0 — native HTML conversion, lexer subset, framed code panels
+
+Minor release built Dec 16, 2026 on Paulo's explicit notice,
+carrying the patch queue plus B24 and B25 as designed in the
+grill the same day. Glamour fork v2.2.7 vendored.
+
+**B24 native HTML conversion.** `html_converter` unset or
+`"native"` converts in-process: readeck/go-readability
+extraction feeding JohannesKaufmann/html-to-markdown (base,
+commonmark, table, strikethrough plugins), frontmatter from
+readability metadata (title, byline, source), full-page
+fallback when extraction yields under 200 characters of text.
+An external command still wins when configured; `""` disables
+HTML loading. Shell mode: external commands stay gated by
+`shell_renderers`, the native converter is available whenever
+`shell_web` is on. Per-site declarative rules deferred.
+
+**B25 compile-time lexer subset.** `-tags
+zogg_minimal_lexers` (fork v2.2.7) compiles a curated chroma
+subset — yaml, json, toml, ini, xml, go, python, bash, diff,
+sql, rust, c, cpp, java, javascript, typescript, html, css,
+dockerfile, makefile — vendored as XML in the fork plus
+hand-written Go/Markdown lexers; unknown languages fall back
+to plain text. Default build keeps the full registry.
+Documented build commands carry strip flags
+(`-trimpath -ldflags="-s -w"`).
+
+**Code block framed panel** (patch queue; fork v2.2.7): a
+stylesheet background frames the block in a rounded-corner
+box filled with that background, extending to the text body
+width; wrap widths account for the frame. No background, no
+frame.
+
+**Reference definitions after a code block** (patch queue,
+bug): definitions rendered as visible text and internal
+anchor targets reported missing in the philosophy showcase.
+Two causes: `referenceDefinitions` collected every
+definition-shaped line, including a footnote-style
+`[^1]: ...` prose line, and appending that invalid line to
+each render segment poisoned the whole block; and
+anchor-destination extra links (reference-definition labels
+pointing at `#section`) were never located in the rendered
+text, since only authored anchor links were. Fix: collect
+only definitions that parse, and locate anchor candidates
+from authored plus extra links in source order.
+
+**Cleanup and changelog.** All Go source moved under `src/`.
+`CHANGELOG.md` created retroactively to v1.2.0 from the
+backlog, this design record and git history, with the
+standing rule (repo `AGENTS.md`) to update it at every
+release.

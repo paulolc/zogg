@@ -20,8 +20,8 @@ import (
 	"github.com/caarlos0/env/v11"
 	"github.com/charmbracelet/log"
 	gap "github.com/muesli/go-app-paths"
-	"github.com/paulolc/zogg/ui"
-	"github.com/paulolc/zogg/utils"
+	"github.com/paulolc/zogg/src/ui"
+	"github.com/paulolc/zogg/src/utils"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"golang.org/x/term"
@@ -201,6 +201,11 @@ func validateOptions(cmd *cobra.Command) error {
 	mermaidRenderer = viper.GetString("mermaid_renderer")
 	mermaidTimeout = viper.GetInt("mermaid_renderer_timeout")
 	htmlConverter = viper.GetString("html_converter")
+	if !viper.IsSet("html_converter") {
+		// Unset selects the native converter (design B24,
+		// v2.6.2); an explicit "" disables HTML loading.
+		htmlConverter = "native"
+	}
 	htmlConvTimeout = viper.GetInt("html_converter_timeout")
 	printLocOnExit = viper.GetBool("print_location_on_exit")
 	webCache = viper.GetString("web_cache")
@@ -498,7 +503,13 @@ func runTUI(path string, content string) error {
 		cfg.PrintLocationOnExit = false
 		if !shellRenderers {
 			cfg.MermaidRenderer = ""
-			cfg.HTMLConverter = ""
+			// External converter commands stay off in
+			// shell mode, but the native converter is
+			// available whenever shell_web is on
+			// (design B24); an explicit "" stays disabled.
+			if cfg.HTMLConverter != "" {
+				cfg.HTMLConverter = "native"
+			}
 		}
 		if content == "" && shellStart != "" {
 			// A configured start document wins over resume;

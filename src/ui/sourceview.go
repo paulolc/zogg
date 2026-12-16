@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/paulolc/zogg/utils"
+	"github.com/paulolc/zogg/src/utils"
 )
 
 // View source (design B19, v1.10.0): `v` toggles the pager

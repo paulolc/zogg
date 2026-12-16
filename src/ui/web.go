@@ -124,7 +124,13 @@ func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, raw
 		if strings.TrimSpace(cfg.HTMLConverter) == "" {
 			return webLoadResult{external: rawURL}
 		}
-		converted, err := convertHTMLPage(ctx, cfg, finalURL, data)
+		var converted string
+		var err error
+		if strings.TrimSpace(cfg.HTMLConverter) == "native" {
+			converted, err = convertHTMLNative(finalURL, data)
+		} else {
+			converted, err = convertHTMLPage(ctx, cfg, finalURL, data)
+		}
 		if err != nil {
 			return webLoadResult{err: err}
 		}

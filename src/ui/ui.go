@@ -9,7 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/paulolc/zogg/utils"
+	"github.com/paulolc/zogg/src/utils"
 	"github.com/charmbracelet/log"
 	"github.com/muesli/gitcha"
 )

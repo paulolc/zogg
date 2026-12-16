@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/paulolc/zogg/utils"
+	"github.com/paulolc/zogg/src/utils"
 )
 
 // v2.6.0: F5/Ctrl+R reload, README default, Open pill box,

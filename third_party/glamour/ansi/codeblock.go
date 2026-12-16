@@ -10,7 +10,6 @@ import (
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/formatters"
-	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/alecthomas/chroma/v2/styles"
 )
 
@@ -143,11 +142,11 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 	// does not set its own, so it survives formatting.
 	// Stylesheets setting neither background render
 	// byte-identically to upstream.
+	bg := rules.BackgroundColor
+	if rules.Chroma != nil && rules.Chroma.Background.BackgroundColor != nil {
+		bg = rules.Chroma.Background.BackgroundColor
+	}
 	if style != nil {
-		bg := rules.BackgroundColor
-		if rules.Chroma != nil && rules.Chroma.Background.BackgroundColor != nil {
-			bg = rules.Chroma.Background.BackgroundColor
-		}
 		if bg != nil {
 			if colour := chroma.ParseColour(*bg); colour.IsSet() {
 				builder := style.Builder()
@@ -205,6 +204,9 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 			docMargin = int(*ctx.options.Styles.Document.Margin)
 		}
 		wrapLimit -= docMargin + int(indentation+margin) + e.SectionIndent
+		if bg != nil {
+			wrapLimit -= 4 // the framed panel's borders and padding
+		}
 		if wrapLimit < 8 {
 			wrapLimit = 0
 		}
@@ -213,6 +215,21 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 		s = ctx.injectCodeLinks(s)
 		if wrapLimit > 0 {
 			s = wrapCodeLines(s, wrapLimit)
+		}
+		if bg != nil {
+			// Framed panel (fork v2.2.7): a stylesheet
+			// background makes the block a rounded-corner
+			// framed box filled with that background, not
+			// merely a ground behind the glyphs.
+			frameWidth := ctx.options.CodeBlockWrapBodyWidth
+			if frameWidth > 0 {
+				docMargin := 0
+				if ctx.options.Styles.Document.Margin != nil {
+					docMargin = int(*ctx.options.Styles.Document.Margin)
+				}
+				frameWidth -= docMargin + int(indentation+margin) + e.SectionIndent
+			}
+			s = frameCodeBlock(s, *bg, frameWidth)
 		}
 		_, err := io.WriteString(iw, s)
 		return err
@@ -279,13 +296,7 @@ func wrapCodeLines(s string, limit int) string {
 // the formatter as quick.Highlight does, but takes the style itself rather
 // than the name of a registered one.
 func highlight(w io.Writer, code, language, formatter string, style *chroma.Style) error {
-	l := lexers.Get(language)
-	if l == nil {
-		l = lexers.Analyse(code)
-	}
-	if l == nil {
-		l = lexers.Fallback
-	}
+	l := lexerFor(language, code)
 	l = chroma.Coalesce(l)
 
 	f := formatters.Get(formatter)
@@ -301,4 +312,33 @@ func highlight(w io.Writer, code, language, formatter string, style *chroma.Styl
 		return fmt.Errorf("glamour: error formatting code: %w", err)
 	}
 	return nil
+}
+
+// frameCodeBlock wraps rendered code in a rounded-corner
+// frame filled with the background colour (fork v2.2.7).
+// The frame is at least as wide as the widest line plus
+// padding, and extends to width when that is larger (the
+// text body width), so the panel reads as a panel.
+func frameCodeBlock(s, bg string, width int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	inner := 0
+	for _, ln := range lines {
+		if w := ansi.StringWidth(ln); w > inner {
+			inner = w
+		}
+	}
+	if width-4 > inner {
+		inner = width - 4
+	}
+	styled := func(text string) string {
+		return styleText(StylePrimitive{BackgroundColor: &bg}, text)
+	}
+	var b strings.Builder
+	b.WriteString(styled("╭" + strings.Repeat("─", inner+2) + "╮") + "\n")
+	for _, ln := range lines {
+		pad := inner - ansi.StringWidth(ln)
+		b.WriteString(styled("│ ") + ln + styled(strings.Repeat(" ", pad)+" │") + "\n")
+	}
+	b.WriteString(styled("╰" + strings.Repeat("─", inner+2) + "╯") + "\n")
+	return b.String()
 }

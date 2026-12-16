@@ -21,7 +21,7 @@ import (
 	"github.com/muesli/reflow/ansi"
 	"github.com/muesli/reflow/truncate"
 	"github.com/muesli/termenv"
-	"github.com/paulolc/zogg/utils"
+	"github.com/paulolc/zogg/src/utils"
 )
 
 const (
@@ -2497,7 +2497,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		rendered = strings.Join(lines, "\n")
 	}
 
-	build := buildLinkBuild(rendered, outLinks, a, margin)
+	build := buildLinkBuild(rendered, outLinks, a, margin, extra)
 	// Details regions in rendered coordinates, read off the
 	// source map while it still addresses transformed lines;
 	// then compose the map back to the original source.

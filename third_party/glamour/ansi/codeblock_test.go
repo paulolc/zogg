@@ -135,3 +135,30 @@ func TestCodeBlockBackgroundApplied(t *testing.T) {
 		t.Errorf("background SGR invented in %q", got)
 	}
 }
+
+// TestCodeBlockFramedPanel (fork v2.2.7): a stylesheet
+// background frames the block in a rounded-corner box
+// filled with that background.
+func TestCodeBlockFramedPanel(t *testing.T) {
+	bg := "#434343"
+	var s StyleConfig
+	s.CodeBlock.BackgroundColor = &bg
+	s.CodeBlock.Chroma = &Chroma{}
+	out, err := renderCodeBlock(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"╭", "╮", "│", "╰", "╯"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("framed panel missing %q in %q", want, out)
+		}
+	}
+	// No background: no frame, upstream rendering.
+	out, err = renderCodeBlock(chromaTestStyle("#ff0000"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "╭") {
+		t.Errorf("unbackgrounded block framed: %q", out)
+	}
+}
