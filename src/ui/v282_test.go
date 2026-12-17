@@ -22,10 +22,10 @@ func rootWithImage(t *testing.T) model {
 	m, out := render280(t, src, nil)
 	m.canonContent, m.canonLinks, m.canonImages = out.content, out.links, out.images
 	m.margin = out.margin
-	m.canonImages[0].expanded = true
-	m.canonImages[0].thumb = testSixel
+	m.canonImages[0].overlay = testSixel
 	m.canonImages[0].rows = 2
-	m.canonImages[0].thumbCols = 40
+	m.canonImages[0].cols = 40
+	m.overlayImage = 0
 	m.applyFolds()
 	m.refreshContent()
 	root := newModel(m.common.cfg, "").(model)
@@ -109,36 +109,37 @@ func TestSixelSyncPaintClearNavigate(t *testing.T) {
 	root.exitDlg = false
 	root, _ = syncNow(t, root) // repaint
 
-	// Scroll so the image leaves the screen: clear only,
-	// then nothing while off-screen.
+	// v2.8.3: the overlay frame is centred and scrolling
+	// is blocked, so an offset change does not move it.
 	root.pager.viewport.SetYOffset(50)
 	root, raw = syncNow(t, root)
-	if strings.Contains(raw, "\x1bP") || !strings.Contains(raw, "\x1b[K") {
-		t.Errorf("scroll-away sync = %q, want clear only", raw)
+	if strings.Contains(raw, "\x1bP") {
+		t.Errorf("overlay repainted on scroll: %q", raw)
 	}
+	// Closing the overlay clears, paints none.
+	root.pager.closeImageOverlay()
 	root, raw = syncNow(t, root)
-	if raw != "" {
-		t.Errorf("off-screen sync emitted %q, want nothing", raw)
+	if strings.Contains(raw, "\x1bP") || !strings.Contains(raw, "\x1b[K") {
+		t.Errorf("close sync = %q, want clear only", raw)
 	}
 }
 
 func TestSixelSyncScrollMovesOnce(t *testing.T) {
+	// v2.8.3: overlay rect is centred; it does not track
+	// the document scroll offset.
 	root := rootWithImage(t)
 	root, _ = syncNow(t, root)
-	row0 := root.sixelPainted[0].row
-	// Scroll by one line: first sync clears the old
-	// position (no DCS), the next paints once, one row up.
+	row0, col0 := root.sixelPainted[0].row, root.sixelPainted[0].col
+	if col0 != (160-(40+4))/2+2 {
+		t.Errorf("overlay col = %d, want centred", col0)
+	}
 	root.pager.viewport.SetYOffset(root.pager.viewport.YOffset() + 1)
 	root, raw := syncNow(t, root)
-	if strings.Contains(raw, "\x1bP") || !strings.Contains(raw, "\x1b[K") {
-		t.Fatalf("scroll sync = %q, want clear only", raw)
+	if strings.Contains(raw, "\x1bP") {
+		t.Fatalf("scroll repainted overlay: %q", raw)
 	}
-	root, raw = syncNow(t, root)
-	if strings.Count(raw, "\x1bP") != 1 {
-		t.Fatalf("repaint DCS count = %d, want 1", strings.Count(raw, "\x1bP"))
-	}
-	if got := root.sixelPainted[0].row; got != row0-1 {
-		t.Errorf("painted row = %d, want %d", got, row0-1)
+	if root.sixelPainted[0].row != row0 {
+		t.Errorf("overlay row moved on scroll")
 	}
 }
 

@@ -20,11 +20,10 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 17, 2026 item, sixel render
-  artifacts after v2.8.1, was delivered in v2.8.2 on
-  Paulo's explicit notice the same day; see "Fixes and
-  small adjustments — v2.8.2" under Already
-  implemented.)
+- (empty — the Dec 17, 2026 item, image overlay frame,
+  was delivered in v2.8.3 on Paulo's explicit notice the
+  same day; see "Fixes and small adjustments — v2.8.3"
+  under Already implemented.)
 
 ## Contents
 
@@ -1908,6 +1907,20 @@ Clicking the source row or Enter copies it, confirmation
 in the dialog; single CLOSE button; Esc/`i` closes. In
 the file listing, `i` shows root info: directory
 (relative), file count, total size.
+
+### Fixes and small adjustments — v2.8.3
+
+Delivered Dec 17, 2026 on Paulo's explicit notice.
+**Image overlay frame:** in-flow thumbnail painting
+worked poorly in Windows Terminal, so clicking/Enter
+on an image placeholder now loads the image in a
+centred bordered frame overlaying the text, scrolling
+blocked while visible; Enter/Esc/click closes and
+restores the text exactly (sixel cleared); `z` zooms
+full-screen centred, `z`/Esc returns to the frame,
+Enter closes from zoom. `show_images: true` preloads
+images at render so the frame opens at once; it does
+not auto-open an overlay (reading stated at build).
 
 ### Fixes and small adjustments — v2.8.2
 

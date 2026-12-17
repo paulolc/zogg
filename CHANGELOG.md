@@ -8,6 +8,17 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.8.3 — 2026-12-17
+
+- **Image overlay frame:** clicking/Enter on an image
+  placeholder loads the image in a centred bordered
+  frame overlaying the text, scrolling blocked while
+  visible; Enter/Esc/click closes (sixel cleared, text
+  restored); `z` zooms full-screen centred, `z`/Esc
+  returns to the frame. Replaces in-flow thumbnail
+  painting. `show_images: true` preloads images so the
+  frame opens at once.
+
 ## v2.8.2 — 2026-12-17
 
 - **Sixel render artifacts fixed:** the root model is

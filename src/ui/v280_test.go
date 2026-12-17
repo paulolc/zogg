@@ -149,22 +149,16 @@ func TestImagePlaceholderAndLoad(t *testing.T) {
 		t.Fatalf("load msg = %#v", msg)
 	}
 	m.onImageLoaded(loaded)
-	if !m.canonImages[0].expanded || !strings.Contains(m.canonImages[0].thumb, "\x1bP") {
-		t.Fatal("thumbnail not expanded / no sixel")
+	// v2.8.3: load opens the overlay frame, not in-flow rows.
+	if m.overlayImage != 0 || !strings.Contains(m.canonImages[0].overlay, "\x1bP") {
+		t.Fatal("overlay frame not opened / no sixel")
 	}
-	if !strings.Contains(plainish(m.cleanContent), "a red square") {
-		t.Error("alt line under thumbnail missing")
-	}
-	// Follow again: full-screen; Esc returns.
-	if _, ok := m.followSelected(); !ok || m.fullImage != 0 {
-		t.Fatal("full-screen not entered")
-	}
-	if !strings.Contains(m.View(), "esc: back") {
-		t.Error("full-screen caption missing")
+	if !strings.Contains(plainish(m.View()), "z: zoom") {
+		t.Error("frame hint missing")
 	}
 	m2, _ := m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m2.fullImage != -1 {
-		t.Error("esc did not leave full-screen")
+	if m2.overlayImage != -1 {
+		t.Error("esc did not close overlay")
 	}
 }
 

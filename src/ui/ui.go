@@ -522,7 +522,10 @@ func (m model) sixelRowSignature(rects []sixelRect) string {
 	for _, r := range rects {
 		for row := r.row; row < r.row+r.rows; row++ {
 			if row >= 0 && row < len(lines) {
-				b.WriteString(lines[row])
+				// Only the image's own cells: text outside
+				// the frame changing must not repaint it.
+				b.WriteString(cellSlice(plainishLine(lines[row]),
+					max(r.col, 0), max(r.col, 0)+r.cols))
 			}
 			b.WriteByte('\n')
 		}
@@ -580,7 +583,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if len(nm.sixelPainted) > 0 ||
 		(nm.state == stateShowDocument &&
-			(nm.pager.fullImage >= 0 || nm.pager.hasExpandedImages())) {
+			nm.pager.overlayImage >= 0) {
 		nm.sixelGen++
 		gen := nm.sixelGen
 		repaint := tea.Tick(30*time.Millisecond, func(time.Time) tea.Msg {

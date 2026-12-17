@@ -64,9 +64,11 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   tooltip).
 - Inline images on sixel terminals (Windows Terminal 1.22+):
   hidden behind a clickable placeholder by default — click/Enter
-  loads a thumbnail into the flow, click again for full-screen,
-  Esc returns. `show_images: true` displays thumbnails by
-  default. Without sixel, images render as alt text.
+  opens the image in a centred frame overlaying the text
+  (scrolling blocked), Enter/Esc/click closes, `z` zooms
+  full-screen centred. `show_images: true` preloads images so
+  the frame opens at once. Without sixel, images render as
+  alt text.
 - Page info on `i`: title, source (URL, or path relative to the
   root), counts, reading time and times in a dialog; the source row
   copies on click or Enter. In the file listing, `i` shows root info.

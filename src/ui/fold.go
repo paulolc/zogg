@@ -292,22 +292,6 @@ func (m *pagerModel) applyFolds() {
 			}
 		}
 		emit(out, i, dispCanon, headSrc)
-		// Expanded image thumbnails (design B28) reserve
-		// rows under the placeholder line; the sixel is
-		// painted over them at View time. The alt line
-		// follows the image.
-		for _, im := range m.canonImages {
-			if im.expanded && im.canonLine == i {
-				for r := 0; r < im.rows; r++ {
-					emit("", i, dispSep, headSrc)
-				}
-				alt := im.alt
-				if alt == "" {
-					alt = "image"
-				}
-				emit(strings.Repeat(" ", m.margin)+alt, i, dispSep, headSrc)
-			}
-		}
 		if len(ending) > 0 {
 			// Separator line below the collapsed region
 			// (v2.5.1, replacing the v2.5.0 box).

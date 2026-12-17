@@ -153,9 +153,10 @@ type Config struct {
 	// off, since a configured command is command execution.
 	ShellRenderers bool
 
-	// ShowImages displays image thumbnails by default
-	// (design B28); false (the default) hides each image
-	// behind a clickable placeholder link.
+	// ShowImages preloads images at render (design B28,
+	// v2.8.3) so the overlay frame opens at once; false
+	// (the default) loads on click/Enter. Either way the
+	// image hides behind a clickable placeholder link.
 	ShowImages bool
 
 	// SixelSupported is the terminal capability probe

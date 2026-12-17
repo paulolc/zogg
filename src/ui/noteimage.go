@@ -9,12 +9,12 @@ import (
 )
 
 // Pager behaviour for sidenotes and images (designs
-// B8/B28, v2.8.0): markers and placeholders are walk
-// stops; Enter/click pins a note or loads/full-screens an
-// image; tooltips and pinned notes composite over the
-// painted frame; sixel sequences paint through tea.Raw
-// (the cell renderer would discard DCS), positioned over
-// the rows applyFolds reserved.
+// B8/B28, v2.8.0; image overlay frame v2.8.3): markers
+// and placeholders are walk stops; Enter/click pins a
+// note or opens the image overlay frame; tooltips and
+// pinned notes composite over the painted frame; sixel
+// sequences paint through tea.Raw (the cell renderer
+// would discard DCS), positioned inside the frame.
 
 type imageLoadedMsg struct {
 	idx  int
@@ -48,17 +48,12 @@ func (m *pagerModel) followImage(link docLink) (tea.Cmd, bool) {
 		return nil, true
 	}
 	im := &m.canonImages[idx]
-	if im.expanded {
-		im.prepareFull(m.common.width, m.common.height, m.common.cfg.SixelCellW, m.common.cfg.SixelCellH)
-		m.fullImage = idx
+	if im.decoded != nil {
+		m.openImageOverlay(idx)
 		return tea.ClearScreen, true
 	}
 	snapshot := *m
 	src := im.src
-	textCols := int(m.common.cfg.GlamourMaxWidth)
-	if vw := m.viewport.Width(); vw > 0 && textCols > vw {
-		textCols = vw
-	}
 	load := func() tea.Msg {
 		data, err := snapshot.loadImageBytes(src)
 		if err != nil {
@@ -70,11 +65,27 @@ func (m *pagerModel) followImage(link docLink) (tea.Cmd, bool) {
 		}
 		loaded := *im
 		loaded.decoded = decoded
-		loaded.prepareThumbnail(max(textCols, 10), snapshot.common.cfg.SixelCellW, snapshot.common.cfg.SixelCellH)
-		loaded.expanded = loaded.thumb != ""
 		return imageLoadedMsg{idx: idx, path: snapshot.currentDocument.localPath, img: &loaded}
 	}
 	return load, true
+}
+
+// openImageOverlay shows image idx in the centred frame
+// overlaying the text (v2.8.3). Scrolling is blocked
+// while it is visible; Enter/Esc/click closes, `z`
+// zooms full-screen centred.
+func (m *pagerModel) openImageOverlay(idx int) {
+	im := &m.canonImages[idx]
+	im.prepareOverlay(m.common.width, m.common.height,
+		m.common.cfg.SixelCellW, m.common.cfg.SixelCellH)
+	m.overlayImage = idx
+	m.overlayZoom = false
+}
+
+func (m *pagerModel) closeImageOverlay() {
+	m.overlayImage = -1
+	m.overlayZoom = false
+	m.overlayPress = false
 }
 
 func (m *pagerModel) onImageLoaded(msg imageLoadedMsg) tea.Cmd {
@@ -90,8 +101,7 @@ func (m *pagerModel) onImageLoaded(msg imageLoadedMsg) tea.Cmd {
 	keep := m.canonImages[msg.idx].canonLine
 	m.canonImages[msg.idx] = *msg.img
 	m.canonImages[msg.idx].canonLine = keep
-	m.applyFolds()
-	m.refreshContent()
+	m.openImageOverlay(msg.idx)
 	return tea.ClearScreen
 }
 
@@ -206,78 +216,64 @@ type sixelRect struct {
 	seq        string
 }
 
-// desiredSixelRects is the set of images that should be
-// on screen now: the full-screen image, or thumbnails
-// whose reserved rows are fully inside the viewport.
-// Partially visible thumbnails are not painted at all —
-// a clipped paint bleeds past its rows and the part
-// already on screen would linger after scrolling. Any
-// overlay (source view, help, Save As) suppresses
-// painting; the root clears what was painted.
+// imageFrameBox is the bordered frame the overlay image
+// sits in: alt text in the top border, hints in the
+// bottom border, blank interior rows the sixel paints
+// over. Outer width is image cols + 4 (border + one
+// padding cell each side).
+func (m pagerModel) imageFrameBox() []string {
+	im := m.canonImages[m.overlayImage]
+	inner := max(im.cols, 28) // wide enough for the hint
+	title := strings.TrimSpace(im.alt)
+	if title == "" {
+		title = "image"
+	}
+	hint := "enter/esc: close · z: zoom"
+	top := "╭─ " + fitModalText(title, inner) + " "
+	top += strings.Repeat("─", max(inner+3-plainWidth(top), 0)) + "╮"
+	bottom := "╰─ " + fitModalText(hint, inner) + " "
+	bottom += strings.Repeat("─", max(inner+3-plainWidth(bottom), 0)) + "╯"
+	box := []string{top}
+	blank := "│ " + strings.Repeat(" ", inner) + " │"
+	for r := 0; r < max(im.rows, 1); r++ {
+		box = append(box, blank)
+	}
+	return append(box, bottom)
+}
+
+// desiredSixelRects is the image that should be on
+// screen now: the overlay frame's interior, or the
+// zoomed image centred. Any other overlay (source view,
+// help, Save As) suppresses painting; the root clears
+// what was painted, so closing restores the text.
 func (m pagerModel) desiredSixelRects() []sixelRect {
 	if m.sourceView || m.showHelp || m.saveAs != nil {
 		return nil
 	}
-	if m.fullImage >= 0 && m.fullImage < len(m.canonImages) {
-		im := m.canonImages[m.fullImage]
+	if m.overlayImage < 0 || m.overlayImage >= len(m.canonImages) {
+		return nil
+	}
+	im := m.canonImages[m.overlayImage]
+	if m.overlayZoom {
 		if im.full == "" {
 			return nil
 		}
-		rows, cols := im.fullRows, im.fullCols
-		if rows <= 0 {
-			rows = max(m.common.height-1, 1)
-		}
-		if cols <= 0 {
-			cols = m.common.width
-		}
-		return []sixelRect{{row: 0, col: 0, rows: rows, cols: cols, seq: im.full}}
+		rows, cols := max(im.fullRows, 1), max(im.fullCols, 1)
+		return []sixelRect{{
+			row:  max((m.common.height-1-rows)/2, 0),
+			col:  max((m.common.width-cols)/2, 0),
+			rows: rows, cols: cols, seq: im.full,
+		}}
 	}
-	top := m.breadcrumbHeight() + m.crumbBlankHeight()
-	var rects []sixelRect
-	for _, im := range m.canonImages {
-		if !im.expanded || im.thumb == "" || im.canonLine < 0 || im.canonLine >= len(m.canonToDisp) {
-			continue
-		}
-		disp := m.canonToDisp[im.canonLine]
-		if disp < 0 {
-			continue
-		}
-		row := disp + 1 - m.viewport.YOffset() + top
-		col := m.margin - m.hoff
-		cols := im.thumbCols
-		if cols <= 0 {
-			cols = int(m.common.cfg.GlamourMaxWidth)
-		}
-		if row < top || row+im.rows > top+m.viewport.Height() ||
-			col < 0 || col+cols > m.common.width {
-			continue // not fully visible: do not paint
-		}
-		rects = append(rects, sixelRect{row: row, col: col, rows: im.rows, cols: cols, seq: im.thumb})
+	if im.overlay == "" {
+		return nil
 	}
-	return rects
-}
-
-func (m pagerModel) hasExpandedImages() bool {
-	for _, im := range m.canonImages {
-		if im.expanded {
-			return true
-		}
-	}
-	return false
-}
-
-// thumbnailAt returns the image whose reserved rows cover
-// screen cell (x, y) in viewport coordinates, or -1.
-func (m pagerModel) thumbnailAt(x, y int) int {
-	line := m.viewport.YOffset() + y
-	for i, im := range m.canonImages {
-		if !im.expanded || im.canonLine < 0 || im.canonLine >= len(m.canonToDisp) {
-			continue
-		}
-		disp := m.canonToDisp[im.canonLine]
-		if disp >= 0 && line > disp && line <= disp+im.rows {
-			return i
-		}
-	}
-	return -1
+	box := m.imageFrameBox()
+	x, y := dialogOrigin(box, m.common.width, m.common.height)
+	inner := max(im.cols, 28)
+	return []sixelRect{{
+		row: y + 1, col: x + 2 + (inner-max(im.cols, 1))/2,
+		rows: max(im.rows, 1), cols: max(im.cols, 1),
+		seq: im.overlay,
+	}}
 }

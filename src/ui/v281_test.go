@@ -19,9 +19,10 @@ func TestSixelRepaintAfterFrames(t *testing.T) {
 	m, out := render280(t, "# T\n\n![alt](pic.png)\n\nbody\n", nil)
 	m.canonContent, m.canonLinks, m.canonImages = out.content, out.links, out.images
 	m.margin = out.margin
-	m.canonImages[0].expanded = true
-	m.canonImages[0].thumb = "\x1bP0;1;0q#0;2;100;0;0~-~\x1b\\"
+	m.canonImages[0].overlay = "\x1bP0;1;0q#0;2;100;0;0~-~\x1b\\"
 	m.canonImages[0].rows = 2
+	m.canonImages[0].cols = 40
+	m.overlayImage = 0
 	m.applyFolds()
 	m.refreshContent()
 

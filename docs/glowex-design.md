@@ -2880,3 +2880,23 @@ same session as the DA1 sixel probe
 (`ZOGG_CELL_SIZE=WxH` override, 10x20 fallback), so
 the image fits its reserved rows. Pixel persistence
 in Windows Terminal remains Paulo's to confirm.
+
+## v2.8.3 — image overlay frame
+
+Paulo's verdict on v2.8.2 (Dec 17, 2026): working, but
+not well. In-flow thumbnail painting is replaced by a
+centred bordered frame overlaying the text. The
+placeholder click/Enter loads the image into the
+frame; scrolling and all other keys are blocked while
+it is visible; Enter/Esc/click closes, the sixel is
+cleared and the text underneath restored exactly;
+`z` zooms full-screen centred, `z`/Esc returns to the
+frame, Enter closes from zoom. The root model remains
+sole sixel painter, now with a single desired
+rectangle (frame interior or centred zoom); the row
+signature covers only the image's own cells, so text
+outside the frame changing does not repaint it.
+`show_images: true` reading: preload/decode at render
+so the frame opens at once; no overlay auto-opens on
+document open. Pixel rendering in Windows Terminal
+remains Paulo's to confirm.

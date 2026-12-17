@@ -20,15 +20,16 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-// Inline images (design B28, v2.8.0): with sixel support
-// an image hides behind a clickable placeholder link;
-// activating it loads a thumbnail into the document flow
-// (reserved rows, sixel painted over them), activating
-// the thumbnail opens a full-screen view. Config
-// `show_images: true` displays thumbnails by default
-// (default false, Paulo Dec 17, 2026). Without sixel the
-// document is untouched and images render as alt text,
-// as before.
+// Inline images (design B28, v2.8.0; overlay frame
+// v2.8.3): with sixel support an image hides behind a
+// clickable placeholder link; activating it loads the
+// image into a centred frame overlaying the text
+// (scrolling blocked), Enter/Esc/click closes, `z`
+// zooms full-screen centred. Config `show_images: true`
+// preloads images at render so the overlay opens at
+// once (default false, Paulo Dec 17, 2026); it does not
+// auto-open an overlay. Without sixel the document is
+// untouched and images render as alt text, as before.
 
 type docImage struct {
 	alt   string
@@ -36,12 +37,11 @@ type docImage struct {
 	outer string // wrapping link destination, if any
 	// canonLine is the placeholder's canonical line.
 	canonLine int
-	expanded  bool
-	rows      int // reserved display rows when expanded
-	thumbCols int // thumbnail width in cells
+	rows      int // overlay-frame image size in cells
+	cols      int
 	fullRows  int // full-screen size in cells
 	fullCols  int
-	thumb     string // sixel sequence, thumbnail size
+	overlay   string // sixel sequence, frame size
 	full      string // sixel sequence, full-screen size
 	decoded   image.Image
 }
@@ -200,21 +200,23 @@ func decodeImage(data []byte) (image.Image, error) {
 	return img, err
 }
 
-// prepareThumbnail encodes the thumbnail sixel for the
-// text column width and records the reserved row count.
-func (im *docImage) prepareThumbnail(textCols, cellW, cellH int) {
+// prepareOverlay encodes the frame sixel: fitted inside
+// a centred bordered frame with margins to the screen
+// edges, aspect preserved, never upscaled.
+func (im *docImage) prepareOverlay(termCols, termRows, cellW, cellH int) {
 	if im.decoded == nil {
 		return
 	}
 	b := im.decoded.Bounds()
-	pw, ph, rows := fitImageSize(b.Dx(), b.Dy(), textCols, 20, cellW, cellH)
+	pw, ph, rows := fitImageSize(b.Dx(), b.Dy(),
+		max(termCols-8, 10), max(termRows-6, 3), cellW, cellH)
 	if pw == 0 {
 		return
 	}
-	im.thumb = encodeSixel(resizeImage(im.decoded, pw, ph))
+	im.overlay = encodeSixel(resizeImage(im.decoded, pw, ph))
 	im.rows = rows
 	cw, _ := cellSize(cellW, cellH)
-	im.thumbCols = (pw + cw - 1) / cw
+	im.cols = (pw + cw - 1) / cw
 }
 
 // prepareFull encodes the full-screen sixel.
@@ -223,7 +225,7 @@ func (im *docImage) prepareFull(termCols, termRows, cellW, cellH int) {
 		return
 	}
 	b := im.decoded.Bounds()
-	pw, ph, rows := fitImageSize(b.Dx(), b.Dy(), termCols, max(termRows-2, 1), cellW, cellH)
+	pw, ph, rows := fitImageSize(b.Dx(), b.Dy(), max(termCols-4, 10), max(termRows-4, 3), cellW, cellH)
 	if pw == 0 {
 		return
 	}

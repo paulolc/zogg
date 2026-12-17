@@ -55,9 +55,9 @@ print_location_on_exit: true
 breadcrumb: true
 # persist folded-section state across sessions, per document
 persist_folds: false
-# display image thumbnails by default (sixel terminals only); false hides
-# each image behind a clickable link — click loads the thumbnail, click
-# again for full-screen
+# preload images so the overlay frame opens at once (sixel terminals
+# only); false loads on click/Enter — either way each image hides behind
+# a clickable link; Enter/Esc/click closes the frame, z zooms
 show_images: false
 # sidenotes: tooltip (hidden behind the marker, pin to the margin),
 # pinned (all in the margin), or endnotes

@@ -261,12 +261,17 @@ type pagerModel struct {
 	// Sidenotes and images (designs B8/B28): canonical
 	// tables from the render; pinnedNotes is the session
 	// pin set; hoverNote is the marker under the mouse;
-	// fullImage is the image in full-screen view, -1 none.
-	canonNotes  []sideNote
-	canonImages []docImage
-	pinnedNotes map[int]bool
-	hoverNote   int
-	fullImage   int
+	// overlayImage is the image in the overlay frame
+	// (v2.8.3), -1 none; overlayZoom is its full-screen
+	// centred zoom; overlayPress records a mouse press
+	// claimed by the overlay so its release closes it.
+	canonNotes   []sideNote
+	canonImages  []docImage
+	pinnedNotes  map[int]bool
+	hoverNote    int
+	overlayImage int
+	overlayZoom  bool
+	overlayPress bool
 
 	watcher *fsnotify.Watcher
 }
@@ -289,7 +294,7 @@ func newPagerModel(common *commonModel) pagerModel {
 		crumbPressIdx: -1,
 		crumbHover:    -1,
 		hoverNote:     -1,
-		fullImage:     -1,
+		overlayImage:  -1,
 		loadState:     &loadTracker{},
 	}
 	m.initWatcher()
@@ -505,7 +510,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 				m.pinnedNotes[i] = true
 			}
 		}
-		m.fullImage = -1
+		m.closeImageOverlay()
 	}
 	m.srcLines = msg.srcLines
 	m.margin = msg.margin
@@ -730,11 +735,6 @@ func (m *pagerModel) handleLinkClick(x, y int) (tea.Cmd, bool) {
 	}
 	idx := m.linkAt(x, y)
 	if idx < 0 {
-		if ti := m.thumbnailAt(x, y); ti >= 0 {
-			m.canonImages[ti].prepareFull(m.common.width, m.common.height, m.common.cfg.SixelCellW, m.common.cfg.SixelCellH)
-			m.fullImage = ti
-			return tea.ClearScreen, true
-		}
 		return nil, false
 	}
 	m.selIdx = idx
@@ -1502,11 +1502,32 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, m.sourceViewKey(msg)
 		}
-		if m.fullImage >= 0 {
-			// Full-screen image (design B28): Esc (or q)
-			// returns to the document.
-			if msg.String() == keyEsc || msg.String() == "q" || msg.String() == "enter" {
-				m.fullImage = -1
+		if m.overlayImage >= 0 {
+			// Image overlay frame (v2.8.3) is modal:
+			// scrolling and every other key are blocked.
+			// Frame: Enter/Esc/q closes, `z` zooms
+			// full-screen centred. Zoom: `z`/Esc/q
+			// returns to the frame, Enter closes.
+			switch msg.String() {
+			case "enter":
+				m.closeImageOverlay()
+				return m, tea.ClearScreen
+			case keyEsc, "q":
+				if m.overlayZoom {
+					m.overlayZoom = false
+				} else {
+					m.closeImageOverlay()
+				}
+				return m, tea.ClearScreen
+			case "z":
+				if m.overlayZoom {
+					m.overlayZoom = false
+				} else {
+					im := &m.canonImages[m.overlayImage]
+					im.prepareFull(m.common.width, m.common.height,
+						m.common.cfg.SixelCellW, m.common.cfg.SixelCellH)
+					m.overlayZoom = im.full != ""
+				}
 				return m, tea.ClearScreen
 			}
 			return m, nil
@@ -1798,6 +1819,14 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// the prune below then clears a selection whose link left the
 	// page.
 	case tea.MouseClickMsg:
+		if m.overlayImage >= 0 {
+			// Overlay claims the mouse (v2.8.3): press
+			// recorded, release closes; no selection.
+			if msg.Button == tea.MouseLeft {
+				m.overlayPress = true
+			}
+			return m, nil
+		}
 		if m.saveAs != nil {
 			// The Save As dialog claims the mouse (B16,
 			// v2.4.5 buttons): a click activates a button
@@ -1826,6 +1855,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 
 	case tea.MouseMotionMsg:
+		if m.overlayImage >= 0 {
+			return m, nil
+		}
 		if m.saveAs != nil || (m.search != nil && m.search.editing) {
 			return m, nil // modal input (designs B16, B15)
 		}
@@ -1870,6 +1902,13 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 
 	case tea.MouseReleaseMsg:
+		if m.overlayImage >= 0 {
+			if m.overlayPress {
+				m.closeImageOverlay()
+				return m, tea.ClearScreen
+			}
+			return m, nil
+		}
 		if m.saveAs != nil || (m.search != nil && m.search.editing) {
 			return m, nil // modal input (designs B16, B15)
 		}
@@ -1888,6 +1927,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// viewport, which scrolls vertically. Bubbletea reports the
 	// shift modifier on the wheel message (Mouse.Mod).
 	case tea.MouseWheelMsg:
+		if m.overlayImage >= 0 {
+			return m, nil // scrolling blocked (v2.8.3)
+		}
 		if m.sourceView && !m.tsel.dragging {
 			m.clearTextSelection()
 		}
@@ -1943,6 +1985,16 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// We've received terminal dimensions, either for the first time or
 	// after a resize
 	case tea.WindowSizeMsg:
+		if m.overlayImage >= 0 && m.overlayImage < len(m.canonImages) {
+			// Refit the overlay frame/zoom to the new size.
+			im := &m.canonImages[m.overlayImage]
+			im.prepareOverlay(m.common.width, m.common.height,
+				m.common.cfg.SixelCellW, m.common.cfg.SixelCellH)
+			if m.overlayZoom {
+				im.prepareFull(m.common.width, m.common.height,
+					m.common.cfg.SixelCellW, m.common.cfg.SixelCellH)
+			}
+		}
 		// A resize re-wraps the source view at the new text
 		// width, keeping its place (v2.4.8).
 		if m.sourceView {
@@ -1996,21 +2048,20 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 	}
 
-	if m.viewport.YOffset() != yBefore && m.hasExpandedImages() {
-		cmds = append(cmds, tea.ClearScreen)
-	}
 	return m, tea.Batch(cmds...)
 }
 
 func (m pagerModel) View() string {
-	if m.fullImage >= 0 && m.fullImage < len(m.canonImages) {
-		im := m.canonImages[m.fullImage]
+	if m.overlayImage >= 0 && m.overlayZoom &&
+		m.overlayImage < len(m.canonImages) {
+		im := m.canonImages[m.overlayImage]
 		lines := make([]string, max(m.common.height-1, 1))
 		caption := im.alt
 		if caption == "" {
 			caption = im.src
 		}
-		return strings.Join(lines, "\n") + "\n" + caption + "  (esc: back)"
+		return strings.Join(lines, "\n") + "\n" +
+			caption + "  (z/esc: frame · enter: close)"
 	}
 	var b strings.Builder
 	// The breadcrumb bar (design B12) is frozen at the top,
@@ -2035,6 +2086,14 @@ func (m pagerModel) View() string {
 	}
 
 	content := m.paintNoteOverlays(b.String())
+	if m.overlayImage >= 0 && !m.overlayZoom &&
+		m.overlayImage < len(m.canonImages) {
+		// Image frame overlaying the text (v2.8.3); the
+		// sixel paints inside it, closing restores the
+		// text underneath exactly.
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.imageFrameBox())
+	}
 	if m.saveAs != nil {
 		// Save As is a centred modal over the page
 		// (v2.3.3); the status bar stays underneath it.
@@ -2256,7 +2315,7 @@ func (m pagerModel) helpView() (s string) {
 	s += "s        save as             " + "tab      toggle save form" + "\n"
 	s += "/        search              " + "n/N      next/previous match" + "\n"
 	s += "o        open path or URL    " + "tab      complete (in dialog)" + "\n"
-	s += "p        pin sidenote        " + "enter   image: load/full-screen" + "\n"
+	s += "p        pin sidenote        " + "enter   image frame · z zoom" + "\n"
 	s += "i        page info           " + "enter    copy source (in dialog)" + "\n"
 	s += "Y        copy source         " + "shift+drag-release copy source" + "\n"
 	s += "x/z      expand/collapse in section  " + "X/Z  expand/collapse level in parent\n" +
@@ -2661,14 +2720,13 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		}
 	}
 	if m.common.cfg.ShowImages {
-		// Display by default (design B28): load and encode
-		// thumbnails in the render, so they show at once.
+		// Preload by default (design B28, v2.8.3 reading):
+		// decode in the render so the overlay frame opens
+		// at once on click/Enter; no overlay auto-opens.
 		for i := range build.images {
 			if data, err := m.loadImageBytes(build.images[i].src); err == nil {
 				if img, err := decodeImage(data); err == nil {
 					build.images[i].decoded = img
-					build.images[i].prepareThumbnail(max(width, 10), m.common.cfg.SixelCellW, m.common.cfg.SixelCellH)
-					build.images[i].expanded = build.images[i].thumb != ""
 				}
 			}
 		}
