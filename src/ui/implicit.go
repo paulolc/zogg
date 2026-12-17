@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -99,6 +101,68 @@ type sourceAnalysis struct {
 	// paragraphs are the top-level paragraphs, for paragraph
 	// folding (design B2, v2.5.1).
 	paragraphs []paraInfo
+	// anchorTargets are explicit fragment targets in the
+	// source (v2.7.5): zogg-anchor marker comments planted
+	// by native HTML conversion, and raw-HTML id/name
+	// attributes an authored document may carry. They join
+	// the heading slugs in the pager's anchor table, so
+	// same-document hash links to non-heading targets
+	// (#H4, cite notes) jump.
+	anchorTargets []anchorTarget
+}
+
+// anchorTarget is one explicit fragment target: its id and
+// the source line carrying it. sole reports the marker is
+// alone on its line, so the target is the following
+// content line, not the marker's own blank render.
+type anchorTarget struct {
+	id   string
+	line int
+	sole bool
+}
+
+var (
+	anchorMarkerRe = regexp.MustCompile(`<!--\s*zogg-anchor:([^\s]+?)\s*-->`)
+	anchorAttrRe   = regexp.MustCompile(
+		`<[A-Za-z][^>]*?\s(?:id|name)\s*=\s*(?:"([^"]+)"|'([^']+)')`)
+)
+
+// scanAnchorTargets finds explicit fragment targets in the
+// source lines, outside fenced code (v2.7.5). First
+// occurrence of an id wins, as in a browser.
+func scanAnchorTargets(a *sourceAnalysis) []anchorTarget {
+	var out []anchorTarget
+	seen := map[string]bool{}
+	add := func(id string, line int, sole bool) {
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, anchorTarget{id: id, line: line, sole: sole})
+	}
+	for i, ln := range a.lines {
+		if a.codeLn[i] {
+			continue
+		}
+		trimmed := strings.TrimSpace(ln)
+		for _, m := range anchorMarkerRe.FindAllStringSubmatch(ln, -1) {
+			id := m[1]
+			if dec, err := url.PathUnescape(id); err == nil {
+				id = dec
+			}
+			add(id, i, trimmed == m[0])
+		}
+		for _, m := range anchorAttrRe.FindAllStringSubmatch(ln, -1) {
+			id := m[1]
+			if id == "" {
+				id = m[2]
+			}
+			add(id, i, trimmed == m[0] ||
+				trimmed == m[0]+">" || strings.HasPrefix(trimmed, m[0]) &&
+				strings.TrimSpace(trimmed[len(m[0]):]) == "</a>")
+		}
+	}
+	return out
 }
 
 // paraInfo is a top-level paragraph's source lines, the
@@ -545,6 +609,7 @@ func analyzeSourceUpper(source string, upper [7]bool) *sourceAnalysis {
 	}
 
 	sort.Slice(a.excluded, func(i, j int) bool { return a.excluded[i][0] < a.excluded[j][0] })
+	a.anchorTargets = scanAnchorTargets(a)
 	return a
 }
 

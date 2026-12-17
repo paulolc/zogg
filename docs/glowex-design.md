@@ -2713,3 +2713,35 @@ title only in frontmatter. The converted document now
 opens with `# <title>` from the readability title (or
 the page's first `<h1>` when metadata has none), unless
 the Markdown already carries an H1 outside fenced code.
+
+## v2.7.5 — original H1 node, same-document hash links
+
+Patch release built Dec 16, 2026 on Paulo's explicit
+notice ("yes build patch").
+
+**Original H1.** v2.7.4 synthesised the opening heading
+from title metadata; Paulo objected — the `<h1>` is in
+the page and should be kept, as Edge Reader Mode keeps
+it. Native conversion now lifts the actual `<h1>` node
+and converts it, preserving markup and links. The first
+`<h1>` in document order is often the site title (IEP),
+so the readability title arbitrates: exact text match,
+then an `<h1>` the title extends with a separator suffix
+("Just War Theory | Internet Encyclopedia of
+Philosophy"), then the first `<h1>` with text. Title
+synthesis remains only when the page has no `<h1>`.
+
+**Hash links.** Same-document fragment links did not
+jump (IEP justwar `#H4`): conversion dropped `id`/`name`
+targets, and the pager resolved only heading slugs.
+Conversion now plants `<!--zogg-anchor:ID-->` markers at
+legacy `<a name>` anchors, heading ids, and `id`s some
+link in the page references (an empty `<a name>` is
+replaced by its marker instead of converting to an
+empty link); a custom converter renderer carries the
+markers through, glamour renders them invisibly, and
+the pager scans them — plus raw-HTML `id`/`name` in
+authored documents — into the anchor table beside the
+heading slugs, resolved through the source map. A hash
+link spelled as the page's own absolute URL jumps in
+place as an anchor history stop instead of reloading.

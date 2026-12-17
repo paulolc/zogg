@@ -8,6 +8,21 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.7.5 — 2026-12-16
+
+- **Original H1 preserved:** native conversion lifts the
+  page's actual `<h1>` node, markup and links intact,
+  instead of synthesising a heading from title metadata
+  (v2.7.4); the title arbitrates against a preceding
+  site-title `<h1>`, and synthesis is only the fallback
+  when the page has no `<h1>`.
+- **Same-document hash links jump:** fragment targets
+  (`<a name>`, heading ids, referenced `id`s — IEP `#H4`,
+  Wikipedia cite notes) survive conversion as anchor
+  markers and resolve in the pager beside heading slugs;
+  a hash link spelled as the page's own absolute URL
+  jumps in place as an anchor history stop.
+
 ## v2.7.4 — 2026-12-16
 
 - **B27 page info dialog:** `i` opens PAGE INFO — title,

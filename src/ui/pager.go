@@ -575,7 +575,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 		slug := m.pendingAnchor
 		m.pendingAnchor = ""
 		m.pendingAnchorPath = ""
-		if canonLine, ok := m.canonAnchors[slug]; ok {
+		if canonLine, ok := m.anchorCanonLine(slug); ok {
 			// Navigation into folded content reveals it (B2).
 			m.revealCanonLine(canonLine)
 			line := m.canonToDisp[canonLine]
@@ -1087,6 +1087,14 @@ func (m *pagerModel) followFromRemote(link docLink) (tea.Cmd, bool) {
 	if schemeRe.MatchString(dest) {
 		switch {
 		case isRemoteURL(dest):
+			// A same-document hash link, spelled as the
+			// page's own absolute URL plus fragment
+			// (v2.7.5: IEP's table of contents), jumps in
+			// place instead of reloading the page.
+			if pathPart, frag := splitFragment(dest); frag != "" &&
+				(pathPart == m.remoteBase || pathPart == m.renderedPath) {
+				return m.jumpToAnchor(frag)
+			}
 			return m.followWebLink(dest)
 		case strings.HasPrefix(strings.ToLower(dest), "file:"):
 			return m.showStatusMessage(pagerStatusMessage{
@@ -1214,10 +1222,24 @@ func splitFragment(dest string) (string, string) {
 	return dest, ""
 }
 
+// anchorCanonLine looks a fragment up in the anchor table
+// (heading slugs and explicit id/name targets, v2.7.5),
+// percent-decoding it when the raw form misses.
+func (m *pagerModel) anchorCanonLine(slug string) (int, bool) {
+	if line, ok := m.canonAnchors[slug]; ok {
+		return line, true
+	}
+	if dec, err := url.PathUnescape(slug); err == nil && dec != slug {
+		line, ok := m.canonAnchors[dec]
+		return line, ok
+	}
+	return 0, false
+}
+
 // jumpToAnchor scrolls to a heading slug in the current document and
 // records the jump in history.
 func (m *pagerModel) jumpToAnchor(slug string) (tea.Cmd, bool) {
-	canonLine, ok := m.canonAnchors[slug]
+	canonLine, ok := m.anchorCanonLine(slug)
 	if !ok {
 		return m.showStatusMessage(pagerStatusMessage{"No such anchor: #" + slug, true}), true
 	}
@@ -2518,7 +2540,46 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	}
 	build.srcMap = srcMap
 	build.srcLines = srcLines
+	// Explicit fragment targets (v2.7.5) join the heading
+	// slugs in the anchor table, resolved to rendered lines
+	// through the source map. An explicit id wins over a
+	// heading slug of the same name, as in a browser.
+	plainLines := strings.Split(buildPlainMap(build.content).plain, "\n")
+	for _, tgt := range a.anchorTargets {
+		if line, ok := renderedLineForAnchor(srcMap, plainLines, tgt); ok {
+			build.anchors[tgt.id] = line
+		}
+	}
 	return build, nil
+}
+
+// renderedLineForAnchor maps an explicit anchor target's
+// source line to a rendered line through the source map
+// (v2.7.5). A marker alone on its line targets the next
+// non-blank content line after it; an inline marker
+// targets the rendered line its own source line produced.
+func renderedLineForAnchor(srcMap []srcRange, plainLines []string, tgt anchorTarget) (int, bool) {
+	nonBlank := func(i int) bool {
+		return i < len(plainLines) &&
+			strings.TrimSpace(plainLines[i]) != ""
+	}
+	if !tgt.sole {
+		for i, r := range srcMap {
+			if r.lo >= 0 && r.lo <= tgt.line && tgt.line <= r.hi &&
+				nonBlank(i) {
+				return i, true
+			}
+		}
+	}
+	for i, r := range srcMap {
+		if r.lo > tgt.line && nonBlank(i) {
+			return i, true
+		}
+	}
+	if len(srcMap) > 0 {
+		return len(srcMap) - 1, true
+	}
+	return 0, false
 }
 
 func (m *pagerModel) initWatcher() {

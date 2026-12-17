@@ -30,7 +30,7 @@ import (
 // metadata (title, byline, source).
 
 func nativeConverter() *converter.Converter {
-	return converter.NewConverter(
+	conv := converter.NewConverter(
 		converter.WithPlugins(
 			base.NewBasePlugin(),
 			commonmark.NewCommonmarkPlugin(),
@@ -46,6 +46,28 @@ func nativeConverter() *converter.Converter {
 			strikethrough.NewStrikethroughPlugin(),
 		),
 	)
+	// Anchor markers (v2.7.5): preserveAnchors plants
+	// <!--zogg-anchor:ID--> comments at id/name targets;
+	// the converter would drop comments, so render ours
+	// through as Markdown HTML comments. The pager scans
+	// them back into its anchor table; glamour renders
+	// them invisibly.
+	// The base plugin marks comments for removal in the
+	// pre-render phase; claim them back as inline so the
+	// renderer below sees them. Non-marker comments still
+	// render as nothing (the fallback has no children).
+	conv.Register.TagType("#comment", converter.TagTypeInline,
+		converter.PriorityEarly)
+	conv.Register.Renderer(
+		func(ctx converter.Context, w converter.Writer, n *html.Node) converter.RenderStatus {
+			if n.Type == html.CommentNode &&
+				strings.HasPrefix(strings.TrimSpace(n.Data), "zogg-anchor:") {
+				w.WriteString("<!--" + strings.TrimSpace(n.Data) + "-->")
+				return converter.RenderSuccess
+			}
+			return converter.RenderTryNext
+		}, converter.PriorityEarly)
+	return conv
 }
 
 func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
@@ -56,8 +78,15 @@ func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
 	// (https://en.wikipedia.org#cite_note-…).
 	domain := pageURL
 	conv := nativeConverter()
+	// Fragment targets worth preserving (v2.7.5): every
+	// fragment some link in the original page points at —
+	// the table of contents may be extracted away while
+	// its targets stay in the article.
+	referenced := referencedFragments(pageHTML)
 	convert := func(s string) (string, error) {
-		return conv.ConvertString(fillImageAlt(s), converter.WithDomain(domain))
+		return conv.ConvertString(
+			preserveAnchors(fillImageAlt(s), referenced),
+			converter.WithDomain(domain))
 	}
 
 	var title, byline, articleHTML string
@@ -91,15 +120,36 @@ func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
 	}
 	// The page H1 opens the document (v2.7.4): readability
 	// extraction drops it (Wikipedia's firstHeading), leaving
-	// the title only in frontmatter. Reinsert it from the
-	// title metadata — or the page's own first <h1> — unless
-	// the converted Markdown already carries an H1.
+	// the title only in frontmatter. Lift the page's actual
+	// <h1> node into the document (v2.7.5), preserving its
+	// markup and links; synthesising a heading from the
+	// title metadata is only the fallback when the page has
+	// no <h1> at all. Never duplicated when extraction kept
+	// an H1.
+	h1Node, h1Text := chooseH1(pageHTML, title)
 	if title == "" {
-		title = firstH1Text(pageHTML)
+		title = h1Text
 	}
-	if title != "" && !hasH1Heading(md) {
-		heading := strings.Join(strings.Fields(title), " ")
-		md = "# " + heading + "\n\n" + strings.TrimLeft(md, "\n")
+	if !hasH1Heading(md) {
+		heading := ""
+		if h1Node != nil {
+			var buf bytes.Buffer
+			if err := html.Render(&buf, h1Node); err == nil {
+				if out, err := convert(buf.String()); err == nil {
+					heading = strings.Join(strings.Fields(out), " ")
+				}
+			}
+		}
+		if !strings.HasPrefix(heading, "# ") {
+			// No usable <h1> node: fall back to the title.
+			heading = ""
+			if title != "" {
+				heading = "# " + strings.Join(strings.Fields(title), " ")
+			}
+		}
+		if heading != "" {
+			md = heading + "\n\n" + strings.TrimLeft(md, "\n")
+		}
 	}
 	if title != "" || byline != "" {
 		var fm strings.Builder
@@ -133,40 +183,207 @@ func hasH1Heading(md string) bool {
 	return false
 }
 
-// firstH1Text is the text of the page's first <h1>, or ""
-// (v2.7.4).
-func firstH1Text(pageHTML []byte) string {
+// nodeTextOf is an HTML node's text, whitespace-folded.
+func nodeTextOf(n *html.Node) string {
+	var b strings.Builder
+	var text func(*html.Node)
+	text = func(c *html.Node) {
+		if c.Type == html.TextNode {
+			b.WriteString(c.Data)
+			b.WriteString(" ")
+		}
+		for ch := c.FirstChild; ch != nil; ch = ch.NextSibling {
+			text(ch)
+		}
+	}
+	text(n)
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// chooseH1 picks the page's article <h1> node and its text
+// (v2.7.5). The first <h1> in document order is often the
+// site title (IEP: "Internet Encyclopedia of Philosophy"
+// precedes "Just War Theory"), so the readability title
+// arbitrates: an exact text match wins, then an <h1> the
+// title extends with a separator suffix ("Just War Theory
+// | Internet Encyclopedia of Philosophy"), then the first
+// <h1> with text. Nil when the page has none.
+func chooseH1(pageHTML []byte, title string) (*html.Node, string) {
 	doc, err := html.Parse(bytes.NewReader(pageHTML))
 	if err != nil {
-		return ""
+		return nil, ""
 	}
-	var found string
-	var walk func(*html.Node) bool
-	walk = func(n *html.Node) bool {
-		if n.Type == html.ElementNode && n.Data == "h1" {
-			var b strings.Builder
-			var text func(*html.Node)
-			text = func(c *html.Node) {
-				if c.Type == html.TextNode {
-					b.WriteString(c.Data)
-				}
-				for ch := c.FirstChild; ch != nil; ch = ch.NextSibling {
-					text(ch)
-				}
-			}
-			text(n)
-			found = strings.Join(strings.Fields(b.String()), " ")
-			return true
+	var h1s []*html.Node
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "h1" &&
+			nodeTextOf(n) != "" {
+			h1s = append(h1s, n)
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if walk(c) {
-				return true
-			}
+			walk(c)
 		}
-		return false
 	}
 	walk(doc)
-	return found
+	if len(h1s) == 0 {
+		return nil, ""
+	}
+	title = strings.Join(strings.Fields(title), " ")
+	if title != "" {
+		for _, h := range h1s {
+			if nodeTextOf(h) == title {
+				return h, title
+			}
+		}
+		for _, h := range h1s {
+			text := nodeTextOf(h)
+			rest, ok := strings.CutPrefix(title, text)
+			rest = strings.TrimSpace(rest)
+			if !ok || rest == "" {
+				continue
+			}
+			switch rest[:1] {
+			case "|", "-", "—", "–":
+				return h, text
+			}
+		}
+	}
+	return h1s[0], nodeTextOf(h1s[0])
+}
+
+// referencedFragments collects every fragment a link in the
+// page points at, percent-decoded (v2.7.5).
+func referencedFragments(pageHTML []byte) map[string]bool {
+	out := map[string]bool{}
+	doc, err := html.Parse(bytes.NewReader(pageHTML))
+	if err != nil {
+		return out
+	}
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "a" {
+			for _, a := range n.Attr {
+				if a.Key != "href" {
+					continue
+				}
+				if i := strings.Index(a.Val, "#"); i >= 0 &&
+					i+1 < len(a.Val) {
+					frag := a.Val[i+1:]
+					if dec, err := url.PathUnescape(frag); err == nil {
+						frag = dec
+					}
+					out[frag] = true
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return out
+}
+
+// anchorMarker is the Markdown HTML comment carrying an
+// anchor target through conversion (v2.7.5). The id is
+// percent-escaped where a comment or the pager's scan
+// could not carry it verbatim.
+func anchorMarker(id string) string {
+	esc := url.PathEscape(id)
+	if strings.Contains(esc, "--") {
+		esc = strings.ReplaceAll(esc, "-", "%2D")
+	}
+	return "zogg-anchor:" + esc
+}
+
+// preserveAnchors plants an anchor marker comment at every
+// fragment target worth keeping (v2.7.5): legacy <a name>
+// anchors and heading ids always, other id attributes when
+// some link in the page references them. Without this the
+// converter drops id/name and same-document hash links
+// (#H4 on IEP, Wikipedia cite notes) have no target to
+// jump to. An empty <a name/id> is replaced by its marker
+// — left in place it converts to an empty link to the
+// page itself. On any parse failure the input returns
+// unchanged.
+func preserveAnchors(s string, referenced map[string]bool) string {
+	doc, err := html.Parse(strings.NewReader(s))
+	if err != nil {
+		return s
+	}
+	changed := false
+	seen := map[string]bool{}
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		// Snapshot children: the walk inserts markers and
+		// removes empty anchors as it goes.
+		var children []*html.Node
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			children = append(children, c)
+		}
+		for _, c := range children {
+			if c.Type != html.ElementNode {
+				continue
+			}
+			id, name := "", ""
+			for _, a := range c.Attr {
+				switch a.Key {
+				case "id":
+					id = a.Val
+				case "name":
+					name = a.Val
+				}
+			}
+			target := ""
+			switch {
+			case c.Data == "a" && name != "":
+				target = name
+			case id != "" && (referenced[id] || isHeadingTag(c.Data)):
+				target = id
+			}
+			if target != "" && !seen[target] {
+				seen[target] = true
+				marker := &html.Node{
+					Type: html.CommentNode,
+					Data: anchorMarker(target),
+				}
+				if c.Data == "a" && nodeTextOf(c) == "" &&
+					c.FirstChild == nil {
+					// Empty anchor element: the marker
+					// takes its place inside the parent
+					// (a heading, typically).
+					n.InsertBefore(marker, c)
+					n.RemoveChild(c)
+					changed = true
+					continue
+				}
+				if c.FirstChild != nil {
+					c.InsertBefore(marker, c.FirstChild)
+				} else {
+					c.AppendChild(marker)
+				}
+				changed = true
+			}
+			walk(c)
+		}
+	}
+	walk(doc)
+	if !changed {
+		return s
+	}
+	var buf bytes.Buffer
+	if err := html.Render(&buf, doc); err != nil {
+		return s
+	}
+	return buf.String()
+}
+
+func isHeadingTag(tag string) bool {
+	switch tag {
+	case "h1", "h2", "h3", "h4", "h5", "h6":
+		return true
+	}
+	return false
 }
 
 // fillImageAlt gives alt-less images an alt text — the

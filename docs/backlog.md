@@ -20,10 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 16, 2026 H1 item was delivered in
-  v2.7.4 with B27 on Paulo's explicit notice the same day;
-  see "B27 — Page info dialog" and "Fixes and small
-  adjustments — v2.7.4" under Already implemented.)
+- (empty — the Dec 16, 2026 queue, preserve original H1
+  node and same-document hash links, was delivered in
+  v2.7.5 on Paulo's explicit notice the same day; see
+  "Fixes and small adjustments — v2.7.5" under Already
+  implemented.)
 
 ## Contents
 
@@ -1884,6 +1885,20 @@ Clicking the source row or Enter copies it, confirmation
 in the dialog; single CLOSE button; Esc/`i` closes. In
 the file listing, `i` shows root info: directory
 (relative), file count, total size.
+
+### Fixes and small adjustments — v2.7.5
+
+Delivered Dec 16, 2026 on Paulo's explicit notice.
+**Preserve original H1 node:** native conversion lifts
+the page's actual `<h1>` (markup/links preserved; the
+readability title arbitrates against a preceding
+site-title `<h1>`), title synthesis only as fallback.
+**Same-document hash links jump:** conversion preserves
+fragment targets (`<a name>`, heading ids, referenced
+`id`s) as `zogg-anchor` marker comments; the pager
+resolves them beside heading slugs, and a hash link
+spelled as the page's own absolute URL jumps in place
+(IEP `#H4`, Wikipedia cite notes).
 
 ### Fixes and small adjustments — v2.7.4
 
