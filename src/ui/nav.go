@@ -328,13 +328,15 @@ func (m pagerModel) historyEntryText(erow, w int) string {
 // backButtonText is the BACK button on the breadcrumb
 // line; inverse while the walk stands on it.
 func (m pagerModel) backButtonText() string {
+	// Reverse video, never underlined (v2.9.1); bold
+	// while the walk stands on it.
 	if m.navFocus == navFocusBack {
-		return revVideoOn + "BACK" + revVideoOff
+		return "\x1b[1m" + revVideoOn + "< BACK ( ESC )" + revVideoOff + "\x1b[22m"
 	}
-	return "\x1b[4mBACK\x1b[24m"
+	return revVideoOn + "< BACK ( ESC )" + revVideoOff
 }
 
-const backButtonWidth = 6 // "BACK" + two spaces
+const backButtonWidth = 14 // "< BACK ( ESC )"
 
 // navEntryText dispatches entry rendering by tab.
 func (m pagerModel) navEntryText(erow, w int) string {

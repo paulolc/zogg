@@ -349,7 +349,7 @@ func (m *pagerModel) crumbHoverAt(x int) {
 // — whether or not it landed on a segment.
 func (m *pagerModel) crumbPressAt(x int) {
 	m.crumbPress = true
-	if x < 4 {
+	if x < backButtonWidth {
 		m.crumbPressIdx = -2 // BACK button (design B30)
 		return
 	}

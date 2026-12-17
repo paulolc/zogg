@@ -57,6 +57,10 @@ func syncNow(t *testing.T, root model) (model, string) {
 			}
 		case tea.RawMsg:
 			raw.WriteString(fmt.Sprint(v.Msg))
+		case sixelRepaintMsg:
+			var more string
+			root, more = syncNow(t, root)
+			raw.WriteString(more)
 		}
 	}
 	drain(cmd)

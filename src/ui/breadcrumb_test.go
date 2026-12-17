@@ -272,7 +272,7 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 		t.Errorf("panel height = %d, want 22 (unaffected by the blank row)", got)
 	}
 	bar := plainOf(strings.Split(m.View(), "\n")[0])
-	if strings.TrimSpace(bar) != "BACK" {
+	if strings.TrimSpace(bar) != "< BACK ( ESC )" {
 		t.Errorf("bar before first heading = %q, want BACK only (v2.9.0)", bar)
 	}
 	// Scroll into the deep section: nearest first.
@@ -305,7 +305,7 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	offset := m.margin + m.toc[deep].indent
 	// The indent eats into the width, so the highest
 	// ancestor middle-cuts to fit the screen edge.
-	want := "BACK" + strings.Repeat(" ", offset-4) +
+	want := "< BACK ( ESC )" + strings.Repeat(" ", offset-14) +
 		"Biographical Nomenclature > Overview and Identity > Complete Gui...o Augustine"
 	if !strings.HasPrefix(bar, want) {
 		t.Errorf("bar = %q, want prefix %q", bar, want)

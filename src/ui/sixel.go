@@ -202,3 +202,24 @@ func fitImageSize(iw, ih, maxCols, maxRows, cellW, cellH int) (pw, ph, rows int)
 	rows = (ph + cellH - 1) / cellH
 	return pw, ph, rows
 }
+
+// fillImageSize scales (iw, ih) to fill maxCols x maxRows
+// cells, aspect preserved, upscaling small images
+// (v2.9.1: zoom fills the screen).
+func fillImageSize(iw, ih, maxCols, maxRows, cellW, cellH int) (pw, ph, rows int) {
+	cellW, cellH = cellSize(cellW, cellH)
+	if iw <= 0 || ih <= 0 || maxCols <= 0 || maxRows <= 0 {
+		return 0, 0, 0
+	}
+	pw = maxCols * cellW
+	ph = pw * ih / iw
+	if maxPh := maxRows * cellH; ph > maxPh {
+		ph = maxPh
+		pw = ph * iw / ih
+	}
+	if ph < 1 {
+		ph = 1
+	}
+	rows = (ph + cellH - 1) / cellH
+	return pw, ph, rows
+}

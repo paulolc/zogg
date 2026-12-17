@@ -2224,7 +2224,7 @@ func (m pagerModel) View() string {
 		bar, _ := m.breadcrumbView()
 		// BACK button top-left on the breadcrumb line
 		// (design B30), above the navbar tabs.
-		bar = replaceCells(bar, 0, 4, m.backButtonText())
+		bar = replaceCells(bar, 0, backButtonWidth, m.backButtonText())
 		fmt.Fprint(&b, bar+"\n")
 	}
 	// The table-of-contents panel is composited over the
@@ -2247,7 +2247,7 @@ func (m pagerModel) View() string {
 		// top-left edge over the first row (design B30).
 		lines := strings.Split(content, "\n")
 		if len(lines) > 0 {
-			lines[0] = replaceCells(lines[0], 0, 4, m.backButtonText())
+			lines[0] = replaceCells(lines[0], 0, backButtonWidth, m.backButtonText())
 			content = strings.Join(lines, "\n")
 		}
 	}

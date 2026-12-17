@@ -2937,3 +2937,16 @@ instead of one per foldable; buildPlainMap bulk-copies
 runs; tocCurrent binary-searches. Esc in the listing
 returns to the last document (stop restored), stays
 with none — superseding Esc-opens-exit-dialog there.
+
+## v2.9.1 — image/BACK queue
+
+Zoom fills the screen (minus caption row) keeping aspect,
+upscaling small images (`fillImageSize`; frame sizing
+unchanged, never upscales). Closing the image frame left
+a hole: the sixel clear and full repaint were batched, so
+the erase could land after the repaint; they are now
+sequenced erase-then-repaint. BACK is reverse video,
+never underlined, labelled `< BACK ( ESC )` (bold while
+walked). The modal splice resets underline before the
+inserted box, so underlined text touching a dialog no
+longer draws across it; state after the box still replays.

@@ -144,7 +144,7 @@ func TestTocWideMarginOpenByDefault(t *testing.T) {
 	// and the first entry sits two rows down and two cells in —
 	// the border plus the padding inside it.
 	view := strings.Split(m.View(), "\n")
-	if first := plainOf(view[0]); !strings.HasPrefix(first, "BACK─") || !strings.Contains(first, "┐│") {
+	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK ( ESC )─") || !strings.Contains(first, "┐│") {
 		t.Errorf("view line 0 = %q, want the panel box's top border plus corner arm", first)
 	}
 	if got := plainOf(view[3]); !strings.HasPrefix(got, "│   Title") {
@@ -617,7 +617,7 @@ func TestTocPanLeavesPanelFixed(t *testing.T) {
 	m.hoff = 60
 	m.refreshContent()
 	view := strings.Split(m.View(), "\n")
-	if first := plainOf(view[0]); !strings.HasPrefix(first, "BACK─") {
+	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK ( ESC )─") {
 		t.Errorf("panned view line 0 = %q, want the panel box's top border at column 0", first)
 	}
 	if entry := plainOf(view[3]); !strings.HasPrefix(entry, "│   Title") {

@@ -234,6 +234,12 @@ type model struct {
 	// (48 emissions on load, PTY Dec 17, 2026).
 	sixelPaintedRows string
 
+	// sixelHealPending: a clear has erased rows and the
+	// full repaint healing the text underneath is due on
+	// the next sync (v2.9.1 — batched clear+repaint raced
+	// and the erase left a hole until scroll).
+	sixelHealPending bool
+
 	// Sub-models
 	stash stashModel
 	pager pagerModel
@@ -566,12 +572,25 @@ func (m model) sixelSync() (tea.Model, tea.Cmd) {
 		clear := tea.Raw(sixelClearSeq(m.sixelPainted))
 		m.sixelPainted = nil
 		m.sixelPaintedRows = ""
+		m.sixelHealPending = true
 		m.sixelGen++
 		gen := m.sixelGen
 		next := tea.Tick(30*time.Millisecond, func(time.Time) tea.Msg {
 			return sixelRepaintMsg{gen: gen}
 		})
-		return m, tea.Batch(clear, tea.ClearScreen, next)
+		return m, tea.Batch(clear, next)
+	}
+	if m.sixelHealPending {
+		// Erase has landed; repaint the whole frame to
+		// heal the text, then sync again to paint any
+		// new set over the healed frame.
+		m.sixelHealPending = false
+		m.sixelGen++
+		gen := m.sixelGen
+		next := tea.Tick(30*time.Millisecond, func(time.Time) tea.Msg {
+			return sixelRepaintMsg{gen: gen}
+		})
+		return m, tea.Batch(tea.ClearScreen, next)
 	}
 	if len(desired) > 0 {
 		rows := m.sixelRowSignature(desired)
