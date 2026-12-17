@@ -8,6 +8,21 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.9.1 — 2026-12-17
+
+- **Image zoom fills screen:** `z` zoom resizes to fill
+  the screen keeping aspect ratio, upscaling small
+  images.
+- **Hole after image dialog closes:** the sixel erase
+  and full repaint are sequenced (erase, then heal
+  repaint on the next sync) instead of racing in one
+  batch, so closing no longer leaves blank text until
+  scroll.
+- **BACK button styling:** reverse video, not
+  underlined, labelled `< BACK ( ESC )`.
+- **Underline crosses image dialog:** the modal splice
+  resets underline before the inserted box.
+
 ## v2.9.0 — 2026-12-17
 
 - **B30 navbar history tab + BACK button:** HISTORY |
