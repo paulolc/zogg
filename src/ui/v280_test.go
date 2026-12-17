@@ -194,7 +194,7 @@ func TestSixelEncoder(t *testing.T) {
 	if !strings.Contains(seq, "#30;2;0;100;0") {
 		t.Error("green register missing")
 	}
-	pw, ph, rows := fitImageSize(800, 400, 80, 20)
+	pw, ph, rows := fitImageSize(800, 400, 80, 20, 0, 0)
 	if pw != 800 || ph != 400 || rows != 20 {
 		t.Errorf("fit = %d %d %d", pw, ph, rows)
 	}

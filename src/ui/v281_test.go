@@ -11,7 +11,10 @@ import (
 // v2.8.1: an expanded thumbnail's sixel is re-emitted
 // after subsequent frames (keys, scroll, resize), not
 // only on load — the renderer repaint otherwise clears
-// it in Windows Terminal.
+// it in Windows Terminal. v2.8.2: re-emission is skipped
+// while the frame text at the image rows is unchanged
+// (the renderer wrote nothing there), and a move clears
+// before repainting; resize must still paint.
 func TestSixelRepaintAfterFrames(t *testing.T) {
 	m, out := render280(t, "# T\n\n![alt](pic.png)\n\nbody\n", nil)
 	m.canonContent, m.canonLinks, m.canonImages = out.content, out.links, out.images
@@ -56,13 +59,32 @@ func TestSixelRepaintAfterFrames(t *testing.T) {
 		if repaint == nil {
 			t.Fatalf("no sixel repaint scheduled after %T", msg)
 		}
-		next, raw := root.Update(repaint)
-		root = next.(model)
-		if raw == nil {
-			t.Fatalf("repaint produced no raw paint after %T", msg)
+		// v2.8.2: a moved image clears first, then the
+		// follow-up sync paints; follow the chain.
+		painted := false
+		for range 3 {
+			var raw tea.Cmd
+			next, raw = root.Update(repaint)
+			root = next.(model)
+			if raw == nil {
+				break
+			}
+			if got := fmt.Sprintf("%#v", raw()); strings.Contains(got, `\x1bP`) {
+				painted = true
+				break
+			}
+			// Clear phase: extract its follow-up tick.
+			repaint = nil
+			drain(raw)
+			if repaint == nil {
+				break
+			}
 		}
-		if got := fmt.Sprintf("%#v", raw()); !strings.Contains(got, `\x1bP`) {
-			t.Errorf("raw paint lacks sixel DCS after %T: %s", msg, got)
+		if _, isResize := msg.(tea.WindowSizeMsg); isResize && !painted {
+			t.Errorf("no sixel DCS painted after %T", msg)
+		}
+		if len(root.sixelPainted) == 0 {
+			t.Errorf("image not tracked as painted after %T", msg)
 		}
 	}
 	// Stale generations do not paint.

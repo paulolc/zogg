@@ -163,6 +163,13 @@ type Config struct {
 	// render as alt text.
 	SixelSupported bool
 
+	// SixelCellW/H is the terminal cell size in pixels
+	// (CSI 16t probe, v2.8.2); zero selects the assumed
+	// 10x20. Sizing images to the real cell keeps them
+	// inside their reserved rows.
+	SixelCellW int
+	SixelCellH int
+
 	// Sidenotes selects sidenote behaviour (design B8):
 	// "tooltip" (default), "pinned", or "endnotes".
 	Sidenotes string

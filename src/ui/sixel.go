@@ -20,6 +20,18 @@ const (
 	sixelCellH = 20
 )
 
+// cellSize resolves a probed cell size, falling back to
+// the assumed 10x20 when the terminal did not answer.
+func cellSize(w, h int) (int, int) {
+	if w <= 0 {
+		w = sixelCellW
+	}
+	if h <= 0 {
+		h = sixelCellH
+	}
+	return w, h
+}
+
 // resizeImage scales src to w x h with bilinear sampling.
 func resizeImage(src image.Image, w, h int) *image.RGBA {
 	sb := src.Bounds()
@@ -173,19 +185,20 @@ func encodeSixel(img image.Image) string {
 // wide and maxRows rows tall, aspect preserved, never
 // upscaling past the natural size by more than the cell
 // grid allows. Returns pixel size and row count.
-func fitImageSize(iw, ih, maxCols, maxRows int) (pw, ph, rows int) {
+func fitImageSize(iw, ih, maxCols, maxRows, cellW, cellH int) (pw, ph, rows int) {
+	cellW, cellH = cellSize(cellW, cellH)
 	if iw <= 0 || ih <= 0 || maxCols <= 0 || maxRows <= 0 {
 		return 0, 0, 0
 	}
-	pw = min(iw, maxCols*sixelCellW)
+	pw = min(iw, maxCols*cellW)
 	ph = pw * ih / iw
-	if maxPh := maxRows * sixelCellH; ph > maxPh {
+	if maxPh := maxRows * cellH; ph > maxPh {
 		ph = maxPh
 		pw = ph * iw / ih
 	}
 	if ph < 1 {
 		ph = 1
 	}
-	rows = (ph + sixelCellH - 1) / sixelCellH
+	rows = (ph + cellH - 1) / cellH
 	return pw, ph, rows
 }

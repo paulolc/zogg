@@ -17,9 +17,10 @@ import (
 // the rows applyFolds reserved.
 
 type imageLoadedMsg struct {
-	idx int
-	img *docImage
-	err error
+	idx  int
+	path string // document the load was started from
+	img  *docImage
+	err  error
 }
 
 func (m *pagerModel) followNote(link docLink) (tea.Cmd, bool) {
@@ -48,9 +49,9 @@ func (m *pagerModel) followImage(link docLink) (tea.Cmd, bool) {
 	}
 	im := &m.canonImages[idx]
 	if im.expanded {
-		im.prepareFull(m.common.width, m.common.height)
+		im.prepareFull(m.common.width, m.common.height, m.common.cfg.SixelCellW, m.common.cfg.SixelCellH)
 		m.fullImage = idx
-		return tea.Batch(tea.ClearScreen, m.sixelPaintCmd()), true
+		return tea.ClearScreen, true
 	}
 	snapshot := *m
 	src := im.src
@@ -61,22 +62,25 @@ func (m *pagerModel) followImage(link docLink) (tea.Cmd, bool) {
 	load := func() tea.Msg {
 		data, err := snapshot.loadImageBytes(src)
 		if err != nil {
-			return imageLoadedMsg{idx: idx, err: err}
+			return imageLoadedMsg{idx: idx, path: snapshot.currentDocument.localPath, err: err}
 		}
 		decoded, err := decodeImage(data)
 		if err != nil {
-			return imageLoadedMsg{idx: idx, err: err}
+			return imageLoadedMsg{idx: idx, path: snapshot.currentDocument.localPath, err: err}
 		}
 		loaded := *im
 		loaded.decoded = decoded
-		loaded.prepareThumbnail(max(textCols, 10))
+		loaded.prepareThumbnail(max(textCols, 10), snapshot.common.cfg.SixelCellW, snapshot.common.cfg.SixelCellH)
 		loaded.expanded = loaded.thumb != ""
-		return imageLoadedMsg{idx: idx, img: &loaded}
+		return imageLoadedMsg{idx: idx, path: snapshot.currentDocument.localPath, img: &loaded}
 	}
 	return load, true
 }
 
 func (m *pagerModel) onImageLoaded(msg imageLoadedMsg) tea.Cmd {
+	if msg.path != "" && msg.path != m.currentDocument.localPath {
+		return nil // navigated away while loading (v2.8.2)
+	}
 	if msg.err != nil || msg.img == nil {
 		return m.showStatusMessage(pagerStatusMessage{"Cannot load image: " + fmt.Sprint(msg.err), true})
 	}
@@ -88,7 +92,7 @@ func (m *pagerModel) onImageLoaded(msg imageLoadedMsg) tea.Cmd {
 	m.canonImages[msg.idx].canonLine = keep
 	m.applyFolds()
 	m.refreshContent()
-	return tea.Batch(tea.ClearScreen, m.sixelPaintCmd())
+	return tea.ClearScreen
 }
 
 // activeNoteIdx is the note whose tooltip shows: the
@@ -192,38 +196,65 @@ func plainishLine(s string) string {
 	return buildPlainMap(s).plain
 }
 
-// sixelPaintCmd paints visible thumbnails (or the
-// full-screen image) at their screen positions.
-func (m pagerModel) sixelPaintCmd() tea.Cmd {
-	var b strings.Builder
-	paint := func(row, col int, seq string) {
-		if seq == "" || row < 0 {
-			return
-		}
-		fmt.Fprintf(&b, "\x1b7\x1b[%d;%dH%s\x1b8", row+1, max(col, 0)+1, seq)
-	}
-	if m.fullImage >= 0 && m.fullImage < len(m.canonImages) {
-		paint(0, 0, m.canonImages[m.fullImage].full)
-	} else {
-		for _, im := range m.canonImages {
-			if !im.expanded || im.canonLine < 0 || im.canonLine >= len(m.canonToDisp) {
-				continue
-			}
-			disp := m.canonToDisp[im.canonLine]
-			if disp < 0 {
-				continue
-			}
-			row := disp + 1 - m.viewport.YOffset() + m.breadcrumbHeight() + m.crumbBlankHeight()
-			if row+im.rows < 0 || row >= m.viewport.Height() {
-				continue
-			}
-			paint(row, m.margin-m.hoff, im.thumb)
-		}
-	}
-	if b.Len() == 0 {
+// sixelRect is one sixel image's screen rectangle: the
+// rows/cols it occupies and the sequence that paints it.
+// The root model tracks the painted set so stale copies
+// can be cleared (v2.8.2).
+type sixelRect struct {
+	row, col   int
+	rows, cols int
+	seq        string
+}
+
+// desiredSixelRects is the set of images that should be
+// on screen now: the full-screen image, or thumbnails
+// whose reserved rows are fully inside the viewport.
+// Partially visible thumbnails are not painted at all —
+// a clipped paint bleeds past its rows and the part
+// already on screen would linger after scrolling. Any
+// overlay (source view, help, Save As) suppresses
+// painting; the root clears what was painted.
+func (m pagerModel) desiredSixelRects() []sixelRect {
+	if m.sourceView || m.showHelp || m.saveAs != nil {
 		return nil
 	}
-	return tea.Raw(b.String())
+	if m.fullImage >= 0 && m.fullImage < len(m.canonImages) {
+		im := m.canonImages[m.fullImage]
+		if im.full == "" {
+			return nil
+		}
+		rows, cols := im.fullRows, im.fullCols
+		if rows <= 0 {
+			rows = max(m.common.height-1, 1)
+		}
+		if cols <= 0 {
+			cols = m.common.width
+		}
+		return []sixelRect{{row: 0, col: 0, rows: rows, cols: cols, seq: im.full}}
+	}
+	top := m.breadcrumbHeight() + m.crumbBlankHeight()
+	var rects []sixelRect
+	for _, im := range m.canonImages {
+		if !im.expanded || im.thumb == "" || im.canonLine < 0 || im.canonLine >= len(m.canonToDisp) {
+			continue
+		}
+		disp := m.canonToDisp[im.canonLine]
+		if disp < 0 {
+			continue
+		}
+		row := disp + 1 - m.viewport.YOffset() + top
+		col := m.margin - m.hoff
+		cols := im.thumbCols
+		if cols <= 0 {
+			cols = int(m.common.cfg.GlamourMaxWidth)
+		}
+		if row < top || row+im.rows > top+m.viewport.Height() ||
+			col < 0 || col+cols > m.common.width {
+			continue // not fully visible: do not paint
+		}
+		rects = append(rects, sixelRect{row: row, col: col, rows: im.rows, cols: cols, seq: im.thumb})
+	}
+	return rects
 }
 
 func (m pagerModel) hasExpandedImages() bool {

@@ -2857,3 +2857,26 @@ every update, re-emitting the sixel sequences past the
 frame paint. Covers scroll, selection, resize and
 full-screen. Pixel rendering in Windows Terminal
 remains Paulo's to confirm.
+
+## v2.8.2 — sixel artifact fix
+
+Paulo's Windows Terminal test of v2.8.1 (Dec 17, 2026):
+the image persisted but bled behind other screens and
+stacked in copies. The root model is now the sole
+sixel painter (direct paint calls removed) and tracks
+the painted rectangles. Each deferred sync computes
+the desired set — full-screen image, or thumbnails
+fully inside the viewport; nothing under overlays
+(dialogs, source view, help) or in the listing. A
+moved/vanished set is cleared first (erase-in-line
+per painted row, then ClearScreen so the frame heals
+any text underneath), and only the next sync paints
+the new set, once, at its reserved position. An
+unchanged set whose frame rows are unchanged is not
+re-emitted (repainting every update flooded the
+terminal: 48 emissions on load in PTY). Image sizing
+uses the real cell size from a CSI 16t probe in the
+same session as the DA1 sixel probe
+(`ZOGG_CELL_SIZE=WxH` override, 10x20 fallback), so
+the image fits its reserved rows. Pixel persistence
+in Windows Terminal remains Paulo's to confirm.

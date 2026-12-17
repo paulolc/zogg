@@ -497,6 +497,7 @@ func runTUI(path string, content string) error {
 	cfg.ShowImages = showImages
 	cfg.Sidenotes = sidenotesMode
 	cfg.SixelSupported = utils.SixelSupported()
+	cfg.SixelCellW, cfg.SixelCellH = utils.CellSize()
 	cfg.EnableMouse = mouse
 	cfg.PreserveNewLines = preserveNewLines
 	if shellMode {

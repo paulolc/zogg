@@ -220,6 +220,20 @@ type model struct {
 	// only the latest scheduled repaint paints.
 	sixelGen int
 
+	// sixelPainted is the set of sixel rectangles
+	// currently on screen (v2.8.2). The root model is
+	// the sole sixel painter and tracks them so stale
+	// copies are cleared when they move or vanish.
+	sixelPainted []sixelRect
+
+	// sixelPaintedRows is the frame text at the painted
+	// rectangles' rows when they were painted. While it
+	// is unchanged the renderer writes nothing there and
+	// the sixel is intact, so no repaint is emitted —
+	// repainting on every update flooded the terminal
+	// (48 emissions on load, PTY Dec 17, 2026).
+	sixelPaintedRows string
+
 	// Sub-models
 	stash stashModel
 	pager pagerModel
@@ -442,22 +456,120 @@ func sanitizePaste(s string) string {
 	}, s)
 }
 
-// sixelRepaintMsg asks for the sixel sequences to be
-// re-emitted after the current frame has painted
-// (v2.8.1). The cell renderer writes text over the
+// sixelRepaintMsg asks for the sixel state to be synced
+// after the current frame has painted (v2.8.1, reworked
+// v2.8.2). The cell renderer writes text over the
 // reserved image rows on every repaint, and terminals
 // (Windows Terminal over ssh, verified Dec 17, 2026)
 // clear sixel graphics under written cells — a thumbnail
 // painted once via tea.Raw flashed and disappeared.
-// Repainting deferred past the frame paint, after every
-// update while an image shows, keeps it on screen across
-// scroll, selection moves and resize.
+// Repainting deferred past the frame paint keeps it on
+// screen; but repainting blindly also stacked copies
+// and bled behind other documents, because nothing
+// cleared the previous position. The root model is
+// therefore the sole painter: it tracks the painted
+// rectangles, clears them (erase-in-line per row, then
+// a full frame repaint to heal any text underneath)
+// whenever the desired set moves or vanishes — scroll,
+// navigation, dialog, off-screen — and only then paints
+// the new set, exactly once at its reserved position.
 type sixelRepaintMsg struct{ gen int }
+
+func sixelRectsEqual(a, b []sixelRect) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// sixelClearSeq erases the given rectangles: each row
+// is erased from the rectangle's left edge to the end
+// of the line, which clears sixel graphics there
+// without writing cells that could wrap and scroll.
+func sixelClearSeq(rects []sixelRect) string {
+	var b strings.Builder
+	b.WriteString("\x1b7\x1b[0m")
+	for _, r := range rects {
+		for row := r.row; row < r.row+r.rows; row++ {
+			if row < 0 {
+				continue
+			}
+			fmt.Fprintf(&b, "\x1b[%d;%dH\x1b[K", row+1, max(r.col, 0)+1)
+		}
+	}
+	b.WriteString("\x1b8")
+	return b.String()
+}
+
+func sixelPaintSeq(rects []sixelRect) string {
+	var b strings.Builder
+	for _, r := range rects {
+		fmt.Fprintf(&b, "\x1b7\x1b[%d;%dH%s\x1b8", r.row+1, max(r.col, 0)+1, r.seq)
+	}
+	return b.String()
+}
+
+// sixelRowSignature is the current frame text at the
+// rectangles' rows.
+func (m model) sixelRowSignature(rects []sixelRect) string {
+	lines := strings.Split(m.View().Content, "\n")
+	var b strings.Builder
+	for _, r := range rects {
+		for row := r.row; row < r.row+r.rows; row++ {
+			if row >= 0 && row < len(lines) {
+				b.WriteString(lines[row])
+			}
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
+// sixelSync reconciles the painted sixel set with the
+// desired one. A moved/vanished set is cleared first
+// and the frame fully repainted; the next sync then
+// paints the new set. An unchanged set is re-emitted
+// in place (idempotent) to heal renderer overwrites.
+func (m model) sixelSync() (tea.Model, tea.Cmd) {
+	var desired []sixelRect
+	if m.state == stateShowDocument && !m.exitDlg &&
+		m.openDlg == nil && m.infoDlg == nil {
+		desired = m.pager.desiredSixelRects()
+	}
+	if len(m.sixelPainted) > 0 && !sixelRectsEqual(desired, m.sixelPainted) {
+		clear := tea.Raw(sixelClearSeq(m.sixelPainted))
+		m.sixelPainted = nil
+		m.sixelPaintedRows = ""
+		m.sixelGen++
+		gen := m.sixelGen
+		next := tea.Tick(30*time.Millisecond, func(time.Time) tea.Msg {
+			return sixelRepaintMsg{gen: gen}
+		})
+		return m, tea.Batch(clear, tea.ClearScreen, next)
+	}
+	if len(desired) > 0 {
+		rows := m.sixelRowSignature(desired)
+		if sixelRectsEqual(desired, m.sixelPainted) && rows == m.sixelPaintedRows {
+			return m, nil // frame wrote nothing over the image
+		}
+		m.sixelPainted = desired
+		m.sixelPaintedRows = rows
+		return m, tea.Raw(sixelPaintSeq(desired))
+	}
+	m.sixelPainted = nil
+	m.sixelPaintedRows = ""
+	return m, nil
+}
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if r, ok := msg.(sixelRepaintMsg); ok {
-		if r.gen == m.sixelGen && m.state == stateShowDocument {
-			return m, m.pager.sixelPaintCmd()
+		if r.gen == m.sixelGen {
+			return m.sixelSync()
 		}
 		return m, nil
 	}
@@ -466,8 +578,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return next, cmd
 	}
-	if nm.state == stateShowDocument &&
-		(nm.pager.fullImage >= 0 || nm.pager.hasExpandedImages()) {
+	if len(nm.sixelPainted) > 0 ||
+		(nm.state == stateShowDocument &&
+			(nm.pager.fullImage >= 0 || nm.pager.hasExpandedImages())) {
 		nm.sixelGen++
 		gen := nm.sixelGen
 		repaint := tea.Tick(30*time.Millisecond, func(time.Time) tea.Msg {

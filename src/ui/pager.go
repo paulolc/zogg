@@ -731,9 +731,9 @@ func (m *pagerModel) handleLinkClick(x, y int) (tea.Cmd, bool) {
 	idx := m.linkAt(x, y)
 	if idx < 0 {
 		if ti := m.thumbnailAt(x, y); ti >= 0 {
-			m.canonImages[ti].prepareFull(m.common.width, m.common.height)
+			m.canonImages[ti].prepareFull(m.common.width, m.common.height, m.common.cfg.SixelCellW, m.common.cfg.SixelCellH)
 			m.fullImage = ti
-			return tea.Batch(tea.ClearScreen, m.sixelPaintCmd()), true
+			return tea.ClearScreen, true
 		}
 		return nil, false
 	}
@@ -1507,7 +1507,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// returns to the document.
 			if msg.String() == keyEsc || msg.String() == "q" || msg.String() == "enter" {
 				m.fullImage = -1
-				return m, tea.Batch(tea.ClearScreen, m.sixelPaintCmd())
+				return m, tea.ClearScreen
 			}
 			return m, nil
 		}
@@ -1997,7 +1997,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	}
 
 	if m.viewport.YOffset() != yBefore && m.hasExpandedImages() {
-		cmds = append(cmds, tea.ClearScreen, m.sixelPaintCmd())
+		cmds = append(cmds, tea.ClearScreen)
 	}
 	return m, tea.Batch(cmds...)
 }
@@ -2667,7 +2667,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 			if data, err := m.loadImageBytes(build.images[i].src); err == nil {
 				if img, err := decodeImage(data); err == nil {
 					build.images[i].decoded = img
-					build.images[i].prepareThumbnail(max(width, 10))
+					build.images[i].prepareThumbnail(max(width, 10), m.common.cfg.SixelCellW, m.common.cfg.SixelCellH)
 					build.images[i].expanded = build.images[i].thumb != ""
 				}
 			}

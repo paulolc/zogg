@@ -37,7 +37,10 @@ type docImage struct {
 	// canonLine is the placeholder's canonical line.
 	canonLine int
 	expanded  bool
-	rows      int    // reserved display rows when expanded
+	rows      int // reserved display rows when expanded
+	thumbCols int // thumbnail width in cells
+	fullRows  int // full-screen size in cells
+	fullCols  int
 	thumb     string // sixel sequence, thumbnail size
 	full      string // sixel sequence, full-screen size
 	decoded   image.Image
@@ -199,28 +202,33 @@ func decodeImage(data []byte) (image.Image, error) {
 
 // prepareThumbnail encodes the thumbnail sixel for the
 // text column width and records the reserved row count.
-func (im *docImage) prepareThumbnail(textCols int) {
+func (im *docImage) prepareThumbnail(textCols, cellW, cellH int) {
 	if im.decoded == nil {
 		return
 	}
 	b := im.decoded.Bounds()
-	pw, ph, rows := fitImageSize(b.Dx(), b.Dy(), textCols, 20)
+	pw, ph, rows := fitImageSize(b.Dx(), b.Dy(), textCols, 20, cellW, cellH)
 	if pw == 0 {
 		return
 	}
 	im.thumb = encodeSixel(resizeImage(im.decoded, pw, ph))
 	im.rows = rows
+	cw, _ := cellSize(cellW, cellH)
+	im.thumbCols = (pw + cw - 1) / cw
 }
 
 // prepareFull encodes the full-screen sixel.
-func (im *docImage) prepareFull(termCols, termRows int) {
+func (im *docImage) prepareFull(termCols, termRows, cellW, cellH int) {
 	if im.decoded == nil {
 		return
 	}
 	b := im.decoded.Bounds()
-	pw, ph, _ := fitImageSize(b.Dx(), b.Dy(), termCols, max(termRows-2, 1))
+	pw, ph, rows := fitImageSize(b.Dx(), b.Dy(), termCols, max(termRows-2, 1), cellW, cellH)
 	if pw == 0 {
 		return
 	}
 	im.full = encodeSixel(resizeImage(im.decoded, pw, ph))
+	im.fullRows = rows
+	cw, _ := cellSize(cellW, cellH)
+	im.fullCols = (pw + cw - 1) / cw
 }

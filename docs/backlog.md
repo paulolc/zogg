@@ -20,11 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 17, 2026 item, sixel thumbnail
-  flashing then disappearing in Windows Terminal, was
-  delivered in v2.8.1 on Paulo's explicit notice the
-  same day; see "Fixes and small adjustments — v2.8.1"
-  under Already implemented.)
+- (empty — the Dec 17, 2026 item, sixel render
+  artifacts after v2.8.1, was delivered in v2.8.2 on
+  Paulo's explicit notice the same day; see "Fixes and
+  small adjustments — v2.8.2" under Already
+  implemented.)
 
 ## Contents
 
@@ -1908,6 +1908,26 @@ Clicking the source row or Enter copies it, confirmation
 in the dialog; single CLOSE button; Esc/`i` closes. In
 the file listing, `i` shows root info: directory
 (relative), file count, total size.
+
+### Fixes and small adjustments — v2.8.2
+
+Delivered Dec 17, 2026 on Paulo's explicit notice.
+**Sixel render artifacts:** after v2.8.1 the thumbnail
+persisted but bled behind other documents/screens and
+repeated in stacked copies. Root causes: several direct
+paint paths plus the deferred repaint double-painted;
+nothing cleared the previous position on scroll,
+navigation or dialog; partially visible thumbnails
+painted past their rows; images were sized to an
+assumed 10x20 cell. Fix: the root model is the sole
+sixel painter and tracks painted rectangles — a moved
+or vanished set is cleared (erase-in-line per row,
+then a full frame repaint) before the new set paints
+exactly once at its reserved position; partially
+visible thumbnails are not painted; overlays and
+navigation clear; unchanged image rows are not
+re-emitted. Cell size is probed (CSI 16t,
+`ZOGG_CELL_SIZE` override), falling back to 10x20.
 
 ### Fixes and small adjustments — v2.8.1
 

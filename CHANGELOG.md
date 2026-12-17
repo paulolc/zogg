@@ -8,6 +8,18 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.8.2 — 2026-12-17
+
+- **Sixel render artifacts fixed:** the root model is
+  the sole sixel painter and tracks painted rectangles;
+  stale copies are cleared on scroll, navigation,
+  dialog and off-screen before repainting exactly once
+  at the reserved position. Partially visible
+  thumbnails are not painted, unchanged image rows are
+  not re-emitted, and image sizing uses the real
+  terminal cell size (CSI 16t probe, `ZOGG_CELL_SIZE`
+  override, 10x20 fallback).
+
 ## v2.8.1 — 2026-12-17
 
 - **Sixel thumbnail persistence:** loaded thumbnails
