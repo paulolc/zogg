@@ -2842,3 +2842,18 @@ tooltip; endnotes append a Notes list with anchor
 targets. Markers inside folded sections hide with
 them (display derivation). Judgement: tooltip pin is
 keyboard/click-on-marker, not a clickable pin glyph.
+
+## v2.8.1 — sixel repaint persistence
+
+Paulo's Windows Terminal test (Dec 17, 2026): sixel
+works over ssh (img2sixel), but a loaded thumbnail
+flashed and disappeared. The cell renderer repaints
+text over the reserved rows and the terminal clears
+sixel graphics under written cells; painting once via
+tea.Raw is not enough. While any image shows, the
+root model schedules a deferred repaint (30 ms tick,
+generation-debounced so only the latest paints) after
+every update, re-emitting the sixel sequences past the
+frame paint. Covers scroll, selection, resize and
+full-screen. Pixel rendering in Windows Terminal
+remains Paulo's to confirm.

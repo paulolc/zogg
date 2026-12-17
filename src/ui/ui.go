@@ -216,6 +216,10 @@ type model struct {
 	// non-nil while it shows over the pager or listing.
 	infoDlg *pageInfoState
 
+	// sixelGen debounces deferred sixel repaints (v2.8.1):
+	// only the latest scheduled repaint paints.
+	sixelGen int
+
 	// Sub-models
 	stash stashModel
 	pager pagerModel
@@ -438,7 +442,43 @@ func sanitizePaste(s string) string {
 	}, s)
 }
 
+// sixelRepaintMsg asks for the sixel sequences to be
+// re-emitted after the current frame has painted
+// (v2.8.1). The cell renderer writes text over the
+// reserved image rows on every repaint, and terminals
+// (Windows Terminal over ssh, verified Dec 17, 2026)
+// clear sixel graphics under written cells — a thumbnail
+// painted once via tea.Raw flashed and disappeared.
+// Repainting deferred past the frame paint, after every
+// update while an image shows, keeps it on screen across
+// scroll, selection moves and resize.
+type sixelRepaintMsg struct{ gen int }
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if r, ok := msg.(sixelRepaintMsg); ok {
+		if r.gen == m.sixelGen && m.state == stateShowDocument {
+			return m, m.pager.sixelPaintCmd()
+		}
+		return m, nil
+	}
+	next, cmd := m.update(msg)
+	nm, ok := next.(model)
+	if !ok {
+		return next, cmd
+	}
+	if nm.state == stateShowDocument &&
+		(nm.pager.fullImage >= 0 || nm.pager.hasExpandedImages()) {
+		nm.sixelGen++
+		gen := nm.sixelGen
+		repaint := tea.Tick(30*time.Millisecond, func(time.Time) tea.Msg {
+			return sixelRepaintMsg{gen: gen}
+		})
+		return nm, tea.Batch(cmd, repaint)
+	}
+	return nm, cmd
+}
+
+func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// If there's been an error, any key exits
 	if m.fatalErr != nil {
 		if _, ok := msg.(tea.KeyPressMsg); ok {

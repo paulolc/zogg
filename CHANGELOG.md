@@ -8,6 +8,13 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.8.1 — 2026-12-17
+
+- **Sixel thumbnail persistence:** loaded thumbnails
+  (and full-screen images) are re-painted deferred past
+  every frame, so the renderer's repaint no longer
+  clears them in Windows Terminal over ssh.
+
 ## v2.8.0 — 2026-12-17
 
 - **B28 inline images (sixel):** capability probe (DA1

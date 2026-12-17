@@ -20,11 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 16, 2026 item, code-span link text
-  rendering as raw Markdown on MDN, was delivered in
-  v2.7.7 on Paulo's explicit notice the same day; see
-  "Fixes and small adjustments — v2.7.7" under Already
-  implemented.)
+- (empty — the Dec 17, 2026 item, sixel thumbnail
+  flashing then disappearing in Windows Terminal, was
+  delivered in v2.8.1 on Paulo's explicit notice the
+  same day; see "Fixes and small adjustments — v2.8.1"
+  under Already implemented.)
 
 ## Contents
 
@@ -1908,6 +1908,19 @@ Clicking the source row or Enter copies it, confirmation
 in the dialog; single CLOSE button; Esc/`i` closes. In
 the file listing, `i` shows root info: directory
 (relative), file count, total size.
+
+### Fixes and small adjustments — v2.8.1
+
+Delivered Dec 17, 2026 on Paulo's explicit notice.
+**Sixel thumbnail disappears:** Windows Terminal renders
+sixel over ssh (img2sixel verified), but a loaded
+thumbnail flashed and vanished — the cell renderer's
+repaint writes text over the reserved rows and the
+terminal clears sixel under written cells. Fix: while
+an image shows (thumbnail or full-screen), the sixel
+sequences are re-emitted deferred past every frame
+paint (30 ms tick, generation-debounced), so they
+survive scroll, selection moves and resize.
 
 ### Fixes and small adjustments — v2.7.7
 
