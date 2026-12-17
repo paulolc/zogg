@@ -130,6 +130,13 @@ func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, raw
 			converted, err = convertHTMLNative(finalURL, data)
 		} else {
 			converted, err = convertHTMLPage(ctx, cfg, finalURL, data)
+			if err == nil {
+				// External converters may strip
+				// fragment-only links and their targets
+				// (mdream minimal does; v2.7.6): restore
+				// both from the fetched HTML.
+				converted = restoreFragmentLinks(converted, data, finalURL)
+			}
 		}
 		if err != nil {
 			return webLoadResult{err: err}
@@ -326,7 +333,10 @@ func webCacheRoot(cfg Config) string {
 }
 
 // webCachePath maps a URL to its cache file in a wget-style
-// layout: <root>/<host>/<path segments>, where a directory URL
+// layout: <root>/v2/<host>/<path segments> (the v2 segment,
+// v2.7.6, orphans entries converted before fragment-link
+// restoration — they would otherwise keep serving TOCs
+// with their links stripped), where a directory URL
 // (path empty or ending in "/") takes an "index" leaf, a query
 // string becomes a sanitised "@" suffix on the leaf, and the
 // leaf carries a .md extension unless it already ends in one.
@@ -341,14 +351,14 @@ func webCachePath(cfg Config, rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	parts := []string{sanitiseCacheSegment(u.Host)}
+	parts := []string{"v2", sanitiseCacheSegment(u.Host)}
 	for _, seg := range strings.Split(u.Path, "/") {
 		if seg == "" {
 			continue
 		}
 		parts = append(parts, sanitiseCacheSegment(seg))
 	}
-	if len(parts) == 1 || strings.HasSuffix(u.Path, "/") {
+	if len(parts) == 2 || strings.HasSuffix(u.Path, "/") {
 		parts = append(parts, "index")
 	}
 	leaf := parts[len(parts)-1]

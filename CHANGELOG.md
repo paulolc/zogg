@@ -8,6 +8,21 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.7.6 — 2026-12-16
+
+- **Fragment links restored after external conversion:**
+  mdream's minimal preset strips fragment-only links and
+  their targets (IEP's table of contents arrived as a
+  plain numbered list). External-converter output is now
+  repaired from the fetched HTML — whole-item TOC
+  entries re-wrapped as links, anchor markers planted
+  on target headings. Web cache layout gained a `v2`
+  segment so pre-fix entries are not served.
+- **URL+anchor opens at the anchor:** a URL argument
+  with a fragment (`.../justwar/#H4`) arms the pending
+  anchor, loads the bare URL, and lands on the anchor
+  as an anchor history stop.
+
 ## v2.7.5 — 2026-12-16
 
 - **Original H1 preserved:** native conversion lifts the

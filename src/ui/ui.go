@@ -270,8 +270,17 @@ func newModel(cfg Config, content string) tea.Model {
 	// resume (B11) does not apply.
 	if isRemoteURL(path) {
 		m.state = stateShowDocument
-		m.pager.currentDocument = markdown{localPath: path, Note: path}
-		m.pager.pendingRemoteResume = path
+		// A fragment on the URL argument jumps to its
+		// anchor once the page loads (v2.7.6:
+		// .../justwar/#H4 opened at the top); the
+		// document identity is the bare URL.
+		pathPart, frag := splitFragment(path)
+		if frag != "" {
+			m.pager.pendingAnchor = frag
+			m.pager.pendingAnchorPath = pathPart
+		}
+		m.pager.currentDocument = markdown{localPath: pathPart, Note: pathPart}
+		m.pager.pendingRemoteResume = pathPart
 		return m
 	}
 

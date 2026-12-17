@@ -20,10 +20,10 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 16, 2026 queue, preserve original H1
-  node and same-document hash links, was delivered in
-  v2.7.5 on Paulo's explicit notice the same day; see
-  "Fixes and small adjustments — v2.7.5" under Already
+- (empty — the Dec 16, 2026 item, anchor links gone and
+  URL+anchor not jumping on IEP justwar, was delivered in
+  v2.7.6 on Paulo's explicit notice the same day; see
+  "Fixes and small adjustments — v2.7.6" under Already
   implemented.)
 
 ## Contents
@@ -1885,6 +1885,23 @@ Clicking the source row or Enter copies it, confirmation
 in the dialog; single CLOSE button; Esc/`i` closes. In
 the file listing, `i` shows root info: directory
 (relative), file count, total size.
+
+### Fixes and small adjustments — v2.7.6
+
+Delivered Dec 16, 2026 on Paulo's explicit notice.
+**Anchor links gone (external converter):** Paulo's
+configured converter (mdream minimal) strips
+fragment-only links and their targets, so IEP's table of
+contents arrived as a plain numbered list — v2.7.5's
+preservation only covered native conversion. External
+output is now repaired from the fetched HTML: fragment
+links surviving as whole list items are re-wrapped, and
+headings carrying anchor targets get `zogg-anchor`
+markers. The web cache layout gained a `v2` segment so
+pre-fix entries are not served. **URL+anchor jump:** a
+URL argument with a fragment (`.../justwar/#H4`) arms
+the pending anchor and loads the bare URL; the pending
+anchor applies on the first render.
 
 ### Fixes and small adjustments — v2.7.5
 

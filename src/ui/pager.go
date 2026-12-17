@@ -571,7 +571,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 		m.refreshContent()
 		m.viewport.SetYOffset(pr.yoff)
 	}
-	if m.pendingAnchor != "" && (navigated || hadRestore || path == m.pendingAnchorPath) {
+	if m.pendingAnchor != "" && (navigated || firstRender || hadRestore || path == m.pendingAnchorPath) {
 		slug := m.pendingAnchor
 		m.pendingAnchor = ""
 		m.pendingAnchorPath = ""
@@ -583,8 +583,9 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 				line = 0
 			}
 			switch {
-			case navigated:
-				// A cross-file anchor follow: the stop just created
+			case navigated || firstRender:
+				// A cross-file anchor follow (or a URL
+				// argument with a fragment, v2.7.6): the stop just created
 				// for the target file is the anchor stop, with the
 				// anchor's position — not a plain stop at offset 0
 				// with the anchor applied to the view only (B6).

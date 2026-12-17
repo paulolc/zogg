@@ -2745,3 +2745,37 @@ authored documents — into the anchor table beside the
 heading slugs, resolved through the source map. A hash
 link spelled as the page's own absolute URL jumps in
 place as an anchor history stop instead of reloading.
+
+## v2.7.6 — external-converter fragment links, URL+anchor
+
+Patch release built Dec 16, 2026 on Paulo's explicit
+notice ("fix"). Two reports on IEP justwar after v2.7.5:
+the in-page table of contents rendered as a plain
+numbered list, its links gone; and opening the URL with
+`#H4` did not jump to the anchor after loading.
+
+**Root causes.** Paulo's configured converter is external
+(mdream minimal), and it strips fragment-only links and
+their `id`/`name` targets outright — v2.7.5's anchor
+preservation only covered native conversion, so the TOC
+entries and the `#H4` target never reached the pager.
+Separately, a URL argument's fragment was never split
+off: the whole `.../justwar/#H4` became the document
+identity and no pending anchor was armed.
+
+**Fix.** External-converter output is repaired from the
+HTML zogg fetched itself (`restoreFragmentLinks`): a
+fragment link whose text survives as a whole list item
+is re-wrapped as a link to the page URL plus fragment,
+and a heading carrying an anchor target gets the same
+`zogg-anchor` marker native conversion plants. Only
+exact whole-item / whole-heading text matches are
+touched; already-linked or already-marked content is
+left alone, and restoration is idempotent. The web
+cache layout gained a `v2` segment
+(`<root>/v2/<host>/<path>`) so entries converted before
+the fix are orphaned rather than served. A URL argument
+with a fragment arms the pending anchor and loads the
+bare URL (the document identity), and the pending
+anchor now applies on the first render, recording the
+first stop as an anchor stop.

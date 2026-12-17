@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -472,4 +473,165 @@ func stripTags(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// restoreFragmentLinks repairs external-converter output
+// (v2.7.6): mdream's minimal preset strips fragment-only
+// links outright — IEP's table of contents came back as a
+// plain numbered list — and drops the id/name targets
+// they point at, so neither the TOC entries nor a
+// URL#anchor open could jump. Zogg fetched the original
+// HTML itself, so it can put both back: a fragment link
+// whose text survives as a whole list item is re-wrapped
+// as a link to the page URL plus fragment, and a heading
+// carrying an anchor target gets the same zogg-anchor
+// marker native conversion plants. Conservative by
+// design: only exact whole-item / whole-heading text
+// matches are touched, and anything already linked or
+// marked is left alone.
+func restoreFragmentLinks(md string, pageHTML []byte, pageURL string) string {
+	doc, err := html.Parse(bytes.NewReader(pageHTML))
+	if err != nil {
+		return md
+	}
+	type fragLink struct{ frag, text string }
+	var links []fragLink
+	seenLink := map[string]bool{}
+	// headingTargets maps normalised heading text to the
+	// anchor ids the heading carries.
+	headingTargets := map[string][]string{}
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			if n.Data == "a" {
+				for _, a := range n.Attr {
+					if a.Key != "href" {
+						continue
+					}
+					frag, ok := samePageFragment(a.Val, pageURL)
+					if !ok {
+						continue
+					}
+					text := nodeTextOf(n)
+					key := frag + "\x00" + text
+					if text != "" && !seenLink[key] {
+						seenLink[key] = true
+						links = append(links, fragLink{frag, text})
+					}
+				}
+			}
+			if isHeadingTag(n.Data) {
+				var ids []string
+				for _, a := range n.Attr {
+					if a.Key == "id" && a.Val != "" {
+						ids = append(ids, a.Val)
+					}
+				}
+				var inner func(*html.Node)
+				inner = func(c *html.Node) {
+					if c.Type == html.ElementNode && c.Data == "a" {
+						for _, a := range c.Attr {
+							if (a.Key == "name" || a.Key == "id") &&
+								a.Val != "" {
+								ids = append(ids, a.Val)
+							}
+						}
+					}
+					for ch := c.FirstChild; ch != nil; ch = ch.NextSibling {
+						inner(ch)
+					}
+				}
+				inner(n)
+				if len(ids) > 0 {
+					text := nodeTextOf(n)
+					if text != "" {
+						headingTargets[text] = append(
+							headingTargets[text], ids...)
+					}
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	if len(links) == 0 && len(headingTargets) == 0 {
+		return md
+	}
+
+	lines := strings.Split(md, "\n")
+	usedLink := map[string]bool{}
+	for i, line := range lines {
+		// Heading anchor markers.
+		if m := mdHeadingRe.FindStringSubmatch(line); m != nil {
+			text := normaliseMdText(m[2])
+			for _, id := range headingTargets[text] {
+				marker := "<!--" + anchorMarker(id) + "-->"
+				if !strings.Contains(line, marker) {
+					line = m[1] + " " + marker + m[2]
+					lines[i] = line
+				}
+			}
+			continue
+		}
+		// Fragment links surviving as whole list items.
+		m := mdListItemRe.FindStringSubmatch(line)
+		if m == nil || strings.Contains(m[2], "](") {
+			continue
+		}
+		text := normaliseMdText(m[2])
+		for _, l := range links {
+			key := l.frag + "\x00" + l.text
+			if usedLink[key] || text != l.text {
+				continue
+			}
+			if strings.Contains(md, "#"+l.frag+")") {
+				usedLink[key] = true
+				continue
+			}
+			lines[i] = m[1] + "[" + strings.TrimSpace(m[2]) +
+				"](" + pageURL + "#" + l.frag + ")"
+			usedLink[key] = true
+			break
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+var (
+	mdHeadingRe  = regexp.MustCompile(`^(#{1,6})\s+(.*?)\s*$`)
+	mdListItemRe = regexp.MustCompile(`^(\s*(?:\d+[.)]|[-*+])\s+)(.+?)\s*$`)
+	mdLinkRe     = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
+)
+
+// normaliseMdText reduces a Markdown fragment to its plain
+// text for comparison with HTML node text: link syntax
+// unwrapped, emphasis/code markers dropped, whitespace
+// folded.
+func normaliseMdText(s string) string {
+	s = anchorMarkerStripRe.ReplaceAllString(s, "")
+	s = mdLinkRe.ReplaceAllString(s, "$1")
+	s = strings.NewReplacer("*", "", "_", "", "`", "").Replace(s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+var anchorMarkerStripRe = regexp.MustCompile(`<!--\s*zogg-anchor:[^\s]+?\s*-->`)
+
+// samePageFragment reports the fragment of an href that
+// points into the page itself — fragment-only, or the
+// page's own URL plus fragment (v2.7.6).
+func samePageFragment(href, pageURL string) (string, bool) {
+	i := strings.Index(href, "#")
+	if i < 0 || i+1 >= len(href) {
+		return "", false
+	}
+	if href[:i] != "" && href[:i] != pageURL {
+		return "", false
+	}
+	frag := href[i+1:]
+	if dec, err := url.PathUnescape(frag); err == nil {
+		frag = dec
+	}
+	return frag, true
 }
