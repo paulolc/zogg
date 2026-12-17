@@ -57,6 +57,16 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   and copying a selection over a collapsed section copies its
   full contents. `persist_folds: true` keeps fold state across
   sessions.
+- Sidenotes: `[^label]` definitions (or `[&label]`, `[&>right]`,
+  `[&<left]`) hide behind a marker; walking onto it or hovering
+  shows a tooltip, `p`/Enter pins it to the margin for the
+  session. `sidenotes: tooltip | pinned | endnotes` (default
+  tooltip).
+- Inline images on sixel terminals (Windows Terminal 1.22+):
+  hidden behind a clickable placeholder by default — click/Enter
+  loads a thumbnail into the flow, click again for full-screen,
+  Esc returns. `show_images: true` displays thumbnails by
+  default. Without sixel, images render as alt text.
 - Page info on `i`: title, source (URL, or path relative to the
   root), counts, reading time and times in a dialog; the source row
   copies on click or Enter. In the file listing, `i` shows root info.

@@ -42,6 +42,10 @@ const (
 	// kindFold is a fold indicator stop (design B2): not a
 	// link, but a walk stop riding in the link list.
 	kindFold
+	// kindNote is a sidenote marker stop (design B8).
+	kindNote
+	// kindImage is an image placeholder stop (design B28).
+	kindImage
 )
 
 func classifyDest(dest string) linkKind {
@@ -74,7 +78,11 @@ type docLink struct {
 	// (design B2); foldGlyph is its indicator character.
 	foldKey   string
 	foldGlyph string
-	frags     []spanFrag
+	// noteIdx / imageIdx index the note/image tables for
+	// kindNote / kindImage stops (designs B8/B28).
+	noteIdx  int
+	imageIdx int
+	frags    []spanFrag
 	// line and col give the position of the link's first fragment
 	// (rendered line, cell column) for positional navigation.
 	line, col int
@@ -200,6 +208,10 @@ type linkBuild struct {
 	// paragraphs are the top-level paragraphs, likewise
 	// (design B2, v2.5.1).
 	paragraphs []foldable
+	// notes and images are the sidenote and image tables
+	// (designs B8/B28), in marker order.
+	notes  []sideNote
+	images []docImage
 }
 
 // --- segmented rendering (design F3; v1.2.0: section-aware segments) ---

@@ -190,6 +190,20 @@ reference), drop hidden subtrees before readability /
 conversion. Not a layout engine; JS-built or JS-unhidden
 content remains out of reach.
 
+### B28 — Inline images (sixel)
+
+Status: implemented in v2.8.0 (Dec 17, 2026). Sixel first (Windows Terminal, passes ssh);
+kitty inline-base64 later. Capability probe at startup.
+Config `images` display-by-default option, **default
+false** (Paulo): image hidden behind a clickable link;
+clicking loads a thumbnail in the document flow;
+clicking the thumbnail opens full-screen view, Esc
+returns. With display-by-default on, thumbnails show
+immediately. Sources: local relative to document,
+remote fetched/cached; shell confinement, remote only
+with `shell_web`. PNG/JPEG/GIF first frame/WebP; SVG
+only via configured renderer. No sixel → alt text.
+
 ### B7 — Form widgets
 
 Status: proposed. A family of features, one subfeature per widget
@@ -299,7 +313,16 @@ notes.
 
 ### B8 — Sidenotes
 
-Status: proposed.
+Status: implemented in v2.8.0 (Dec 17, 2026). Syntax: footnotes `[^label]` + definitions,
+`[&label]`/`[&>right]`/`[&<left]` aliases for side.
+Hidden behind the marker by default: walk/mouseover
+shows a tooltip overlaying text near the marker;
+tooltip has a pin — pinned notes attach to the right
+margin for the session, stacking without overlap,
+unpin returns to tooltip. Config
+`sidenotes: tooltip | pinned | endnotes`, default
+tooltip. Marker walkable; notes hide with collapsed
+sections.
 
 Notes rendered in the margin beside the page column instead of
 inline or collected at the end — the Tufte pattern: the marker

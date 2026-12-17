@@ -8,6 +8,27 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.8.0 — 2026-12-17
+
+- **B28 inline images (sixel):** capability probe (DA1
+  attribute 4, `ZOGG_SIXEL` override). Images hide
+  behind a clickable placeholder by default
+  (`show_images: false`); click/Enter loads a thumbnail
+  into the document flow (scaled to the text width,
+  height capped, alt line below), click/Enter again
+  opens full-screen, Esc returns. `show_images: true`
+  displays thumbnails immediately. Local and remote
+  (fetched/cached) PNG/JPEG/GIF/WebP; shell confinement,
+  remote only with `shell_web`; SVG stays alt text.
+  Without sixel, alt-text rendering is unchanged.
+- **B8 sidenotes:** `[^label]` definitions plus
+  `[&label]`/`[&>right]`/`[&<left]` aliases. Notes hide
+  behind a walkable marker; walk/mouseover shows a
+  tooltip overlay with a pin — pinned notes attach to
+  the margin for the session, stacking without overlap.
+  Config `sidenotes: tooltip | pinned | endnotes`
+  (default tooltip); notes hide with collapsed sections.
+
 ## v2.7.7 — 2026-12-16
 
 - **Code-span links render as links:** on MDN,

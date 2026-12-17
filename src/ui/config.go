@@ -153,6 +153,20 @@ type Config struct {
 	// off, since a configured command is command execution.
 	ShellRenderers bool
 
+	// ShowImages displays image thumbnails by default
+	// (design B28); false (the default) hides each image
+	// behind a clickable placeholder link.
+	ShowImages bool
+
+	// SixelSupported is the terminal capability probe
+	// result (design B28), set by main; without it images
+	// render as alt text.
+	SixelSupported bool
+
+	// Sidenotes selects sidenote behaviour (design B8):
+	// "tooltip" (default), "pinned", or "endnotes".
+	Sidenotes string
+
 	// For debugging the UI
 	GlamourEnabled bool `env:"ZOGG_ENABLE_GLAMOUR" envDefault:"true"`
 }

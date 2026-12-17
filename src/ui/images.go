@@ -1,0 +1,226 @@
+package ui
+
+import (
+	"bytes"
+	"crypto/md5"
+	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	_ "golang.org/x/image/webp"
+)
+
+// Inline images (design B28, v2.8.0): with sixel support
+// an image hides behind a clickable placeholder link;
+// activating it loads a thumbnail into the document flow
+// (reserved rows, sixel painted over them), activating
+// the thumbnail opens a full-screen view. Config
+// `show_images: true` displays thumbnails by default
+// (default false, Paulo Dec 17, 2026). Without sixel the
+// document is untouched and images render as alt text,
+// as before.
+
+type docImage struct {
+	alt   string
+	src   string // as authored
+	outer string // wrapping link destination, if any
+	// canonLine is the placeholder's canonical line.
+	canonLine int
+	expanded  bool
+	rows      int    // reserved display rows when expanded
+	thumb     string // sixel sequence, thumbnail size
+	full      string // sixel sequence, full-screen size
+	decoded   image.Image
+}
+
+var (
+	linkedImageRe = regexp.MustCompile(`\[!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\]\(([^)]+)\)`)
+	imageRe       = regexp.MustCompile(`!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
+)
+
+// transformImages rewrites image syntax as placeholder
+// links (zogg-image:N). SVG sources are left alone (alt
+// text) — no rasteriser is wired in v2.8.0.
+func transformImages(md string) (string, []docImage) {
+	var images []docImage
+	add := func(alt, src, outer string) string {
+		if strings.HasSuffix(strings.ToLower(strings.Split(src, "?")[0]), ".svg") {
+			return ""
+		}
+		images = append(images, docImage{alt: alt, src: src, outer: outer, canonLine: -1})
+		label := strings.TrimSpace(alt)
+		if label == "" {
+			label = "image"
+		}
+		label = strings.NewReplacer("[", "(", "]", ")").Replace(label)
+		return fmt.Sprintf("[🖼 %s](zogg-image:%d)", label, len(images)-1)
+	}
+	lines := strings.Split(md, "\n")
+	inFence := false
+	for i, line := range lines {
+		if isFenceLine(line) {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		line = linkedImageRe.ReplaceAllStringFunc(line, func(s string) string {
+			mm := linkedImageRe.FindStringSubmatch(s)
+			if out := add(mm[1], mm[2], mm[3]); out != "" {
+				return out
+			}
+			return s
+		})
+		line = imageRe.ReplaceAllStringFunc(line, func(s string) string {
+			mm := imageRe.FindStringSubmatch(s)
+			if out := add(mm[1], mm[2], ""); out != "" {
+				return out
+			}
+			return s
+		})
+		lines[i] = line
+	}
+	return strings.Join(lines, "\n"), images
+}
+
+// loadImageBytes fetches an image source: local relative
+// to the document (shell-confined), or http(s) — remote
+// documents resolve relative sources against their base;
+// shell mode fetches only with shell_web.
+func (m pagerModel) loadImageBytes(src string) ([]byte, error) {
+	cfg := m.common.cfg
+	resolveRemote := func(raw string) (string, error) {
+		if isRemoteURL(raw) {
+			return raw, nil
+		}
+		if m.remoteBase == "" {
+			return "", fmt.Errorf("not remote")
+		}
+		base, err := url.Parse(m.remoteBase)
+		if err != nil {
+			return "", err
+		}
+		ref, err := url.Parse(raw)
+		if err != nil {
+			return "", err
+		}
+		return base.ResolveReference(ref).String(), nil
+	}
+	if isRemoteURL(src) || m.remoteBase != "" {
+		raw, err := resolveRemote(src)
+		if err == nil && isRemoteURL(raw) {
+			if !cfg.webAllowed() {
+				return nil, fmt.Errorf("web fetching is disabled in shell mode")
+			}
+			return fetchImageBytes(raw, cfg)
+		}
+		if m.remoteBase != "" {
+			return nil, fmt.Errorf("cannot resolve %s", src)
+		}
+	}
+	if schemeRe.MatchString(src) {
+		return nil, fmt.Errorf("cannot load %s", src)
+	}
+	path := src
+	if u, err := url.PathUnescape(path); err == nil {
+		path = u
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(filepath.Dir(m.currentDocument.localPath), path)
+	}
+	path = filepath.Clean(path)
+	if !cfg.servedPath(path) {
+		return nil, fmt.Errorf("cannot open %s", src)
+	}
+	return os.ReadFile(path) //nolint:gosec // path is document-relative / shell-confined above
+}
+
+func fetchImageBytes(raw string, cfg Config) ([]byte, error) {
+	// Disk cache beside the web cache, keyed by URL hash
+	// through the same layout helper family: a flat file
+	// per URL under <cache>/zogg/image-cache.
+	cacheDir := cfg.WebCacheDir
+	if cacheDir == "" {
+		if d, err := os.UserCacheDir(); err == nil {
+			cacheDir = filepath.Join(d, "zogg", "web-cache")
+		}
+	}
+	var cachePath string
+	if cacheDir != "" && cfg.WebCache != "memory" {
+		sum := fmt.Sprintf("%x", md5.Sum([]byte(raw)))
+		cachePath = filepath.Join(filepath.Dir(cacheDir), "image-cache", sum)
+		if data, err := os.ReadFile(cachePath); err == nil { //nolint:gosec
+			return data, nil
+		}
+	}
+	client := &http.Client{Timeout: 15 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, raw, nil)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.UserAgent != "" {
+		req.Header.Set("User-Agent", cfg.UserAgent)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode/100 != 2 {
+		return nil, fmt.Errorf("%s: %s", raw, resp.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
+	if err != nil {
+		return nil, err
+	}
+	if cachePath != "" {
+		_ = os.MkdirAll(filepath.Dir(cachePath), 0o755)
+		_ = os.WriteFile(cachePath, data, 0o644)
+	}
+	return data, nil
+}
+
+// decodeImage decodes PNG/JPEG/GIF (first frame)/WebP.
+func decodeImage(data []byte) (image.Image, error) {
+	img, _, err := image.Decode(bytes.NewReader(data))
+	return img, err
+}
+
+// prepareThumbnail encodes the thumbnail sixel for the
+// text column width and records the reserved row count.
+func (im *docImage) prepareThumbnail(textCols int) {
+	if im.decoded == nil {
+		return
+	}
+	b := im.decoded.Bounds()
+	pw, ph, rows := fitImageSize(b.Dx(), b.Dy(), textCols, 20)
+	if pw == 0 {
+		return
+	}
+	im.thumb = encodeSixel(resizeImage(im.decoded, pw, ph))
+	im.rows = rows
+}
+
+// prepareFull encodes the full-screen sixel.
+func (im *docImage) prepareFull(termCols, termRows int) {
+	if im.decoded == nil {
+		return
+	}
+	b := im.decoded.Bounds()
+	pw, ph, _ := fitImageSize(b.Dx(), b.Dy(), termCols, max(termRows-2, 1))
+	if pw == 0 {
+		return
+	}
+	im.full = encodeSixel(resizeImage(im.decoded, pw, ph))
+}

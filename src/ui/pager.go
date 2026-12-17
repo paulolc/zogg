@@ -52,6 +52,8 @@ type (
 		// paragraphs the top-level paragraphs (v2.5.1).
 		details    []foldable
 		paragraphs []foldable
+		notes      []sideNote
+		images     []docImage
 		// width is the viewport width the content was rendered for.
 		// A result whose width no longer matches the pager's viewport
 		// is stale — a newer render for the current width is already
@@ -256,6 +258,16 @@ type pagerModel struct {
 	lineShift    map[int]int
 	indicatorCol map[int]int
 
+	// Sidenotes and images (designs B8/B28): canonical
+	// tables from the render; pinnedNotes is the session
+	// pin set; hoverNote is the marker under the mouse;
+	// fullImage is the image in full-screen view, -1 none.
+	canonNotes  []sideNote
+	canonImages []docImage
+	pinnedNotes map[int]bool
+	hoverNote   int
+	fullImage   int
+
 	watcher *fsnotify.Watcher
 }
 
@@ -276,6 +288,8 @@ func newPagerModel(common *commonModel) pagerModel {
 		tocCur:        -2,
 		crumbPressIdx: -1,
 		crumbHover:    -1,
+		hoverNote:     -1,
+		fullImage:     -1,
 		loadState:     &loadTracker{},
 	}
 	m.initWatcher()
@@ -481,6 +495,18 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	m.canonAnchors = msg.anchors
 	m.canonToc = msg.headings
 	m.canonSrcMap = msg.srcMap
+	m.canonNotes = msg.notes
+	m.canonImages = msg.images
+	if navigated || firstRender {
+		m.pinnedNotes = nil
+		if m.common.cfg.Sidenotes == "pinned" {
+			m.pinnedNotes = map[int]bool{}
+			for i := range m.canonNotes {
+				m.pinnedNotes[i] = true
+			}
+		}
+		m.fullImage = -1
+	}
 	m.srcLines = msg.srcLines
 	m.margin = msg.margin
 	m.foldables = m.buildFoldables(msg.details, msg.paragraphs)
@@ -704,6 +730,11 @@ func (m *pagerModel) handleLinkClick(x, y int) (tea.Cmd, bool) {
 	}
 	idx := m.linkAt(x, y)
 	if idx < 0 {
+		if ti := m.thumbnailAt(x, y); ti >= 0 {
+			m.canonImages[ti].prepareFull(m.common.width, m.common.height)
+			m.fullImage = ti
+			return tea.Batch(tea.ClearScreen, m.sixelPaintCmd()), true
+		}
 		return nil, false
 	}
 	m.selIdx = idx
@@ -963,6 +994,12 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 		return nil, false
 	}
 	link := m.links[m.selIdx]
+	if link.kind == kindNote {
+		return m.followNote(link)
+	}
+	if link.kind == kindImage {
+		return m.followImage(link)
+	}
 	if link.kind == kindFold {
 		// Enter on a fold indicator toggles it (design B2).
 		// Folding shrinks the content; force a full repaint
@@ -1465,6 +1502,15 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, m.sourceViewKey(msg)
 		}
+		if m.fullImage >= 0 {
+			// Full-screen image (design B28): Esc (or q)
+			// returns to the document.
+			if msg.String() == keyEsc || msg.String() == "q" || msg.String() == "enter" {
+				m.fullImage = -1
+				return m, tea.Batch(tea.ClearScreen, m.sixelPaintCmd())
+			}
+			return m, nil
+		}
 		// Esc first dismisses a text selection, if one is active.
 		switch msg.String() {
 		case "q", keyEsc:
@@ -1573,6 +1619,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		case "?":
 			m.toggleHelp()
 
+		case "p":
+			// Pin/unpin the active sidenote (design B8).
+			if idx := m.activeNoteIdx(); idx >= 0 {
+				m.togglePin(idx)
+				return m, tea.ClearScreen
+			}
 		case "t":
 			// Toggle the table-of-contents panel (design B1).
 			m.toggleTocPanel()
@@ -1685,6 +1737,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		m.loads().end(msg.loadID)
 		m.onContentRendered(msg)
 		cmds = append(cmds, m.watchFile)
+
+	case imageLoadedMsg:
+		return m, m.onImageLoaded(msg)
 
 	// The pager followed a link to another local file
 	case openDocMsg:
@@ -1807,6 +1862,10 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			m.crumbHover = -1
 			m.tocHoverAt(msg.X, msg.Y-m.breadcrumbHeight())
+			m.hoverNote = -1
+			if idx := m.linkAt(msg.X, msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight()); idx >= 0 && m.links[idx].kind == kindNote {
+				m.hoverNote = m.links[idx].noteIdx
+			}
 			return m, nil
 		}
 
@@ -1937,10 +1996,22 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 	}
 
+	if m.viewport.YOffset() != yBefore && m.hasExpandedImages() {
+		cmds = append(cmds, tea.ClearScreen, m.sixelPaintCmd())
+	}
 	return m, tea.Batch(cmds...)
 }
 
 func (m pagerModel) View() string {
+	if m.fullImage >= 0 && m.fullImage < len(m.canonImages) {
+		im := m.canonImages[m.fullImage]
+		lines := make([]string, max(m.common.height-1, 1))
+		caption := im.alt
+		if caption == "" {
+			caption = im.src
+		}
+		return strings.Join(lines, "\n") + "\n" + caption + "  (esc: back)"
+	}
 	var b strings.Builder
 	// The breadcrumb bar (design B12) is frozen at the top,
 	// above the blank row and the viewport whose rows they
@@ -1963,7 +2034,7 @@ func (m pagerModel) View() string {
 		fmt.Fprint(&b, "\n"+m.helpView())
 	}
 
-	content := b.String()
+	content := m.paintNoteOverlays(b.String())
 	if m.saveAs != nil {
 		// Save As is a centred modal over the page
 		// (v2.3.3); the status bar stays underneath it.
@@ -1983,6 +2054,12 @@ func (m pagerModel) linkNote(logo, histHint, scrollPercent, helpNote string) str
 	dest := link.dest
 	if link.kind == kindFold {
 		dest = "enter: fold/unfold  " + link.text
+	}
+	if link.kind == kindNote && link.noteIdx < len(m.canonNotes) {
+		dest = "enter/p: pin note  " + m.canonNotes[link.noteIdx].text
+	}
+	if link.kind == kindImage && link.imageIdx < len(m.canonImages) {
+		dest = m.canonImages[link.imageIdx].src
 	}
 	avail := m.common.width -
 		ansi.PrintableRuneWidth(logo) -
@@ -2179,6 +2256,7 @@ func (m pagerModel) helpView() (s string) {
 	s += "s        save as             " + "tab      toggle save form" + "\n"
 	s += "/        search              " + "n/N      next/previous match" + "\n"
 	s += "o        open path or URL    " + "tab      complete (in dialog)" + "\n"
+	s += "p        pin sidenote        " + "enter   image: load/full-screen" + "\n"
 	s += "i        page info           " + "enter    copy source (in dialog)" + "\n"
 	s += "Y        copy source         " + "shift+drag-release copy source" + "\n"
 	s += "x/z      expand/collapse in section  " + "X/Z  expand/collapse level in parent\n" +
@@ -2231,7 +2309,7 @@ func (m *pagerModel) renderCmd(md string, prevDoc *markdown, prevRemoteBase stri
 			log.Error("error rendering with Glamour", "error", err)
 			return errMsg{err: err, loadID: id}
 		}
-		return contentRenderedMsg{content: b.content, links: b.links, anchors: b.anchors, headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, details: b.details, paragraphs: b.paragraphs, width: snapshot.viewport.Width(), loadID: id}
+		return contentRenderedMsg{content: b.content, links: b.links, anchors: b.anchors, headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, details: b.details, paragraphs: b.paragraphs, notes: b.notes, images: b.images, width: snapshot.viewport.Width(), loadID: id}
 	}
 	return tea.Batch(tick, render)
 }
@@ -2283,6 +2361,22 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	// source map still addresses the original text.
 	if !isCode {
 		markdown = m.transformWikilinks(markdown)
+	}
+
+	// Sidenotes (design B8) lift out; images (design B28)
+	// become placeholder links when the terminal can show
+	// them. Both line-preserving for the source map.
+	var notes []sideNote
+	var images []docImage
+	if !isCode {
+		mode := m.common.cfg.Sidenotes
+		if mode != "pinned" && mode != "endnotes" {
+			mode = "tooltip"
+		}
+		markdown, notes = transformSidenotes(markdown, mode)
+		if m.common.cfg.SixelSupported {
+			markdown, images = transformImages(markdown)
+		}
 	}
 
 	// Mermaid blocks are rendered by the external renderer before
@@ -2545,6 +2639,40 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	// slugs in the anchor table, resolved to rendered lines
 	// through the source map. An explicit id wins over a
 	// heading slug of the same name, as in a browser.
+	// Note/image stops (designs B8/B28): placeholder
+	// destinations become their kinds, tables attached.
+	build.notes = notes
+	build.images = images
+	for i := range build.links {
+		l := &build.links[i]
+		switch {
+		case strings.HasPrefix(l.dest, "zogg-note:"):
+			l.kind = kindNote
+			fmt.Sscanf(l.dest, "zogg-note:%d", &l.noteIdx)
+			if l.noteIdx >= 0 && l.noteIdx < len(build.notes) {
+				build.notes[l.noteIdx].canonLine = l.firstLine()
+			}
+		case strings.HasPrefix(l.dest, "zogg-image:"):
+			l.kind = kindImage
+			fmt.Sscanf(l.dest, "zogg-image:%d", &l.imageIdx)
+			if l.imageIdx >= 0 && l.imageIdx < len(build.images) {
+				build.images[l.imageIdx].canonLine = l.firstLine()
+			}
+		}
+	}
+	if m.common.cfg.ShowImages {
+		// Display by default (design B28): load and encode
+		// thumbnails in the render, so they show at once.
+		for i := range build.images {
+			if data, err := m.loadImageBytes(build.images[i].src); err == nil {
+				if img, err := decodeImage(data); err == nil {
+					build.images[i].decoded = img
+					build.images[i].prepareThumbnail(max(width, 10))
+					build.images[i].expanded = build.images[i].thumb != ""
+				}
+			}
+		}
+	}
 	plainLines := strings.Split(buildPlainMap(build.content).plain, "\n")
 	for _, tgt := range a.anchorTargets {
 		if line, ok := renderedLineForAnchor(srcMap, plainLines, tgt); ok {

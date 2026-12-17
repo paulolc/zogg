@@ -55,6 +55,13 @@ print_location_on_exit: true
 breadcrumb: true
 # persist folded-section state across sessions, per document
 persist_folds: false
+# display image thumbnails by default (sixel terminals only); false hides
+# each image behind a clickable link — click loads the thumbnail, click
+# again for full-screen
+show_images: false
+# sidenotes: tooltip (hidden behind the marker, pin to the margin),
+# pinned (all in the margin), or endnotes
+sidenotes: tooltip
 # login-shell mode (zogg as an SSH login shell, browse-only): confinement
 # root (empty means the home directory), a document to open on login
 # (empty means the file listing over the root), web fetching, and the

@@ -2802,3 +2802,43 @@ rendering, so targets still resolve; code segments keep
 their text verbatim. The link renders as a link, the code
 span keeps its code styling, the whole span is a walk
 stop, and the destination shows in the status bar.
+
+
+## v2.8.0 — inline images (B28) and sidenotes (B8)
+
+Minor release built Dec 17, 2026 on Paulo's explicit
+notice ("Yes go for 2.8.0"), designs grilled the same
+night with his amendments.
+
+**B28 images.** Sixel only in v1 of the feature (kitty
+inline-base64 later): DA1 probe for attribute 4,
+`ZOGG_SIXEL` override. Placeholder-link model per
+Paulo: `show_images` config, default false; click/Enter
+loads a thumbnail into reserved rows in the flow
+(scaled to text width, 20-row cap, alt line below),
+click/Enter on the thumbnail opens full-screen, Esc
+returns; `show_images: true` loads during render.
+Encoder quantises to a 6x6x6 cube plus grey ramp;
+sequences paint through tea.Raw over the reserved rows
+(the cell renderer discards DCS), repainted on scroll.
+Local sources are document-relative and shell-confined;
+remote sources fetch and cache beside the web cache,
+shell mode only with `shell_web`. PNG/JPEG/GIF first
+frame/WebP decode; SVG stays alt text (no rasteriser
+wired). No sixel: document untouched, alt text as
+before. Judgement calls: cell size assumed 10x20 px;
+a linked image's placeholder follows the image, the
+outer destination is recorded but not followed.
+
+**B8 sidenotes.** Definitions (`[^label]`, `[&label]`,
+`[&>right]`, `[&<left]`, indented continuations) lift
+out line-preservingly; markers are walk stops. Tooltip
+overlay on walk/mouseover with pin affordance; `p` or
+Enter pins to the margin (right by default, left for
+`[&<]` when the margin fits), stacking without
+overlap, session-scoped; unpin returns to tooltip.
+`sidenotes: tooltip | pinned | endnotes`, default
+tooltip; endnotes append a Notes list with anchor
+targets. Markers inside folded sections hide with
+them (display derivation). Judgement: tooltip pin is
+keyboard/click-on-marker, not a clickable pin glyph.
