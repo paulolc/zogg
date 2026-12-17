@@ -102,7 +102,7 @@ func TestNavbarTitleUppercaseBlankLine(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
 	lines := strings.Split(m.View(), "\n")
 	// Panel rows: border, title, empty, entries.
-	if !strings.Contains(plainOf(lines[1]), "TABLE OF CONTENTS") {
+	if !strings.Contains(plainOf(lines[1]), "HISTORY | CONTENTS") {
 		t.Errorf("row 1 = %q, want uppercase title", plainOf(lines[1]))
 	}
 	plain2 := plainOf(lines[2])

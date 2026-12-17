@@ -31,9 +31,19 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   to Markdown natively (readability extraction, no external tools),
   or by an external converter command you configure.
 - A table-of-contents side panel tracks the visible section and is
-  itself walkable; a breadcrumb bar at the top shows the heading
+  itself walkable; it carries HISTORY | CONTENTS tabs (`h` opens
+  history, `[`/`]` switch, entries newest first with the current
+  stop marked) and a walkable BACK button at the top-left on the
+  breadcrumb line — walk order BACK <-> HISTORY <-> CONTENTS <->
+  document body. A breadcrumb bar at the top shows the heading
   chain governing the visible text, nearest heading first
-  (`breadcrumb: false` disables it).
+  (`breadcrumb: false` disables it). Esc in the file listing
+  returns to the last open document.
+- Site search: when a page has a search form, `S` opens a dialog
+  that submits to the site's own search (query remembered per
+  site); the Open dialog accepts search templates (`w: term`
+  Wikipedia, `r: term` Rosetta Code, configurable via
+  `search_templates`).
 - Horizontal panning (`less -S` style) for wide tables, code and
   diagrams; Mermaid blocks render as text art through an external
   renderer (figurehead by default). The stylesheet's `code_block`

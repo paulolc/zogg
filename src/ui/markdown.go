@@ -26,6 +26,10 @@ type markdown struct {
 	Body    string
 	Note    string
 	Modtime time.Time
+
+	// searchForm is the page's detected search form
+	// (design B32), set by the web loader for HTML pages.
+	searchForm *siteSearchForm
 }
 
 // Generate the value we're doing to filter against.

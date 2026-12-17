@@ -245,6 +245,24 @@ type model struct {
 
 // unloadDocument unloads a document from the pager. Note that while this
 // method alters the model we also need to send along any commands returned.
+// returnToLastDocument reopens the last document from
+// the file listing (v2.9.0): Esc there is not a pit. The
+// pager kept its history and current document through
+// unload; the stop restores scroll/selection/folds.
+func (m *model) returnToLastDocument() (tea.Cmd, bool) {
+	path := m.pager.currentDocument.localPath
+	if path == "" || m.pager.histIdx < 0 || m.pager.histIdx >= len(m.pager.hist) {
+		return nil, false
+	}
+	stop := m.pager.hist[m.pager.histIdx]
+	m.pager.pendingRestore = &stop
+	m.stash.viewState = stashStateLoadingDocument
+	if isRemoteURL(path) {
+		return m.pager.openRemoteCmd(path, false), true
+	}
+	return m.pager.openFileCmd(path, stop.note), true
+}
+
 func (m *model) unloadDocument() []tea.Cmd {
 	m.state = stateShowStash
 	m.stash.viewState = stashStateReady
@@ -623,7 +641,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.openDialogPaste(msg)
 		}
 		if m.state == stateShowDocument &&
-			(m.pager.saveAs != nil || (m.pager.search != nil && m.pager.search.editing)) {
+			(m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || (m.pager.search != nil && m.pager.search.editing)) {
 			var cmd tea.Cmd
 			m.pager, cmd = m.pager.update(msg)
 			return m, cmd
@@ -647,7 +665,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// as with Save As.
 			return m, m.openDialogKey(msg)
 		}
-		if m.state == stateShowDocument && (m.pager.saveAs != nil || (m.pager.search != nil && m.pager.search.editing)) &&
+		if m.state == stateShowDocument && (m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || (m.pager.search != nil && m.pager.search.editing)) &&
 			msg.String() != "ctrl+c" {
 			// A modal input (Save As B16, search B15)
 			// owns the keyboard: typed q/h must not exit or
@@ -666,11 +684,13 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.state == stateShowStash &&
 				m.stash.viewState == stashStateReady &&
 				!m.stash.filterApplied() {
-				// Esc from the file listing opens the exit
-				// dialog (v2.4.5). A filter — being edited
-				// or applied — clears first (the stash
-				// routing below), as does the error view.
-				m.openExitDialog()
+				// Esc in the file listing returns to the
+				// last open document (v2.9.0); with none
+				// it stays in the listing. A filter clears
+				// first (the stash routing below).
+				if cmd, ok := m.returnToLastDocument(); ok {
+					return m, cmd
+				}
 				return m, nil
 			}
 			// In the document view Esc belongs to the pager: it is
@@ -706,7 +726,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.openExitDialog()
 			return m, nil
 
-		case "h", "delete":
+		case "delete":
 			if m.state == stateShowDocument {
 				cmds = append(cmds, m.unloadDocument()...)
 				return m, tea.Batch(cmds...)

@@ -272,8 +272,8 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 		t.Errorf("panel height = %d, want 22 (unaffected by the blank row)", got)
 	}
 	bar := plainOf(strings.Split(m.View(), "\n")[0])
-	if strings.TrimSpace(bar) != "" {
-		t.Errorf("bar before first heading = %q, want blank", bar)
+	if strings.TrimSpace(bar) != "BACK" {
+		t.Errorf("bar before first heading = %q, want BACK only (v2.9.0)", bar)
 	}
 	// Scroll into the deep section: nearest first.
 	deep := -1
@@ -305,7 +305,7 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	offset := m.margin + m.toc[deep].indent
 	// The indent eats into the width, so the highest
 	// ancestor middle-cuts to fit the screen edge.
-	want := strings.Repeat(" ", offset) +
+	want := "BACK" + strings.Repeat(" ", offset-4) +
 		"Biographical Nomenclature > Overview and Identity > Complete Gui...o Augustine"
 	if !strings.HasPrefix(bar, want) {
 		t.Errorf("bar = %q, want prefix %q", bar, want)
@@ -422,17 +422,17 @@ func TestBreadcrumbClickJumps(t *testing.T) {
 
 func TestNavbarTitleAndMarks(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
-	// Title row inside the box, centred, bold in the default
-	// terminal colour (v2.4.5; white bold v2.1.1),
-	// entries beneath. Panel width 49 at width 300, entry
-	// area 45: the 17-cell title starts at 2 + (45-17)/2 = 16.
+	// Tab row inside the box (v2.9.0, design B30):
+	// HISTORY | CONTENTS centred, entries beneath. Panel
+	// width 49 at width 300, entry area 45: the 18-cell
+	// tabs start at 2 + (45-18)/2 = 15.
 	line := strings.Split(m.View(), "\n")[1]
 	plainLine := plainOf(line)
-	if idx := len([]rune(plainLine[:strings.Index(plainLine, "TABLE OF CONTENTS")])); idx != 16 {
-		t.Errorf("title starts at cell %d, want 16 (centred): %q", idx, plainLine)
+	if idx := len([]rune(plainLine[:strings.Index(plainLine, "HISTORY")])); idx != 15 {
+		t.Errorf("tabs start at cell %d, want 15 (centred): %q", idx, plainLine)
 	}
-	if !strings.Contains(line, tocTitleStyleOn+"TABLE OF CONTENTS") {
-		t.Errorf("title not bold in the default terminal colour: %q", line)
+	if !strings.Contains(plainLine, "HISTORY | CONTENTS") {
+		t.Errorf("tab row missing: %q", plainLine)
 	}
 	if strings.Contains(tocTitleStyleOn, "38;") ||
 		!strings.Contains(tocTitleStyleOn, "\x1b[1m") {
@@ -440,10 +440,10 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 	}
 	// Collapsed strip has no title.
 	n := renderTocPager(t, tocBody, 100, 24)
-	if strings.Contains(plainOf(n.View()), "TABLE OF CONTENTS") {
-		t.Error("title shows in the collapsed strip")
+	if strings.Contains(plainOf(n.View()), "HISTORY | CONTENTS") {
+		t.Error("tabs show in the collapsed strip")
 	}
-	// Clicking the title does not collapse the panel.
+	// Clicking the tab row does not collapse the panel.
 	m = clickAt(m, 5, 1)
 	if !m.tocOpen() {
 		t.Error("clicking the title collapsed the panel")
@@ -561,7 +561,7 @@ func TestBreadcrumbBlankRow(t *testing.T) {
 		!strings.Contains(string([]rune(got)[m.tocPanelWidth():]), "╭─") {
 		t.Errorf("blank row = %q, want panel top border + corner arm", got)
 	}
-	if got := plainOf(lines[2]); !strings.Contains(got, "TABLE OF CONTENTS") {
+	if got := plainOf(lines[2]); !strings.Contains(got, "HISTORY | CONTENTS") {
 		t.Errorf("row 2 = %q, want the panel title beside the first text row", got)
 	}
 	// Panel geometry: full v2.1.0 height, bottom border on

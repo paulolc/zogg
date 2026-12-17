@@ -103,14 +103,31 @@ func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
 	}
 	// Too little extracted text means readability latched
 	// onto a fragment; convert the full page instead.
+	// The same when extraction keeps only a sliver of a
+	// list-heavy page (v2.9.0: a Rosetta Code category
+	// rendered its intro alone, the subcategory and page
+	// lists — the page's substance — dropped): extracted
+	// text and links both under a fifth of the page's,
+	// with many links on the page, falls back to the
+	// full page minus its chrome.
 	md := ""
-	if len(strings.TrimSpace(stripTags(articleHTML))) >= 200 {
+	extractedText := len(strings.TrimSpace(stripTags(articleHTML)))
+	listHeavy := false
+	if extractedText >= 200 {
+		fullText := len(strings.TrimSpace(stripTags(string(pageHTML))))
+		fullLinks := strings.Count(string(pageHTML), "<a ")
+		extractedLinks := strings.Count(articleHTML, "<a ")
+		listHeavy = fullLinks >= 50 &&
+			extractedText*5 < fullText &&
+			extractedLinks*5 < fullLinks
+	}
+	if extractedText >= 200 && !listHeavy {
 		if out, err := convert(articleHTML); err == nil {
 			md = out
 		}
 	}
 	if strings.TrimSpace(md) == "" {
-		out, err := convert(string(pageHTML))
+		out, err := convert(stripPageChrome(string(pageHTML)))
 		if err != nil {
 			return "", fmt.Errorf("native HTML conversion failed for %s: %w", pageURL, err)
 		}
@@ -634,4 +651,38 @@ func samePageFragment(href, pageURL string) (string, bool) {
 		frag = dec
 	}
 	return frag, true
+}
+
+// stripPageChrome removes navigation chrome (header,
+// nav, footer, aside, forms, scripts, styles) for the
+// list-heavy fallback conversion (v2.9.0), keeping the
+// lists that are the page's substance.
+func stripPageChrome(pageHTML string) string {
+	doc, err := html.Parse(strings.NewReader(pageHTML))
+	if err != nil {
+		return pageHTML
+	}
+	var prune func(*html.Node)
+	prune = func(n *html.Node) {
+		for c := n.FirstChild; c != nil; {
+			next := c.NextSibling
+			if c.Type == html.ElementNode {
+				switch c.Data {
+				case "header", "nav", "footer", "aside",
+					"form", "script", "style", "noscript":
+					n.RemoveChild(c)
+					c = next
+					continue
+				}
+			}
+			prune(c)
+			c = next
+		}
+	}
+	prune(doc)
+	var buf bytes.Buffer
+	if err := html.Render(&buf, doc); err != nil {
+		return pageHTML
+	}
+	return buf.String()
 }

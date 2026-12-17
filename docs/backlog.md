@@ -20,10 +20,10 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 17, 2026 item, image overlay frame,
-  was delivered in v2.8.3 on Paulo's explicit notice the
-  same day; see "Fixes and small adjustments — v2.8.3"
-  under Already implemented.)
+- (empty — the Dec 17, 2026 items, readability dropping
+  list-heavy pages, large-document performance, and Esc
+  in the file listing, were delivered in v2.9.0 with
+  B30/B32 on Paulo's explicit notice the same day.)
 
 ## Contents
 
@@ -36,12 +36,15 @@ Still to be implemented:
   - **B7.3 — Text inputs:** editable text fields.
   - **B7.4 — Buttons:** pressable buttons that do something.
   - **B7.5 — Dropdowns:** select one value from a list.
-- **B8 — Sidenotes:** Tufte-style margin notes; source syntax
-  under discussion — standard footnotes `[^label]`, or Paulo's
-  `[&label]` with `[&>right]` / `[&<left]` side markers.
-- **B26 — Narrow CSS hidden-element filter:** drop
-  CSS-hidden subtrees before native conversion; design
-  grill before building.
+- **B26 — Narrow CSS hidden-element filter:** unneeded
+  (Dec 17, 2026; native readability covers the case).
+- **B29 — Annotations:** local store in W3C Web
+  Annotation format, optional hypothes.is sync.
+- **B31 — Markdown editor:** edit documents in zogg.
+- **B33 — Navbar file explorer tab:** file explorer as
+  another tab in the TOC navbar.
+- **B34 — Joplin TUI client:** zogg as a terminal client
+  for Joplin.
 - **Also noted:** one-line undescribed items carried from the
   mdh plan (link-catalog diagnostics, `--root` confinement,
   broken-link styling, `--ascii`, `mdh.style`, `mdhed`).
@@ -124,6 +127,20 @@ Already implemented:
   `[[target#heading]]`, `[[#heading]]`, `![[file]]` embeds
   as walkable links, resolved relative to the document
   then by directory-tree search (v2.6.0).
+- **B28 — Inline images:** sixel image in a centred bordered
+  modal frame, Enter/Esc/click closes, `z` zooms full-screen
+  (v2.8.0; frame redesign v2.8.3).
+- **B8 — Sidenotes:** footnotes `[^label]` and `[&label]`
+  aliases, tooltip on walk/mouseover, pin to margin,
+  `sidenotes: tooltip|pinned|endnotes` (v2.8.0).
+- **B30 — Navbar browse history tab + BACK button:**
+  HISTORY | CONTENTS tabs, walkable, `h` opens history,
+  `[`/`]` switch; BACK top-left on the breadcrumb line;
+  walk order BACK <-> HISTORY <-> CONTENTS <-> body
+  (v2.9.0).
+- **B32 — Site search:** detected search form, `S`
+  dialog, per-site remembered query, Open-dialog
+  templates `w:`/`r:` configurable (v2.9.0).
 - **Default terminal colour for chrome and headers** (fix,
   v2.4.5): the "Table of Contents" title, navbar mouseover,
   open/close arrow, first breadcrumb and uppercase headers
@@ -159,26 +176,17 @@ at the backlog item it belongs to.
   (password) variant? Length limits?
 - **B7.4 (buttons):** what actions exist — link, anchor jump,
   widget toggle, submission?
-- **B8 (sidenotes):** source syntax — standard footnotes
-  `[^label]` placed in the margin by the renderer, or Paulo's
-  `[&label]` with `[&>right]` / `[&<left]` side markers (Dec 11,
-  2026)? If `[&]`: label form with definitions, or inline content?
-  Direction in the definition or in the marker? Default side for
-  plain `[&label]`? Does `[&]` coexist with `[^]` footnotes or
-  replace them? Which margin — right, left, or split? The
-  minimum terminal width for sidenotes, and the fallback below it
-  (endnotes)? How long may a note be, and how do colliding notes
-  stack? Do markers join the link walk, and what does following one
-  do? How do sidenotes share the margin with `max-indent` and with
-  B1's panel, which owns the left margin?
-- **B26 (CSS hidden-element filter):** design grill before
-  building — computed property set, stylesheet fetch limits,
-  media-query handling, config switch.
 
 ### B26 — Narrow CSS hidden-element filter
 
-Status: registered Dec 16, 2026, undesigned; design grill
-before building. Motivation: static HTML conversion leaks
+Status: **unneeded** (Paulo, Dec 17, 2026). Rationale:
+native readability already drops the motivating case
+(Wikipedia's language list); the observed conversion
+failure since is extraction removing too much (Rosetta
+Code category lists), the opposite problem. A CSS
+filter adds fetch/cascade complexity for a leak class
+not seen since native conversion landed. Original
+registration: Dec 16, 2026. Motivation: static HTML conversion leaks
 content hidden by served CSS (menus, modals, banners — e.g.
 Wikipedia's language list under mdream; native readability
 already drops that case). Approach: fetch linked + inline
@@ -202,6 +210,73 @@ immediately. Sources: local relative to document,
 remote fetched/cached; shell confinement, remote only
 with `shell_web`. PNG/JPEG/GIF first frame/WebP; SVG
 only via configured renderer. No sixel → alt text.
+
+### B29 — Annotations
+
+Status: registered Dec 17, 2026, undesigned; design grill
+before building. Local store first, in W3C Web Annotation
+format (text-quote selectors), optional sync to
+hypothes.is via API token (Paulo's choice Dec 17, 2026).
+Self-hosted Hypothesis `h` rejected as heavy
+(PostgreSQL/Elasticsearch/RabbitMQ, extension built for
+public service); no federated annotation protocol exists.
+Open: anchor identity for local files, marker/tooltip UX
+(sidenote machinery), create/edit/delete keys, sync
+direction and conflict handling.
+
+### B30 — Navbar browse history tab
+
+Status: implemented in v2.9.0 (Dec 17, 2026).
+Tabs `CONTENTS | HISTORY` across navbar top, click or
+`[`/`]` switches; **`h` opens history** (Paulo). Tabs are
+walkable links in the navbar walk (Paulo, Dec 17, 2026).
+**BACK button** top-left edge, above navbar, same line as
+breadcrumbs, walkable link, standing left of navbar tabs
+(Paulo, Dec 17, 2026). Left-to-right walk order: BACK
+<-> HISTORY tab (up/down navigates history) <-> CONTENTS
+tab (up/down navigates TOC) <-> document body. Entries
+newest first, current stop marked, forward stops dimmed.
+Label title, fallback path/URL basename; anchor stops
+`title › heading`. Enter/click jumps restoring
+scroll/selection/folds. Shell/ephemeral: session history.
+
+### B31 — Markdown editor
+
+Status: registered Dec 17, 2026, undesigned; grill before
+building. Edit Markdown documents inside zogg. Open:
+source editing vs rendered editing, keybindings (vim?),
+save/write-back rules, shell mode read-only, remote
+documents, undo, syntax highlighting, live preview.
+
+### B32 — Site search
+
+Status: implemented in v2.9.0 (Dec 17, 2026).
+Independent of B7. `S` opens search dialog when a search
+form is detected; status hint when available. Detection:
+GET form, text/search input, `role=search` preferred,
+else action/input name containing search/query. Submit
+loads results as history stop; query remembered per site,
+prefilled. Open-dialog templates `w:` Wikipedia, `r:`
+Rosetta, configurable. POST-only unsupported, dialog
+says so.
+
+### B33 — Navbar file explorer tab
+
+Status: registered Dec 17, 2026, undesigned; grill before
+building. File explorer as another tab in the TOC navbar
+(Paulo, Dec 17, 2026), beside contents and B30 history.
+Open: tree vs flat, non-Markdown files, hidden files,
+shell confinement, create/rename/delete, preview, tab
+switching shared with B30.
+
+### B34 — Joplin TUI client
+
+Status: registered Dec 17, 2026, undesigned; grill before
+building. zogg as a TUI client for Joplin (Paulo, Dec 17,
+2026): notebooks, notes, tags, search, sync. Open:
+backend (sync folder direct, Joplin Server, WebDAV/
+Dropbox sync target), read-only vs edit (B31), resources
+/images, conflict handling, shell mode.
 
 ### B7 — Form widgets
 

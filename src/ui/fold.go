@@ -301,6 +301,7 @@ func (m *pagerModel) applyFolds() {
 		}
 	}
 	m.cleanContent = strings.Join(disp, "\n")
+	m.cleanLines = disp
 	m.srcMap = dispSrc
 	m.maxLineWidth = widestLineWidth(m.cleanContent)
 
@@ -331,6 +332,18 @@ func (m *pagerModel) applyFolds() {
 		nl.line, nl.col = frags[0].line, frags[0].cstart
 		links = append(links, nl)
 	}
+	// One plain map for every fold stop (v2.9.0): building
+	// it per foldable was O(foldables × document).
+	pm := buildPlainMap(m.cleanContent)
+	dispPlainLines := strings.Split(pm.plain, "\n")
+	lineStarts := make([]int, len(dispPlainLines))
+	{
+		off := 0
+		for i, ln := range dispPlainLines {
+			lineStarts[i] = off
+			off += len(ln) + 1
+		}
+	}
 	for _, f := range m.foldables {
 		dl := -1
 		if f.headLine < len(m.canonToDisp) {
@@ -348,13 +361,7 @@ func (m *pagerModel) applyFolds() {
 		}
 		// Byte offsets of the indicator cell in the display
 		// content, for the selected-glyph painting.
-		pm := buildPlainMap(m.cleanContent)
-		dispPlainLines := strings.Split(pm.plain, "\n")
-		lineStart := 0
-		for ln := 0; ln < dl && ln < len(dispPlainLines); ln++ {
-			lineStart += len(dispPlainLines[ln]) + 1
-		}
-		b0 := lineStart + cellOffset(dispPlainLines[dl], col)
+		b0 := lineStarts[dl] + cellOffset(dispPlainLines[dl], col)
 		links = append(links, docLink{
 			text:      f.title,
 			kind:      kindFold,
@@ -382,14 +389,7 @@ func (m *pagerModel) applyFolds() {
 	// painting lands on stale offsets and a walked link —
 	// a table cell's, say — shows no highlight (v2.6.1).
 	{
-		pm := buildPlainMap(m.cleanContent)
-		dispPlainLines := strings.Split(pm.plain, "\n")
-		lineStart := make([]int, len(dispPlainLines))
-		off := 0
-		for i, ln := range dispPlainLines {
-			lineStart[i] = off
-			off += len(ln) + 1
-		}
+		lineStart := lineStarts
 		for li := range links {
 			for fi := range links[li].frags {
 				fr := &links[li].frags[fi]

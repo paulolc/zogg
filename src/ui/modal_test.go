@@ -284,16 +284,12 @@ func TestExitDialogBothModes(t *testing.T) {
 		if m.exitDlg || cmd != nil {
 			t.Errorf("shell=%v: Enter on STAY did not stay", shell)
 		}
-		// Esc from the listing opens it; Esc in it stays.
-		m2, _ = m.Update(kEsc)
-		m = m2.(model)
-		if !m.exitDlg {
-			t.Fatalf("shell=%v: Esc from listing did not open the dialog", shell)
-		}
+		// Esc in the listing with no last document stays
+		// there (v2.9.0); it no longer opens the dialog.
 		m2, _ = m.Update(kEsc)
 		m = m2.(model)
 		if m.exitDlg {
-			t.Errorf("shell=%v: Esc in dialog did not stay", shell)
+			t.Fatalf("shell=%v: Esc from listing opened the dialog", shell)
 		}
 		// S stays, E exits.
 		m2, _ = m.Update(key('q'))
@@ -361,10 +357,11 @@ func TestExitDialogEscFilterFirst(t *testing.T) {
 	if m.stash.filterState == filtering {
 		t.Error("Esc while filtering did not clear the filter")
 	}
-	// A second Esc, filter gone, opens the dialog.
+	// A second Esc, filter gone, stays in the listing
+	// (v2.9.0: no last document to return to).
 	m2, _ = m.Update(kEsc)
-	if !m2.(model).exitDlg {
-		t.Error("Esc after filter clear did not open the dialog")
+	if m2.(model).exitDlg {
+		t.Error("Esc after filter clear opened the dialog")
 	}
 }
 

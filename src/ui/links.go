@@ -125,28 +125,43 @@ type plainMap struct {
 }
 
 func buildPlainMap(s string) plainMap {
-	var b strings.Builder
-	b.Grow(len(s))
+	// Bulk-copy runs between escapes (v2.9.0): the
+	// byte-at-a-time version dominated large-document
+	// rendering, allocating two int slices per byte.
 	rawOf := make([]int, 0, len(s)+1)
 	lineOf := make([]int, 0, len(s)+1)
+	var b strings.Builder
+	b.Grow(len(s))
 	line := 0
 	i := 0
 	for i < len(s) {
-		if s[i] == 0x1b {
-			// Skip an escape sequence.
-			j := skipEscape(s, i)
-			if j > i {
-				i = j
-				continue
+		j := strings.IndexByte(s[i:], 0x1b)
+		end := len(s)
+		if j >= 0 {
+			end = i + j
+		}
+		if end > i {
+			run := s[i:end]
+			b.WriteString(run)
+			for k := 0; k < len(run); k++ {
+				rawOf = append(rawOf, i+k)
+				lineOf = append(lineOf, line)
+				if run[k] == '\n' {
+					line++
+				}
+			}
+			i = end
+		}
+		if i < len(s) {
+			if nxt := skipEscape(s, i); nxt > i {
+				i = nxt
+			} else {
+				rawOf = append(rawOf, i)
+				lineOf = append(lineOf, line)
+				b.WriteByte(s[i])
+				i++
 			}
 		}
-		rawOf = append(rawOf, i)
-		lineOf = append(lineOf, line)
-		b.WriteByte(s[i])
-		if s[i] == '\n' {
-			line++
-		}
-		i++
 	}
 	rawOf = append(rawOf, len(s))
 	lineOf = append(lineOf, line)

@@ -175,6 +175,11 @@ type Config struct {
 	// "tooltip" (default), "pinned", or "endnotes".
 	Sidenotes string
 
+	// SearchTemplates are Open-dialog search templates
+	// (design B32): prefix -> URL with %s for the query,
+	// over the w:/r: defaults.
+	SearchTemplates map[string]string
+
 	// For debugging the UI
 	GlamourEnabled bool `env:"ZOGG_ENABLE_GLAMOUR" envDefault:"true"`
 }

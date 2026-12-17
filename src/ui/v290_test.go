@@ -1,0 +1,198 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// v2.9.0: B30 navbar history tab + BACK, B32 site search,
+// list-heavy readability fallback, Esc-in-listing return,
+// large-document refresh cache.
+
+func TestHistoryTabAndBackWalk(t *testing.T) {
+	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText [x](b.md).\n\n## Beta\n\nMore.\n", 200, 40)
+	m.hist = []histEntry{
+		{path: "/tmp/a.md", title: "First Doc"},
+		{path: m.renderedPath, title: "Title", anchor: true, anchorSlug: "alpha"},
+		{path: "/tmp/c.md", title: "Forward Doc"},
+	}
+	m.histIdx = 1
+	// h opens history, current stop selected, newest first.
+	m, _ = m.update(tea.KeyPressMsg{Code: 'h', Text: "h"})
+	if m.navTab != navTabHistory || m.navFocus != navFocusHistory {
+		t.Fatalf("h: tab=%v focus=%v", m.navTab, m.navFocus)
+	}
+	view := plainOf(m.View())
+	for _, want := range []string{"HISTORY | CONTENTS", "Forward Doc", "Title › alpha", "First Doc", "BACK"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("history view missing %q", want)
+		}
+	}
+	if strings.Index(view, "Forward Doc") > strings.Index(view, "First Doc") {
+		t.Error("history not newest first")
+	}
+	// Walk order: HISTORY -Left-> BACK -Right-> HISTORY
+	// -Right-> CONTENTS -Right-> body.
+	m.moveLink(dirLeft)
+	if m.navFocus != navFocusBack {
+		t.Fatalf("left from history: focus=%v, want BACK", m.navFocus)
+	}
+	if !strings.Contains(m.View(), revVideoOn+"BACK") {
+		t.Error("BACK not inverse while walk stands on it")
+	}
+	m.moveLink(dirRight)
+	if m.navFocus != navFocusHistory {
+		t.Fatalf("right from BACK: focus=%v", m.navFocus)
+	}
+	m.moveLink(dirRight)
+	if m.navFocus != navFocusContents || m.navTab != navTabContents {
+		t.Fatalf("right from history: focus=%v tab=%v", m.navFocus, m.navTab)
+	}
+	m.moveLink(dirRight)
+	if m.navFocus != navFocusBody {
+		t.Fatalf("right from contents: focus=%v, want body", m.navFocus)
+	}
+	// [ ] switches tabs.
+	m, _ = m.update(tea.KeyPressMsg{Code: '[', Text: "["})
+	if m.navTab != navTabHistory {
+		t.Error("[ did not switch to history")
+	}
+	// Down/up navigate history entries; Enter on current
+	// stop is a no-op jump.
+	m.moveLink(dirDown)
+	if m.tocSel != 2 {
+		t.Errorf("down in history: sel=%d, want 2 (oldest)", m.tocSel)
+	}
+	m.moveLink(dirUp)
+	if m.tocSel != 1 {
+		t.Errorf("up in history: sel=%d, want 1", m.tocSel)
+	}
+}
+
+func TestSiteSearchDetectionAndDialog(t *testing.T) {
+	page := `<html><head><title>Wiki</title></head><body>
+<form action="/w/index.php" role="search"><input type="search" name="search"></form>
+<form action="/login" method="post"><input type="text" name="user"></form>
+</body></html>`
+	form := detectSiteSearch([]byte(page), "https://en.wikipedia.org/wiki/X")
+	if form == nil || form.Param != "search" || form.Post {
+		t.Fatalf("form = %+v", form)
+	}
+	if got := form.searchURL("ada lovelace"); got !=
+		"https://en.wikipedia.org/w/index.php?search=ada+lovelace" {
+		t.Errorf("searchURL = %q", got)
+	}
+	post := detectSiteSearch([]byte(
+		`<form action="/search" method="post"><input type="text" name="q"></form>`),
+		"https://example.com/")
+	if post == nil || !post.Post {
+		t.Fatalf("post form = %+v", post)
+	}
+	if f := detectSiteSearch([]byte(
+		`<form action="/login"><input type="text" name="user"></form>`),
+		"https://example.com/"); f != nil {
+		t.Errorf("login form detected as search: %+v", f)
+	}
+	// Templates.
+	if got := expandSearchTemplate(Config{}, "w: ada lovelace"); !strings.Contains(got, "en.wikipedia.org") ||
+		!strings.Contains(got, "ada+lovelace") {
+		t.Errorf("w: template = %q", got)
+	}
+	if got := expandSearchTemplate(Config{}, "r: sorting"); !strings.Contains(got, "rosettacode.org") {
+		t.Errorf("r: template = %q", got)
+	}
+	if got := expandSearchTemplate(Config{
+		SearchTemplates: map[string]string{"g": "https://example.com/?q=%s"},
+	}, "g: x"); got != "https://example.com/?q=x" {
+		t.Errorf("custom template = %q", got)
+	}
+	if got := expandSearchTemplate(Config{}, "notes.md"); got != "" {
+		t.Errorf("path expanded as template: %q", got)
+	}
+	// Dialog: S opens, query remembered per site.
+	m := renderTocPager(t, "# Title\n\nText.\n", 160, 40)
+	m.siteSearch = form
+	m.siteQueries = map[string]string{form.Host: "previous"}
+	m, _ = m.update(tea.KeyPressMsg{Code: 'S', Text: "S"})
+	if m.siteSearchDlg == nil {
+		t.Fatal("S did not open site search dialog")
+	}
+	if m.siteSearchDlg.input.Value() != "previous" {
+		t.Errorf("prefill = %q, want remembered query", m.siteSearchDlg.input.Value())
+	}
+	if !strings.Contains(plainOf(m.View()), "SITE SEARCH") {
+		t.Error("dialog not in view")
+	}
+	if !strings.Contains(plainOf(m.View()), "S - Site search") {
+		t.Error("status hint missing")
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.siteSearchDlg != nil {
+		t.Error("Esc did not close dialog")
+	}
+}
+
+func TestListHeavyReadabilityFallback(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("<html><head><title>Category</title></head><body>")
+	b.WriteString("<header><nav>nav links</nav></header>")
+	b.WriteString("<h1>Category:Tasks</h1><p>Click on a task and you can see solutions in many languages. If you want an unsorted list see all tasks.</p>")
+	b.WriteString("<h2>Subcategories</h2><ul>")
+	for i := 0; i < 80; i++ {
+		fmt.Fprintf(&b, `<li><a href="/wiki/Category:Topic_%d">Topic %d</a> (%d P)</li>`, i, i, i)
+	}
+	b.WriteString("</ul></body></html>")
+	md, err := convertHTMLNative("https://rosettacode.org/wiki/Category:Tasks", []byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(md, "Subcategories") || !strings.Contains(md, "Topic 79") {
+		t.Errorf("list-heavy page lost its lists:\n%s", md[:min(len(md), 600)])
+	}
+}
+
+func TestEscListingReturnsToLastDocument(t *testing.T) {
+	m := exitFixture(t, false)
+	// No last document: Esc stays, no dialog.
+	m2, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = m2.(model)
+	if m.exitDlg || m.state != stateShowStash {
+		t.Fatal("Esc with no document left the listing or opened dialog")
+	}
+	// With a last document: Esc reopens it.
+	doc := m.common.cfg.Path + "/doc.md"
+	m.pager.currentDocument = markdown{localPath: doc, Note: "doc.md"}
+	m.pager.hist = []histEntry{{path: doc, note: "doc.md"}}
+	m.pager.histIdx = 0
+	m2, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = m2.(model)
+	if cmd == nil {
+		t.Fatal("Esc did not issue a reopen command")
+	}
+	if m.pager.pendingRestore == nil {
+		t.Error("restore stop not armed")
+	}
+}
+
+func TestRefreshCacheSelectionOverlay(t *testing.T) {
+	m := renderTocPager(t, "# Title\n\n[a](a.md) and [b](b.md).\n", 160, 40)
+	if len(m.links) < 2 {
+		t.Fatalf("links = %v", m.links)
+	}
+	m.selIdx = 0
+	m.refreshContent()
+	before := m.viewport.View()
+	m.selIdx = 1
+	m.refreshContent()
+	// Base content untouched by a selection move (the
+	// overlay paints in View); no SetContent re-wrap.
+	if m.viewport.View() != before {
+		t.Error("selection move restyled base content")
+	}
+	if !strings.Contains(m.View(), revVideoOn) {
+		t.Error("selection overlay missing from View")
+	}
+}

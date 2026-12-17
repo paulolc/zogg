@@ -410,6 +410,11 @@ func (m *model) submitOpenDialog() tea.Cmd {
 		cmd, _ := m.pager.followWebLink(rawURL)
 		return cmd
 	}
+	// Search templates (design B32): `w: term` etc.,
+	// before the scheme test (`w:` is not a scheme here).
+	if expanded := expandSearchTemplate(m.common.cfg, input); expanded != "" {
+		return submitWeb(expanded)
+	}
 	if schemeRe.MatchString(input) {
 		return submitWeb(input)
 	}

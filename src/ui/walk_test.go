@@ -583,8 +583,9 @@ func TestPagerStatusBarShowsDestination(t *testing.T) {
 	if !strings.Contains(plain, want) {
 		t.Errorf("status bar missing %q; view plain:\n%s", want, plain)
 	}
-	// The view must show the selected link in reverse video.
-	if !strings.Contains(m.viewport.View(), revVideoOn) {
+	// The view must show the selected link in reverse video
+	// (painted as a View overlay since v2.9.0).
+	if !strings.Contains(view, revVideoOn) {
 		t.Errorf("selected link not reverse-video highlighted")
 	}
 	_ = tea.KeyDown

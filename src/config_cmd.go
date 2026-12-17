@@ -62,6 +62,10 @@ show_images: false
 # sidenotes: tooltip (hidden behind the marker, pin to the margin),
 # pinned (all in the margin), or endnotes
 sidenotes: tooltip
+# Open-dialog search templates: w: term searches Wikipedia, r: term
+# Rosetta Code; add or override prefixes here (%s is the query)
+# search_templates:
+#   w: "https://en.wikipedia.org/w/index.php?search=%s"
 # login-shell mode (zogg as an SSH login shell, browse-only): confinement
 # root (empty means the home directory), a document to open on login
 # (empty means the file listing over the root), web fetching, and the

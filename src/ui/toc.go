@@ -168,7 +168,7 @@ func (m *pagerModel) tocRoomy() bool {
 // tocOpen reports whether the panel is open — in the margin or
 // over the text — rather than collapsed to its strip.
 func (m *pagerModel) tocOpen() bool {
-	if len(m.toc) == 0 {
+	if !m.navAvailable() {
 		return false
 	}
 	switch m.tocOverride {
@@ -177,7 +177,9 @@ func (m *pagerModel) tocOpen() bool {
 	case tocOvrClosed:
 		return false
 	default:
-		return m.tocRoomy()
+		// The space rule auto-opens for CONTENTS; a
+		// history-only panel opens on `h` (design B30).
+		return len(m.toc) > 0 && m.tocRoomy()
 	}
 }
 
@@ -215,7 +217,7 @@ const tocStripWidth = 3
 // alongside its box. Over the text the open panel reserves
 // nothing: the text itself shows past the box.
 func (m *pagerModel) tocGapWidth() int {
-	if len(m.toc) == 0 {
+	if len(m.toc) == 0 && !m.tocOpen() {
 		return 0
 	}
 	if m.tocOpen() && m.tocOverlay() {
@@ -228,7 +230,7 @@ func (m *pagerModel) tocGapWidth() int {
 // or its strip occupies. Text under it is not visible, so the
 // link walk's horizontal window starts past it (design B9/B1).
 func (m *pagerModel) tocOcclusion() int {
-	if len(m.toc) == 0 {
+	if len(m.toc) == 0 && !m.tocOpen() {
 		return 0
 	}
 	if m.tocOpen() {
@@ -268,17 +270,24 @@ func (m *pagerModel) tocVisibleRows() int {
 // -1 when the top line precedes every heading.
 func (m *pagerModel) tocCurrent() int {
 	top := m.viewport.YOffset()
-	cur := -1
-	for i, e := range m.toc {
-		if e.hidden {
-			continue
+	// Binary search (v2.9.0): entry lines are monotonic, and
+	// this runs per panel row per frame on book-size
+	// documents.
+	lo, hi := 0, len(m.toc)
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if m.toc[mid].line <= top {
+			lo = mid + 1
+		} else {
+			hi = mid
 		}
-		if e.line > top {
-			break
-		}
-		cur = i
 	}
-	return cur
+	for cur := lo - 1; cur >= 0; cur-- {
+		if !m.toc[cur].hidden {
+			return cur
+		}
+	}
+	return -1
 }
 
 // clampTocOffset keeps the panel's scroll offset in range.
@@ -286,7 +295,7 @@ func (m *pagerModel) clampTocOffset() {
 	if m.viewport.Height() <= 0 {
 		return
 	}
-	if maxOff := max(0, len(m.toc)-m.tocVisibleRows()); m.tocOffset > maxOff {
+	if maxOff := max(0, m.navEntryCount()-m.tocVisibleRows()); m.tocOffset > maxOff {
 		m.tocOffset = maxOff
 	}
 	if m.tocOffset < 0 {
@@ -299,7 +308,7 @@ func (m *pagerModel) clampTocOffset() {
 // offset then follows the walk selection when there is one,
 // else the highlighted entry, keeping it visible.
 func (m *pagerModel) syncTocPanel() {
-	if len(m.toc) == 0 {
+	if len(m.toc) == 0 || m.navTab == navTabHistory {
 		return
 	}
 	if cur := m.tocCurrent(); cur != m.tocCur {
@@ -358,13 +367,14 @@ func (m *pagerModel) resetTocPanel() {
 // and the next resize re-evaluates them against the space
 // rule.
 func (m *pagerModel) toggleTocPanel() {
-	if len(m.toc) == 0 {
+	if !m.navAvailable() {
 		return
 	}
 	m.tocManual = true
 	if m.tocOpen() {
 		m.tocOverride = tocOvrClosed
 		m.tocSel = -1
+		m.navFocus = navFocusBody
 	} else {
 		m.tocOverride = tocOvrOpen
 		m.tocFree = false
@@ -393,6 +403,7 @@ func (m *pagerModel) tocResizeFollowsRule() {
 func (m *pagerModel) collapseTocPanel() {
 	m.tocOverride = tocOvrClosed
 	m.tocSel = -1
+	m.navFocus = navFocusBody
 }
 
 // scrollTocPanel scrolls the panel by delta entries (the mouse
@@ -435,6 +446,7 @@ func (m *pagerModel) moveTocSelection(dir linkDir) bool {
 func (m *pagerModel) leaveTocPanel() {
 	overlay := m.tocOverlay()
 	m.tocSel = -1
+	m.navFocus = navFocusBody
 	if overlay {
 		m.tocOverride = tocOvrClosed
 	}
@@ -466,9 +478,17 @@ func (m *pagerModel) restoreTocSelection() {
 // key reaches entry only at the pan's left limit: panning has
 // priority (v1.9.3, superseding the v1.9.1 order).
 func (m *pagerModel) enterTocPanel() {
-	if len(m.toc) == 0 {
+	if !m.navAvailable() {
 		return
 	}
+	if len(m.toc) == 0 {
+		// Headingless: the walk enters HISTORY, the
+		// only tab with entries (design B30).
+		m.openHistoryTab()
+		return
+	}
+	m.navTab = navTabContents
+	m.navFocus = navFocusContents
 	m.tocSavedSel = m.selIdx
 	if !m.tocOpen() {
 		m.tocOverride = tocOvrOpen
@@ -529,7 +549,7 @@ func (m *pagerModel) tocHandleAt(x, y int) bool {
 // selection remembered at entry is restored, as on Esc-dismiss
 // (v1.9.1).
 func (m *pagerModel) dismissTocPanel() {
-	inPanel := m.tocSel >= 0 && m.tocSel < len(m.toc)
+	inPanel := m.navFocus != navFocusBody
 	m.collapseTocPanel()
 	if inPanel {
 		m.restoreTocSelection()
@@ -547,7 +567,7 @@ func (m *pagerModel) tocEntryAtRow(y int) int {
 	if erow < 0 || erow >= m.tocVisibleRows() {
 		return -1
 	}
-	if idx := m.tocOffset + erow; idx >= 0 && idx < len(m.toc) {
+	if idx := m.tocOffset + erow; idx >= 0 && idx < m.navEntryCount() {
 		return idx
 	}
 	return -1
@@ -558,7 +578,7 @@ func (m *pagerModel) tocEntryAtRow(y int) int {
 // reports whether the press was claimed. A claimed press never
 // starts a text selection.
 func (m *pagerModel) tocPressAt(x, y int) bool {
-	if len(m.toc) == 0 || y < 0 || y >= m.panelHeight() {
+	if !m.navAvailable() || y < 0 || y >= m.panelHeight() {
 		return false
 	}
 	switch {
@@ -611,6 +631,11 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 	case tocPressEntry:
 		if y == row && x < m.tocPanelWidth() {
 			if idx := m.tocEntryAtRow(row); idx >= 0 {
+				if m.navTab == navTabHistory {
+					m.tocSel = idx
+					m.navFocus = navFocusHistory
+					return m.followNavSelection()
+				}
 				return m.followTocEntry(idx)
 			}
 		}
@@ -635,7 +660,12 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 		m.collapseTocPanel()
 		return nil, true
 	case tocPressTitle:
-		// The title row: claimed, nothing happens (v2.1.0).
+		// The tab row (design B30): a click switches tab.
+		if tab := m.navTabAtX(x, m.tocPanelWidth()); tab >= 0 {
+			m.tocSavedSel = m.selIdx
+			m.selIdx = -1
+			m.switchNavTab(navTabKind(tab))
+		}
 		return nil, true
 	}
 	return nil, false
@@ -679,7 +709,9 @@ func (m *pagerModel) tocHoverAt(x, y int) {
 	if !m.tocOpen() || x < 0 || x >= m.tocPanelWidth() || y < 0 || y >= m.panelHeight() {
 		return
 	}
-	m.tocHover = m.tocEntryAtRow(y)
+	if m.navTab == navTabContents {
+		m.tocHover = m.tocEntryAtRow(y)
+	}
 }
 
 // paintTocPanel composites the panel — or, collapsed, its
@@ -690,7 +722,7 @@ func (m *pagerModel) tocHoverAt(x, y int) {
 // the text layout is identical whether the panel is open or
 // closed.
 func (m pagerModel) paintTocPanel(view string) string {
-	if len(m.toc) == 0 || m.sourceView {
+	if (len(m.toc) == 0 && !m.tocOpen()) || m.sourceView {
 		// The panel describes the rendering; it is hidden
 		// while the source shows (design B19).
 		return view
@@ -751,7 +783,7 @@ func (m pagerModel) tocHandleCell(row, h, pw int) string {
 func (m pagerModel) tocBoxRow(row, h, pw int) string {
 	if pw < 5 {
 		// Too narrow for a box: the entry text takes the row.
-		return "\x1b[0m" + m.tocEntryText(row, pw) + "\x1b[0m"
+		return "\x1b[0m" + m.navEntryText(row, pw) + "\x1b[0m"
 	}
 	inner := max(0, pw-2)
 	switch {
@@ -766,14 +798,14 @@ func (m pagerModel) tocBoxRow(row, h, pw int) string {
 		// default terminal colour (v2.4.5), truncated plainly at the box's edge;
 		// entries scroll under it. The handle cell keeps
 		// its place on the middle row.
-		return "\x1b[0m│ " + tocTitleText(max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
+		return "\x1b[0m│ " + m.navTabsText(max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	case row == 2 && row < h-2:
 		// The empty row under the title (v2.4.6).
 		return "\x1b[0m│" + strings.Repeat(" ", inner-1) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	case row == h-2:
 		return "\x1b[0m│" + strings.Repeat(" ", inner-1) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	default:
-		return "\x1b[0m│ " + m.tocEntryText(row-3, max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
+		return "\x1b[0m│ " + m.navEntryText(row-3, max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	}
 }
 

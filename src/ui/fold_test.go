@@ -86,7 +86,7 @@ func TestFoldWalkToggleSeparatorCount(t *testing.T) {
 	if got := m.links[m.selIdx].foldGlyph; got != "-" {
 		t.Errorf("selected indicator glyph = %q, want -", got)
 	}
-	if !strings.Contains(plainOf(m.viewport.View()), "-") {
+	if !strings.Contains(plainOf(m.View()), "-") {
 		t.Error("selected indicator glyph not painted")
 	}
 	// Enter folds Alpha: body hidden, separator + count shown.

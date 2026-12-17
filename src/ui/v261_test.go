@@ -96,7 +96,7 @@ func TestWalkedTableCellLinkHighlighted(t *testing.T) {
 	}
 	m.selIdx = idx
 	m.refreshContent()
-	view := m.viewport.View()
+	view := m.View() // selection overlay (v2.9.0)
 	// Reverse video on, then the link text, on the same
 	// painted line.
 	found := false

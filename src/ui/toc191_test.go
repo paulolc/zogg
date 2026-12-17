@@ -250,13 +250,13 @@ func TestToc191OverlayBoxAndPadding(t *testing.T) {
 	}
 	view := strings.Split(m.View(), "\n")
 	h := m.viewport.Height()
-	if got := plainOf(view[0]); !strings.HasPrefix(got, "┌─") || !strings.Contains(got, "┐") {
+	if got := plainOf(view[0]); !strings.HasPrefix(got, "BACK─") || !strings.Contains(got, "┐") {
 		t.Errorf("overlay line 0 = %q, want the box's top border", got)
 	}
 	if got := plainOf(view[h-1]); !strings.HasPrefix(got, "└─") || !strings.Contains(got, "┘") {
 		t.Errorf("overlay line %d = %q, want the box's bottom border", h-1, got)
 	}
-	if got := plainOf(view[1]); !strings.Contains(got, "TABLE OF CONTENTS") {
+	if got := plainOf(view[1]); !strings.Contains(got, "HISTORY | CONTENTS") {
 		t.Errorf("overlay line 1 = %q, want the title row inside the box", got)
 	}
 	if got := plainOf(view[2]); strings.Trim(got[:50], "│ ") != "" {

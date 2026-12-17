@@ -2900,3 +2900,40 @@ outside the frame changing does not repaint it.
 so the frame opens at once; no overlay auto-opens on
 document open. Pixel rendering in Windows Terminal
 remains Paulo's to confirm.
+
+## v2.9.0 — B30 history tab + BACK, B32 site search, queue
+
+B30 (grill Dec 17, 2026, all yes; `h` opens history,
+tabs walkable, BACK added by Paulo): HISTORY | CONTENTS
+tabs replace the panel title row. `h` repurposed from
+unload-to-listing (Delete keeps it). Walk focus is an
+explicit state (body/contents/history/back); Left from
+the body enters CONTENTS, then HISTORY, then BACK;
+Right reverses. History labels use titles captured at
+render. A history-only panel (headingless document)
+does not auto-open by the space rule and reserves no
+strip; `h` opens it. BACK overlays the breadcrumb
+line's left cells, or the first row when no bar shows.
+
+B32: detection at fetch time, form cached beside the
+web cache (`.search.json` sidecar) so cache hits keep
+it. `S` dialog is a modal in the v2.4.5 pattern.
+Templates expand in the Open dialog before the scheme
+test. POST-only forms open the dialog with the
+unsupported note.
+
+Queue: readability list-heavy fallback (extracted text
+and links both under a fifth of a page with 50+ links
+→ full page minus header/nav/footer/aside/form/script
+chrome; Rosetta category verified 839 → 32k chars with
+lists, Gutenberg book unchanged). Performance profiled
+on Gutenberg pg45304 (1.6 MB HTML, 22385 rendered
+lines, 1885 links, 1326 anchors): refresh was ~118 ms
+(SetContent re-wrap ~85 ms, pan scan, restyle);
+refresh cache + selection View overlay brings
+selection+view to ~3 ms. Anchor index replaces
+O(anchors × lines); applyFolds builds one plain map
+instead of one per foldable; buildPlainMap bulk-copies
+runs; tocCurrent binary-searches. Esc in the listing
+returns to the last document (stop restored), stays
+with none — superseding Esc-opens-exit-dialog there.

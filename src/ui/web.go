@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
@@ -105,7 +106,8 @@ func loadRemoteDocument(cfg Config, cache *webCache, rawURL string, bypass bool)
 func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, rawURL string, bypass bool) webLoadResult {
 	if !bypass {
 		if body, ok := cache.get(cfg, rawURL); ok {
-			return webLoadResult{md: markdown{localPath: rawURL, Note: rawURL, Body: body}}
+			return webLoadResult{md: markdown{localPath: rawURL, Note: rawURL, Body: body,
+				searchForm: cache.getSearchForm(cfg, rawURL)}}
 		}
 	}
 	data, contentType, finalURL, err := fetchWebPage(ctx, cfg, rawURL)
@@ -114,7 +116,8 @@ func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, raw
 	}
 	if finalURL != rawURL && !bypass {
 		if body, ok := cache.get(cfg, finalURL); ok {
-			return webLoadResult{md: markdown{localPath: finalURL, Note: finalURL, Body: body}}
+			return webLoadResult{md: markdown{localPath: finalURL, Note: finalURL, Body: body,
+				searchForm: cache.getSearchForm(cfg, finalURL)}}
 		}
 	}
 	var body string
@@ -143,8 +146,13 @@ func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, raw
 		}
 		body = converted
 	}
+	var form *siteSearchForm
+	if classifyWebTarget(contentType, finalURL) == webHTML {
+		form = detectSiteSearch(data, finalURL)
+	}
 	cache.put(cfg, finalURL, body)
-	return webLoadResult{md: markdown{localPath: finalURL, Note: finalURL, Body: body, Modtime: time.Now()}}
+	cache.putSearchForm(cfg, finalURL, form)
+	return webLoadResult{md: markdown{localPath: finalURL, Note: finalURL, Body: body, Modtime: time.Now(), searchForm: form}}
 }
 
 // fetchWebPage GETs rawURL with the pager's limits and returns
@@ -264,8 +272,9 @@ func convertHTMLPage(ctx context.Context, cfg Config, pageURL string, html []byt
 // layout and are mirrored in memory; in memory mode nothing is
 // written to disk.
 type webCache struct {
-	mu  sync.Mutex
-	mem map[string]string
+	mu    sync.Mutex
+	mem   map[string]string
+	forms map[string]*siteSearchForm
 }
 
 func newWebCache() *webCache {
@@ -401,4 +410,58 @@ func sanitiseCacheSegment(s string) string {
 		return "_"
 	}
 	return out
+}
+
+// getSearchForm returns the cached detected search form
+// for a URL (design B32), from memory or its sidecar.
+func (c *webCache) getSearchForm(cfg Config, rawURL string) *siteSearchForm {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if f, ok := c.forms[rawURL]; ok {
+		return f
+	}
+	if webCacheMemoryOnly(cfg) {
+		return nil
+	}
+	p, err := webCachePath(cfg, rawURL)
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(p + ".search.json")
+	if err != nil {
+		return nil
+	}
+	var f siteSearchForm
+	if json.Unmarshal(data, &f) != nil || f.Action == "" {
+		return nil
+	}
+	if c.forms == nil {
+		c.forms = map[string]*siteSearchForm{}
+	}
+	c.forms[rawURL] = &f
+	return &f
+}
+
+func (c *webCache) putSearchForm(cfg Config, rawURL string, f *siteSearchForm) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.forms == nil {
+		c.forms = map[string]*siteSearchForm{}
+	}
+	c.forms[rawURL] = f
+	if webCacheMemoryOnly(cfg) {
+		return
+	}
+	p, err := webCachePath(cfg, rawURL)
+	if err != nil {
+		return
+	}
+	if f == nil {
+		_ = os.Remove(p + ".search.json")
+		return
+	}
+	if data, err := json.Marshal(f); err == nil {
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p+".search.json", data, 0o644)
+	}
 }

@@ -194,6 +194,12 @@ func (m *pagerModel) applyPan(s string) string {
 	if vw <= 0 {
 		return s
 	}
+	// Fast path (v2.9.0): unpanned and nothing wider than
+	// the viewport — the per-line width scan over a
+	// book-size document cost tens of milliseconds a frame.
+	if m.hoff == 0 && m.maxLineWidth > 0 && m.maxLineWidth <= vw {
+		return s
+	}
 	cfg := m.panCfg()
 	lines := strings.Split(s, "\n")
 	for i, ln := range lines {

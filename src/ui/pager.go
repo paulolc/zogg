@@ -80,8 +80,11 @@ type openDocMsg struct {
 type histEntry struct {
 	path string
 	note string
-	yoff int
-	sel  int
+	// title is the document title for the history tab
+	// (design B30), captured at render.
+	title string
+	yoff  int
+	sel   int
 	// hoff is the stop's horizontal pan offset (design B9): the
 	// offset is per document and always remembered.
 	hoff int
@@ -273,6 +276,31 @@ type pagerModel struct {
 	overlayZoom  bool
 	overlayPress bool
 
+	// Refresh cache (v2.9.0): the styled+panned content
+	// last handed to the viewport, with the inputs that
+	// produced it. viewport.SetContent re-wraps every
+	// line — ~85 ms on a 22k-line book — so a refresh
+	// whose inputs are unchanged (a selection move above
+	// all: the selection paints as a View overlay now)
+	// skips it entirely.
+	refreshKey   refreshInputs
+	refreshValid bool
+	cleanLines   []string
+
+	// Navbar tabs (design B30): navTab is the showing tab,
+	// navFocus where the walk stands in the
+	// BACK/HISTORY/CONTENTS/body order. tocSel is the
+	// panel selection index within the showing tab.
+	navTab   navTabKind
+	navFocus navFocusKind
+
+	// Site search (design B32): the detected search form
+	// of the current page, the dialog state, and the
+	// per-site remembered queries.
+	siteSearch    *siteSearchForm
+	siteSearchDlg *siteSearchDialog
+	siteQueries   map[string]string
+
 	watcher *fsnotify.Watcher
 }
 
@@ -407,6 +435,9 @@ func (m *pagerModel) unload() {
 	m.sourceViewWrap = nil
 	m.savedView = nil
 	m.saveAs = nil
+	m.siteSearchDlg = nil
+	m.refreshValid = false
+	m.cleanLines = nil
 	m.search = nil // leaving clears it; the string is kept (B15)
 	m.unwatchFile()
 }
@@ -462,17 +493,18 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	} else if m.pendingRestore == nil && !(path == "" && m.renderedPath == "") {
 		switch {
 		case m.histIdx < 0:
-			m.hist = []histEntry{{path: path, note: note}}
+			m.hist = []histEntry{{path: path, note: note, title: documentTitle(m.currentDocument)}}
 			m.histIdx = 0
 		case path != m.renderedPath:
 			m.captureCurrentEntry()
-			m.hist = append(m.hist[:m.histIdx+1], histEntry{path: path, note: note})
+			m.hist = append(m.hist[:m.histIdx+1], histEntry{path: path, note: note, title: documentTitle(m.currentDocument)})
 			m.histIdx++
 			m.trimHistory()
 		}
 	}
 	m.renderedPath = path
 	m.renderedNote = note
+	m.siteSearch = m.currentDocument.searchForm
 
 	if !linksEqual(m.canonLinks, msg.links) {
 		m.selIdx = -1
@@ -546,8 +578,9 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	if navigated {
 		m.resetTocPanel()
 	}
-	if m.tocSel >= len(m.toc) {
+	if m.navTab == navTabContents && m.tocSel >= len(m.toc) {
 		m.tocSel = -1
+		m.navFocus = navFocusBody
 	}
 	if m.tocSel >= 0 && !m.tocOpen() {
 		// The panel closed under the walk — a resize's space
@@ -675,7 +708,55 @@ func linksEqual(a, b []docLink) bool {
 // any text selection in reverse video — preserving the scroll
 // offset. Link and selection fragments are applied in a single pass:
 // both sets of offsets address the clean content.
+// refreshInputs are the inputs refreshContent's output
+// depends on, selection excluded (v2.9.0).
+type refreshInputs struct {
+	content    string
+	sourceView bool
+	hoff       int
+	vw         int
+	searchQ    string
+	searchCur  int
+	searchOcc  int
+	tselActive bool
+	tselStart  textPoint
+	tselEnd    textPoint
+}
+
+func (m *pagerModel) refreshInputs() refreshInputs {
+	in := refreshInputs{
+		hoff: m.hoff, vw: m.viewport.Width(),
+		sourceView: m.sourceView, searchCur: -1,
+	}
+	if m.sourceView {
+		in.content = m.sourceContent
+	} else {
+		in.content = m.cleanContent
+	}
+	if m.search != nil {
+		in.searchQ = m.search.query
+		in.searchCur = m.search.cur
+		in.searchOcc = len(m.search.occ)
+	}
+	if m.tsel.active {
+		in.tselActive = true
+		in.tselStart, in.tselEnd = m.tsel.ordered()
+	}
+	return in
+}
+
 func (m *pagerModel) refreshContent() {
+	// Cache (v2.9.0): unchanged inputs skip the restyle,
+	// the pan and above all viewport.SetContent, which
+	// re-wraps every line of a book-size document on
+	// every keypress. The link selection is not an input:
+	// it paints as an overlay in View (paintSelection).
+	in := m.refreshInputs()
+	if m.refreshValid && in == m.refreshKey {
+		return
+	}
+	m.refreshKey = in
+	m.refreshValid = true
 	if m.sourceView {
 		// View source (design B19): verbatim lines wrapped
 		// to the text width (v2.4.8) through the same pan
@@ -703,7 +784,9 @@ func (m *pagerModel) refreshContent() {
 	s := m.cleanContent
 	var styled []fragStyle
 	if len(m.links) > 0 {
-		styled = append(styled, linkFragStyles(m.links, m.selIdx, m.linkUnderline)...)
+		// No selection in the base styling: paintSelection
+		// overlays it per frame (v2.9.0).
+		styled = append(styled, linkFragStyles(m.links, -1, m.linkUnderline)...)
 	}
 	// Search occurrences (design B15) paint under the text
 	// selection, which is appended after them and wins
@@ -725,6 +808,51 @@ func (m *pagerModel) refreshContent() {
 	y := m.viewport.YOffset()
 	m.viewport.SetContent(s)
 	m.viewport.SetYOffset(y)
+}
+
+// paintSelection overlays the selected link's reverse
+// video on the painted viewport lines (v2.9.0), so a
+// selection move never restyles or re-wraps the whole
+// document. content is the full View string; the
+// viewport rows start after the breadcrumb bar and its
+// blank row.
+func (m pagerModel) paintSelection(content string) string {
+	if m.sourceView || m.selIdx < 0 || m.selIdx >= len(m.links) {
+		return content
+	}
+	link := m.links[m.selIdx]
+	top := m.viewport.YOffset()
+	rowBase := m.breadcrumbHeight() + m.crumbBlankHeight()
+	lines := strings.Split(content, "\n")
+	cleanLines := m.cleanLines
+	for _, f := range link.frags {
+		row := rowBase + f.line - top
+		if row < 0 || row >= len(lines) || f.line < 0 || f.line >= len(cleanLines) {
+			continue
+		}
+		x0, x1 := f.cstart-m.hoff, f.cend-m.hoff
+		if x1 <= 0 || x0 >= m.viewport.Width() || x1 <= m.tocOcclusion() {
+			continue
+		}
+		text := cellSlice(buildPlainMap(cleanLines[f.line]).plain,
+			max(x0+m.hoff, 0), max(x1+m.hoff, 0))
+		if link.kind == kindFold {
+			text = link.foldGlyph
+			x1 = x0 + runewidth.StringWidth(text)
+		}
+		if x0 < 0 {
+			text = cellSlice(text, -x0, runewidth.StringWidth(text))
+			x0 = 0
+		}
+		on := revVideoOn
+		off := revVideoOff
+		if m.linkUnderline && link.kind != kindFold {
+			on += "\x1b[4m"
+			off = "\x1b[24m" + off
+		}
+		lines[row] = replaceCells(lines[row], x0, x1, on+text+off)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // handleLinkClick follows the link at screen cell (x, y), if there is
@@ -817,15 +945,15 @@ const (
 // a rightward pan could never be undone by keyboard, since
 // right pans only rightward.
 func (m *pagerModel) moveLink(dir linkDir) bool {
-	if m.tocSel >= 0 && m.tocSel < len(m.toc) && m.tocOpen() {
-		return m.moveTocSelection(dir)
+	if m.navFocus != navFocusBody && m.tocOpen() {
+		return m.moveNavSelection(dir)
 	}
 	if len(m.links) == 0 {
 		// No links to walk: left enters the panel when the
 		// document has one — but only at the pan's left limit:
 		// while the text can still pan left, the key pans
 		// instead and falls through to the caller (v1.9.3).
-		if dir == dirLeft && len(m.toc) > 0 && m.hoff == 0 {
+		if dir == dirLeft && m.navAvailable() && m.hoff == 0 {
 			m.enterTocPanel()
 			return true
 		}
@@ -864,7 +992,7 @@ func (m *pagerModel) moveLink(dir linkDir) bool {
 		case dirLeft:
 			// Pan has priority: the panel is entered only at
 			// the pan's left limit (v1.9.3).
-			if m.hoff == 0 && len(m.toc) > 0 {
+			if m.hoff == 0 && m.navAvailable() {
 				m.enterTocPanel()
 			} else {
 				m.panStep(dir)
@@ -933,7 +1061,7 @@ func (m *pagerModel) moveLink(dir linkDir) bool {
 		// panel expands to admit it); at the limit in a
 		// document without a panel the pan is a no-op
 		// (design B9).
-		if m.hoff == 0 && len(m.toc) > 0 {
+		if m.hoff == 0 && m.navAvailable() {
 			m.enterTocPanel()
 		} else {
 			m.panStep(dir)
@@ -968,6 +1096,7 @@ func (m *pagerModel) captureCurrentEntry() {
 	if m.histIdx >= 0 && m.histIdx < len(m.hist) {
 		e := histEntry{
 			path:       m.renderedPath,
+			title:      m.hist[m.histIdx].title,
 			note:       m.renderedNote,
 			yoff:       m.viewport.YOffset(),
 			sel:        m.selIdx,
@@ -975,6 +1104,9 @@ func (m *pagerModel) captureCurrentEntry() {
 			anchor:     m.hist[m.histIdx].anchor,
 			anchorSlug: m.hist[m.histIdx].anchorSlug,
 			folds:      copyFolds(m.foldState),
+		}
+		if m.currentDocument.localPath == m.renderedPath {
+			e.title = documentTitle(m.currentDocument)
 		}
 		if m.sourceView && m.savedView != nil {
 			// The stop describes the rendered view, not the
@@ -1475,6 +1607,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.saveAs != nil {
 			return m, m.saveAsKey(msg)
 		}
+		if m.siteSearchDlg != nil {
+			return m, m.siteSearchKey(msg)
+		}
 		// Esc during a load cancels it (v1.10.0), landing back
 		// where the reader was; it outranks the dismissals
 		// below because the spinner is what the status bar is
@@ -1561,7 +1696,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				// the text selection remembered at entry
 				// (v1.9.1).
 				if m.tocOverlay() {
-					inPanel := m.tocSel >= 0 && m.tocSel < len(m.toc)
+					inPanel := m.navFocus != navFocusBody
 					m.collapseTocPanel()
 					if inPanel {
 						m.restoreTocSelection()
@@ -1646,6 +1781,20 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				m.togglePin(idx)
 				return m, tea.ClearScreen
 			}
+		case "h":
+			// History tab (design B30).
+			m.openHistoryTab()
+			return m, nil
+
+		case "[", "]":
+			// Switch navbar tabs (design B30).
+			if m.navTab == navTabHistory {
+				m.switchNavTab(navTabContents)
+			} else {
+				m.switchNavTab(navTabHistory)
+			}
+			return m, nil
+
 		case "t":
 			// Toggle the table-of-contents panel (design B1).
 			m.toggleTocPanel()
@@ -1661,6 +1810,10 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// source Markdown or rendered text.
 			m.openSaveAs()
 			return m, nil
+
+		case "S":
+			// Site search (design B32).
+			return m, m.openSiteSearch()
 
 		case "/":
 			// In-page search (design B15).
@@ -1696,8 +1849,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// With the walk in the table-of-contents panel,
 			// Enter follows the entry (design B1); otherwise
 			// it follows the selected link.
-			if m.tocSel >= 0 && m.tocSel < len(m.toc) && m.tocOpen() {
-				if cmd, ok := m.followTocEntry(m.tocSel); ok {
+			if m.navFocus != navFocusBody && m.tocOpen() {
+				if cmd, ok := m.followNavSelection(); ok {
 					return m, cmd
 				}
 				return m, nil
@@ -2069,6 +2222,9 @@ func (m pagerModel) View() string {
 	// took; the chain starts at the text column's left edge.
 	if m.breadcrumbVisible() {
 		bar, _ := m.breadcrumbView()
+		// BACK button top-left on the breadcrumb line
+		// (design B30), above the navbar tabs.
+		bar = replaceCells(bar, 0, 4, m.backButtonText())
 		fmt.Fprint(&b, bar+"\n")
 	}
 	// The table-of-contents panel is composited over the
@@ -2085,7 +2241,17 @@ func (m pagerModel) View() string {
 		fmt.Fprint(&b, "\n"+m.helpView())
 	}
 
-	content := m.paintNoteOverlays(b.String())
+	content := b.String()
+	if !m.breadcrumbVisible() && !m.sourceView && len(m.hist) > 0 && m.tocOpen() {
+		// No breadcrumb line: BACK stands at the
+		// top-left edge over the first row (design B30).
+		lines := strings.Split(content, "\n")
+		if len(lines) > 0 {
+			lines[0] = replaceCells(lines[0], 0, 4, m.backButtonText())
+			content = strings.Join(lines, "\n")
+		}
+	}
+	content = m.paintNoteOverlays(m.paintSelection(content))
 	if m.overlayImage >= 0 && !m.overlayZoom &&
 		m.overlayImage < len(m.canonImages) {
 		// Image frame overlaying the text (v2.8.3); the
@@ -2099,6 +2265,10 @@ func (m pagerModel) View() string {
 		// (v2.3.3); the status bar stays underneath it.
 		content = overlayModal(content, m.common.width,
 			m.common.height, m.saveAsModal())
+	}
+	if m.siteSearchDlg != nil {
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.siteSearchModal())
 	}
 	return content
 }
@@ -2215,6 +2385,9 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	// zogg: history-navigation hint, left-anchored after the logo
 	// (design F1).
 	histHintText := " ESC - Previous "
+	if m.siteSearch != nil {
+		histHintText += "S - Site search "
+	}
 	var histHint string
 	if showStatusMessage {
 		histHint = styles.statusBarMessageStyle(histHintText)
@@ -2230,6 +2403,11 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		// An active search shows its position and string
 		// (design B15).
 		note = m.searchNote()
+	} else if m.navFocus == navFocusBack {
+		note = "BACK"
+	} else if m.navFocus == navFocusHistory && m.tocSel >= 0 && m.tocSel < len(m.hist) {
+		note = fmt.Sprintf("%d/%d  %s", m.tocSel+1, len(m.hist),
+			m.historyLabel(m.hist[m.histEntryAt(m.tocSel)]))
 	} else if m.tocSel >= 0 && m.tocSel < len(m.toc) {
 		// zogg: show the table-of-contents entry the walk is
 		// on (design B1), as the link note shows a selected link.
@@ -2310,10 +2488,12 @@ func (m pagerModel) helpView() (s string) {
 	s += "esc      previous page       " + "shift+→ forward" + "   " + "q       exit" + "\n"
 	s += "mouse    wheel scrolls       " + "click   follow link" + "\n"
 	s += "drag     select text         " + "y       copy selection" + "\n"
-	s += "t        toc panel           " + "shift+wheel pan sideways" + "\n"
+	s += "t        toc panel           " + "h       history tab" + "\n"
+	s += "[ ]      navbar tabs         " + "shift+wheel pan sideways" + "\n"
 	s += "v        view source         " + "esc      cancel loading" + "\n"
 	s += "s        save as             " + "tab      toggle save form" + "\n"
-	s += "/        search              " + "n/N      next/previous match" + "\n"
+	s += "/        search              " + "S       site search" + "\n"
+	s += "         " + "n/N      next/previous match" + "\n"
 	s += "o        open path or URL    " + "tab      complete (in dialog)" + "\n"
 	s += "p        pin sidenote        " + "enter   image frame · z zoom" + "\n"
 	s += "i        page info           " + "enter    copy source (in dialog)" + "\n"
@@ -2732,12 +2912,103 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		}
 	}
 	plainLines := strings.Split(buildPlainMap(build.content).plain, "\n")
+	// Index the source map once (v2.9.0): resolving each
+	// anchor by scanning every rendered line was
+	// O(anchors × lines) — 1326 × 22385 on a Gutenberg
+	// book, the bulk of its render time.
+	anchorIdx := buildAnchorIndex(srcMap, plainLines)
 	for _, tgt := range a.anchorTargets {
-		if line, ok := renderedLineForAnchor(srcMap, plainLines, tgt); ok {
+		if line, ok := anchorIdx.lookup(tgt); ok {
 			build.anchors[tgt.id] = line
 		}
 	}
 	return build, nil
+}
+
+// anchorIndex resolves explicit anchor targets against the
+// source map in O(1) per target after one pass.
+type anchorIndex struct {
+	// bySourceLine[sourceLine] is the first non-blank
+	// rendered line whose source range covers it.
+	bySourceLine map[int]int
+	// nextAfter[sourceLine] is the first non-blank rendered
+	// line whose source range starts after it.
+	nextAfter map[int]int
+	last      int
+}
+
+func buildAnchorIndex(srcMap []srcRange, plainLines []string) anchorIndex {
+	idx := anchorIndex{
+		bySourceLine: map[int]int{},
+		nextAfter:    map[int]int{},
+		last:         len(srcMap) - 1,
+	}
+	nonBlank := func(i int) bool {
+		return i < len(plainLines) &&
+			strings.TrimSpace(plainLines[i]) != ""
+	}
+	maxSrc := -1
+	for _, r := range srcMap {
+		if r.hi > maxSrc {
+			maxSrc = r.hi
+		}
+	}
+	// nextAfter: sweep rendered lines from the bottom,
+	// remembering the first non-blank line seen whose
+	// range starts after each source line.
+	next := -1
+	// firstStartAfter[s] via ranges sorted by lo is not
+	// guaranteed monotonic in rendered order, but source
+	// ranges are monotonic in practice (alignment is
+	// monotonic); collect candidate per lo first.
+	firstByLo := map[int]int{}
+	for i, r := range srcMap {
+		if r.lo < 0 || !nonBlank(i) {
+			continue
+		}
+		if _, ok := firstByLo[r.lo]; !ok {
+			firstByLo[r.lo] = i
+		}
+		if r.hi-r.lo > 4096 {
+			continue // a whole-fence range; nextAfter covers it
+		}
+		for s := r.lo; s <= r.hi; s++ {
+			if _, ok := idx.bySourceLine[s]; !ok {
+				idx.bySourceLine[s] = i
+			}
+		}
+	}
+	for s := maxSrc; s >= 0; s-- {
+		if next >= 0 {
+			idx.nextAfter[s] = next
+		}
+		if i, ok := firstByLo[s+1]; ok {
+			// A rendered line starting at s+1 is the first
+			// starting after s unless an earlier rendered
+			// line starts later-but-smaller; rendered order
+			// follows source order, so keep the minimum
+			// rendered index among starts > s.
+			if next < 0 || i < next {
+				next = i
+			}
+		}
+	}
+	return idx
+}
+
+func (idx anchorIndex) lookup(tgt anchorTarget) (int, bool) {
+	if !tgt.sole {
+		if line, ok := idx.bySourceLine[tgt.line]; ok {
+			return line, true
+		}
+	}
+	if line, ok := idx.nextAfter[tgt.line]; ok {
+		return line, true
+	}
+	if idx.last >= 0 {
+		return idx.last, true
+	}
+	return 0, false
 }
 
 // renderedLineForAnchor maps an explicit anchor target's
