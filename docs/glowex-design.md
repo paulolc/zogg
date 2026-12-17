@@ -2595,3 +2595,29 @@ the pager's anchor-candidate pass then located the names
 on earlier prose mentions. Fix: the fork emits OSC 8 for
 anchor destinations in code blocks, and the pager counts
 map-reported anchors so no duplicate stop is added.
+
+## v2.7.2 — code background re-asserted per line
+
+Patch release built Dec 16, 2026 on Paulo's explicit
+notice, carrying the one-item patch queue. Glamour fork
+v2.2.9 vendored.
+
+**Background patchy in shell rendering, lost on pan.**
+Paulo reported the showcase diagram block still patchy
+with black bands in the zogg SSH shell session, background
+removed by horizontal scrolling — conditions the v2.7.1
+PTY check had not reproduced (its fixture was a YAML
+block, whose per-line tokens each carry SGR). Reproduced
+in shell mode under PTY: background present only from a
+varying offset on each diagram line. Cause: a plain fence
+is a single chroma token, so the highlighter emits its
+foreground/background SGR once at the block start and
+relies on terminal state carrying across newlines; the
+viewport and cell-buffer renderer paint lines
+independently, and the pan transform replays only escapes
+before the cut within the line, so later lines had no
+ground at all. Fix in the fork's background fill: prepend
+the background and the SGR state active at the previous
+line's end to every line. Verified in shell-mode PTY at
+100x40: background runs span the full block width on
+every diagram line, before and after panning right.

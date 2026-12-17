@@ -318,6 +318,13 @@ func highlight(w io.Writer, code, language, formatter string, style *chroma.Styl
 // inside a line — the highlighter's line-end reset, a link
 // injection's — would drop the ground for the cells after
 // it, so the background is re-applied after every reset.
+// The background and the SGR state active at each line's
+// end are also re-asserted at the next line's start (fork
+// v2.2.9): a plain fence is one chroma token, so the
+// highlighter emits its SGR once for the whole block, and
+// a consumer painting lines independently — a viewport, a
+// cell-buffer renderer, a horizontal pan cut — otherwise
+// shows every line after the first on the default ground.
 func fillCodeBackground(s, bg string, width int) string {
 	trailing := strings.HasSuffix(s, "\n")
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
@@ -336,9 +343,16 @@ func fillCodeBackground(s, bg string, width int) string {
 	bgSeq := styled(" ")
 	bgSeq = bgSeq[:len(bgSeq)-len(" ")-len(ansi.ResetStyle)]
 	var b strings.Builder
+	active := ""
 	for _, ln := range lines {
+		// Re-assert the ground and the carried SGR state at
+		// the line start, then track the state this line
+		// leaves active for the next.
+		b.WriteString(bgSeq)
+		b.WriteString(active)
 		ln = strings.ReplaceAll(ln, ansi.ResetStyle, ansi.ResetStyle+bgSeq)
 		b.WriteString(ln)
+		active = sgrStateAfter(active, ln, bgSeq)
 		if pad := inner - ansi.StringWidth(ln); pad > 0 {
 			b.WriteString(styled(strings.Repeat(" ", pad)))
 		}
@@ -349,4 +363,47 @@ func fillCodeBackground(s, bg string, width int) string {
 		out = strings.TrimRight(out, "\n")
 	}
 	return out
+}
+
+// sgrStateAfter returns the SGR sequences in effect after
+// line, given those active before it: a reset clears the
+// state to the re-applied background, any other SGR
+// accumulates. Replaying the result at the next line's
+// start reproduces the highlighter's carried state there.
+func sgrStateAfter(active, line, bgSeq string) string {
+	for i := 0; i < len(line); i++ {
+		if line[i] != 0x1b || i+1 >= len(line) {
+			continue
+		}
+		if line[i+1] == ']' { // OSC: skip to BEL or ST
+			j := i + 2
+			for j < len(line) && line[j] != '\a' &&
+				!(line[j] == 0x1b && j+1 < len(line) && line[j+1] == '\\') {
+				j++
+			}
+			i = j
+			continue
+		}
+		if line[i+1] != '[' {
+			continue
+		}
+		j := i + 2
+		for j < len(line) && !(line[j] >= 0x40 && line[j] <= 0x7e) {
+			j++
+		}
+		if j >= len(line) {
+			break
+		}
+		if line[j] == 'm' {
+			params := line[i+2 : j]
+			if params == "" || params == "0" ||
+				strings.HasPrefix(params, "0;") {
+				active = bgSeq
+			} else {
+				active += line[i : j+1]
+			}
+		}
+		i = j
+	}
+	return active
 }

@@ -8,6 +8,16 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.7.2 — 2026-12-16
+
+- **Code background on every line:** a plain fence is one
+  chroma token, so its SGR was emitted once for the whole
+  block and lines after the first rendered on the default
+  ground in the SSH shell rendering, losing the background
+  entirely under horizontal panning. The fill now
+  re-asserts the ground and carried SGR state at every
+  line start (glamour fork v2.2.9).
+
 ## v2.7.1 — 2026-12-16
 
 - **Code block frame removed, background complete:** the

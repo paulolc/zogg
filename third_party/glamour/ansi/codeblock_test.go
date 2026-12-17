@@ -166,3 +166,44 @@ func TestCodeBlockBackgroundFill(t *testing.T) {
 		t.Errorf("background invented in %q", out)
 	}
 }
+
+// TestCodeBlockBackgroundEveryLine (fork v2.2.9): a plain
+// fence is one chroma token, so the highlighter emits its
+// SGR once for the whole block. Every rendered line must
+// nevertheless carry the background before its first
+// glyph, or a consumer painting lines independently shows
+// lines after the first on the default ground.
+func TestCodeBlockBackgroundEveryLine(t *testing.T) {
+	bg := "#434343"
+	var s StyleConfig
+	s.CodeBlock.BackgroundColor = &bg
+	s.CodeBlock.Chroma = &Chroma{}
+	md := goldmark.New()
+	ar := NewRenderer(Options{WordWrap: 80, Styles: s})
+	md.SetRenderer(renderer.NewRenderer(
+		renderer.WithNodeRenderers(util.Prioritized(ar, 1000))))
+	var buf bytes.Buffer
+	src := "```\n┌────┐\n│ aa │\n└────┘\n```\n"
+	if err := md.Convert([]byte(src), &buf); err != nil {
+		t.Fatal(err)
+	}
+	for _, ln := range strings.Split(buf.String(), "\n") {
+		plain := ln
+		for strings.Contains(plain, "\x1b[") {
+			i := strings.Index(plain, "\x1b[")
+			j := strings.Index(plain[i:], "m")
+			if j < 0 {
+				break
+			}
+			plain = plain[:i] + plain[i+j+1:]
+		}
+		if !strings.ContainsAny(plain, "┌│└") {
+			continue
+		}
+		bgAt := strings.Index(ln, "48;")
+		glyphAt := strings.IndexAny(ln, "┌│└")
+		if bgAt < 0 || bgAt > glyphAt {
+			t.Errorf("line lacks background before first glyph: %q", ln)
+		}
+	}
+}

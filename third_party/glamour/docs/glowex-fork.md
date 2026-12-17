@@ -100,6 +100,14 @@ links inside code blocks with anchor-only destinations now carry an
 OSC 8 hyperlink, so they reach the link map and are walkable like
 external ones; prose anchor links keep upstream behaviour.
 
+**v2.2.9** is a fix release for zogg v2.7.2, with no new options:
+the background fill re-asserts the ground and the SGR state active
+at each code line's end at the next line's start. A plain fence is
+one chroma token, so the highlighter emits its SGR once for the
+whole block; consumers painting lines independently (viewport,
+cell-buffer renderer, pan cut) showed lines after the first on the
+default ground.
+
 Contents:
 
 1. [Options](#options)
