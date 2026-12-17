@@ -20,10 +20,10 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 16, 2026 item, anchor links gone and
-  URL+anchor not jumping on IEP justwar, was delivered in
-  v2.7.6 on Paulo's explicit notice the same day; see
-  "Fixes and small adjustments — v2.7.6" under Already
+- (empty — the Dec 16, 2026 item, code-span link text
+  rendering as raw Markdown on MDN, was delivered in
+  v2.7.7 on Paulo's explicit notice the same day; see
+  "Fixes and small adjustments — v2.7.7" under Already
   implemented.)
 
 ## Contents
@@ -1885,6 +1885,18 @@ Clicking the source row or Enter copies it, confirmation
 in the dialog; single CLOSE button; Esc/`i` closes. In
 the file listing, `i` shows root info: directory
 (relative), file count, total size.
+
+### Fixes and small adjustments — v2.7.7
+
+Delivered Dec 16, 2026 on Paulo's explicit notice.
+**Code-span link text raw:** on MDN, [`input`](url) and
+[`options` Optional](url) rendered as literal Markdown.
+Root cause: a `zogg-anchor` marker comment glued to the
+start of the line made goldmark open a raw HTML block.
+Markers are stripped from prose segments at render time
+(the anchor table is already scanned from source); the
+link renders with its code styling, walkable, destination
+in the status bar. Code blocks keep marker text verbatim.
 
 ### Fixes and small adjustments — v2.7.6
 

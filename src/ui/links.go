@@ -443,6 +443,19 @@ func codeWrapWidths(width, termWidth, margin, manualIndent int) (int, int) {
 // consumes the indent from the wrap width), continuation prose at the
 // reduced width followed by its indent prefix, and code unwrapped followed
 // by its section's prefix.
+// stripAnchorMarkers removes zogg-anchor marker comments
+// (v2.7.5) before glamour renders a prose segment. The
+// anchor table is scanned from the source analysis, so the
+// markers have done their work by render time; left in
+// place, a marker glued to the start of a line makes
+// goldmark open a raw HTML block and the rest of the line
+// — an MDN parameter link like [`input`](url), a heading's
+// ### — renders as literal Markdown (v2.7.7). Code
+// segments keep their text verbatim.
+func stripAnchorMarkers(s string) string {
+	return anchorMarkerStripRe.ReplaceAllString(s, "")
+}
+
 func renderWithSegments(
 	newRenderer segmentRenderer,
 	markdown string,
@@ -483,7 +496,7 @@ func renderWithSegments(
 		if err != nil {
 			return "", nil, nil, fmt.Errorf("error creating glamour renderer: %w", err)
 		}
-		out, links, err := r.RenderWithLinkMap(markdown)
+		out, links, err := r.RenderWithLinkMap(stripAnchorMarkers(markdown))
 		if err != nil {
 			return "", nil, nil, fmt.Errorf("error rendering markdown: %w", err)
 		}
@@ -518,6 +531,9 @@ func renderWithSegments(
 			// width and apply the section indent here, since the fork's
 			// section state resets to level 0 at the start of a render.
 			wrap = max(width-seg.indent, 1)
+		}
+		if !seg.code {
+			body = stripAnchorMarkers(body)
 		}
 		if !seg.code && refs != "" {
 			body += "\n\n" + refs

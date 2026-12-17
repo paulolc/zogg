@@ -8,6 +8,16 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.7.7 — 2026-12-16
+
+- **Code-span links render as links:** on MDN,
+  [`input`](url) and [`options` Optional](url) rendered
+  as literal Markdown. A `zogg-anchor` marker comment
+  glued to the line start opened a raw HTML block in
+  the parser; markers are now stripped from prose at
+  render time (anchor targets still resolve). The code
+  span keeps its styling and the whole span is walkable.
+
 ## v2.7.6 — 2026-12-16
 
 - **Fragment links restored after external conversion:**

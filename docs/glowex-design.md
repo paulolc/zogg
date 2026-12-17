@@ -2779,3 +2779,26 @@ with a fragment arms the pending anchor and loads the
 bare URL (the document identity), and the pending
 anchor now applies on the first render, recording the
 first stop as an anchor stop.
+
+## v2.7.7 — code-span links after anchor markers
+
+Patch release built Dec 16, 2026 on Paulo's explicit
+notice ("go ahead"). On MDN, links whose text is a code
+span — [`input`](url), [`options` Optional](url) —
+rendered as literal Markdown with brackets and URL.
+
+**Root cause.** Not the code span: a plain code-span link
+renders fine. The converted MDN page plants a
+`zogg-anchor` marker comment (v2.7.5) glued to the start
+of the parameter line, and a line starting with an HTML
+comment opens a raw HTML block in goldmark, so the rest
+of the line is literal text.
+
+**Fix.** Markers are stripped from prose segments at
+render time (`stripAnchorMarkers` in `renderWithSegments`,
+both the single-segment and per-segment paths). The
+anchor table is scanned from the source analysis before
+rendering, so targets still resolve; code segments keep
+their text verbatim. The link renders as a link, the code
+span keeps its code styling, the whole span is a walk
+stop, and the destination shows in the status bar.
