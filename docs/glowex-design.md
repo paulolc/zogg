@@ -2621,3 +2621,64 @@ the background and the SGR state active at the previous
 line's end to every line. Verified in shell-mode PTY at
 100x40: background runs span the full block width on
 every diagram line, before and after panning right.
+
+## v2.7.3 — code padding, collapsed indicator, dialog and conversion fixes
+
+Patch release built Dec 16, 2026 on Paulo's explicit
+notice, carrying the six-item patch queue. Glamour fork
+v2.2.10 vendored. B26 (narrow CSS hidden-element filter)
+and B27 (page info dialog) were registered undesigned in
+the backlog the same evening and rode along unimplemented.
+
+**Code block padding.** 1-char padding all around code
+blocks (fork): blank line above and below, one space
+either side, background-coloured where a background is
+set — the fill pads the blank lines to the block width.
+The pager's segment trimmer treats a background-filled
+blank line as content, not spacing, so the padding lines
+survive segment joining. Wrap widths account for the side
+padding; glyphs sit one cell inside the block edge, which
+still aligns with the text body.
+
+**Collapsed indicator always visible.** Paulo: a collapsed
+section/paragraph "should have the - always visible".
+Glyph semantics kept (`+` folded, `-` unfolded): the
+collapsed `+` now shows at rest in the display content;
+unfolded indicators stay hidden until walked upon.
+
+**Remote cite-anchor URL.** On Wikipedia, citation links
+showed `https://en.wikipedia.org#cite_note-…` — native
+conversion resolved fragment-only destinations against
+scheme+host. The converter base is now the full final
+page URL, so cite links keep the article path.
+
+**Open dialog artifacts.** Dotted horizontal lines
+extended right from the Open dialog across the screen.
+Cause: the modal splice replayed the escape state in
+effect *before* the box after it; a link underline opened
+before the box and closed inside the spliced region
+replayed as still-on over the trailing spaces. The splice
+now replays the state at its end.
+
+**Open dialog protocol-less host.** `en.wikipedia.org`
+typed in the Open dialog said "no such file". Now: when
+no file by that name exists and the input is host-shaped
+(dotted hostname, optional port/path/query/fragment), it
+loads as a web page with `http://` added, sanitised and
+recorded in history as the full URL. An existing file
+still wins; shell confinement is not probed (a host input
+outside the root is treated as a page, gated by
+`shell_web` as any URL).
+
+**HTML infobox table.** The Integrated_circuit infobox
+rendered as run-together label/value lines with raw image
+URLs. Cause: html-to-markdown's table plugin abandons a
+table whose cells contain newlines (infobox image +
+caption cell) to fallback text. Native conversion now
+uses newline-preserving table conversion (`<br />` in
+cells) with minimal cell padding, and fills alt-less
+images with a readable alt (title attribute, else the
+filename) so they render as image Markdown, not bare URL
+text. The infobox title row is not promoted; the first
+label row becomes the table header, as the plugin selects
+it.

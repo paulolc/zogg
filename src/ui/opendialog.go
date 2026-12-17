@@ -397,8 +397,8 @@ func (m *model) submitOpenDialog() tea.Cmd {
 
 	// A scheme makes it a URL, sanitised to browser limits
 	// before anything is fetched.
-	if schemeRe.MatchString(input) {
-		if err := sanitizeOpenURL(input); err != nil {
+	submitWeb := func(rawURL string) tea.Cmd {
+		if err := sanitizeOpenURL(rawURL); err != nil {
 			return reject("%v", err)
 		}
 		if !m.common.cfg.webAllowed() {
@@ -406,20 +406,34 @@ func (m *model) submitOpenDialog() tea.Cmd {
 		}
 		fromStash := st.fromStash
 		m.openDlg = nil
-		m.pendingOpen = &pendingOpen{input: input, fromStash: fromStash}
-		cmd, _ := m.pager.followWebLink(input)
+		m.pendingOpen = &pendingOpen{input: rawURL, fromStash: fromStash}
+		cmd, _ := m.pager.followWebLink(rawURL)
 		return cmd
 	}
+	if schemeRe.MatchString(input) {
+		return submitWeb(input)
+	}
 
-	// Otherwise a filesystem path.
+	// Otherwise a filesystem path — unless no such file
+	// exists and the input is host-shaped, when it loads
+	// as a web page with http:// added (Paulo Dec 16,
+	// 2026: en.wikipedia.org needs no protocol prefix).
 	target := resolveOpenPath(input, st.baseDir)
 	if m.common.cfg.ShellMode && !m.common.cfg.servedPath(target) {
 		// Confinement first (design B17): the dialog must
-		// not confirm what exists outside the root.
+		// not confirm what exists outside the root. A
+		// host-shaped input is not a path probe, though:
+		// it may still load as a page when shell_web
+		// allows fetching.
+		if looksLikeHost(input) {
+			return submitWeb("http://" + input)
+		}
 		return reject("outside the served root: %s", input)
 	}
 	info, err := os.Stat(target)
 	switch {
+	case err != nil && looksLikeHost(input):
+		return submitWeb("http://" + input)
 	case err != nil:
 		return reject("no such file: %s", input)
 	case info.IsDir():
@@ -432,6 +446,54 @@ func (m *model) submitOpenDialog() tea.Cmd {
 	m.pendingOpen = &pendingOpen{input: input, fromStash: fromStash}
 	return m.pager.openFileCmd(target,
 		stripAbsolutePath(target, m.common.cwd))
+}
+
+// looksLikeHost reports whether input is host-shaped: a
+// dotted hostname (labels of letters, digits and hyphens,
+// final label not all-numeric unless the whole is an IPv4
+// address), optionally with :port and a /path, ?query or
+// #fragment. A Markdown filename (notes.md) is not a
+// host, however dotted: it names a file the reader meant
+// to open, and its absence is a rejection, not a page.
+func looksLikeHost(input string) bool {
+	host := input
+	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+		host = host[:i]
+	}
+	if i := strings.LastIndex(host, ":"); i >= 0 {
+		port := host[i+1:]
+		if port == "" {
+			return false
+		}
+		for _, r := range port {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+		host = host[:i]
+	}
+	if !strings.Contains(host, ".") || strings.HasPrefix(host, ".") ||
+		strings.HasSuffix(host, ".") {
+		return false
+	}
+	if lower := strings.ToLower(host); strings.HasSuffix(lower, ".md") ||
+		strings.HasSuffix(lower, ".markdown") {
+		return false
+	}
+	labels := strings.Split(host, ".")
+	for _, label := range labels {
+		if label == "" || strings.HasPrefix(label, "-") ||
+			strings.HasSuffix(label, "-") {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
+				r >= '0' && r <= '9' || r == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // resolveOpenPath expands a leading ~/ and resolves a

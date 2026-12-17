@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
+
+	"golang.org/x/net/html"
 
 	readability "codeberg.org/readeck/go-readability/v2"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
@@ -31,25 +34,35 @@ func nativeConverter() *converter.Converter {
 		converter.WithPlugins(
 			base.NewBasePlugin(),
 			commonmark.NewCommonmarkPlugin(),
-			table.NewTablePlugin(),
+			// NewlineBehaviorPreserve (v2.7.3): a cell containing
+			// block content (a Wikipedia infobox image +
+			// caption) otherwise makes the plugin abandon
+			// the whole table to run-together fallback text.
+			// Minimal padding keeps converted rows short.
+			table.NewTablePlugin(
+				table.WithNewlineBehavior(table.NewlineBehaviorPreserve),
+				table.WithCellPaddingBehavior(table.CellPaddingBehaviorMinimal),
+			),
 			strikethrough.NewStrikethroughPlugin(),
 		),
 	)
 }
 
-func convertHTMLNative(pageURL string, html []byte) (string, error) {
-	domain := ""
-	if u, err := url.Parse(pageURL); err == nil {
-		domain = u.Scheme + "://" + u.Host
-	}
+func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
+	// The base for resolving relative destinations is the
+	// full final page URL, not scheme+host (v2.7.3): a
+	// fragment-only citation link resolved against the host
+	// alone lost the article path
+	// (https://en.wikipedia.org#cite_note-…).
+	domain := pageURL
 	conv := nativeConverter()
 	convert := func(s string) (string, error) {
-		return conv.ConvertString(s, converter.WithDomain(domain))
+		return conv.ConvertString(fillImageAlt(s), converter.WithDomain(domain))
 	}
 
 	var title, byline, articleHTML string
 	if u, err := url.Parse(pageURL); err == nil {
-		if art, err := readability.FromReader(bytes.NewReader(html), u); err == nil && art.Node != nil {
+		if art, err := readability.FromReader(bytes.NewReader(pageHTML), u); err == nil && art.Node != nil {
 			var buf bytes.Buffer
 			if err := art.RenderHTML(&buf); err == nil {
 				articleHTML = buf.String()
@@ -67,7 +80,7 @@ func convertHTMLNative(pageURL string, html []byte) (string, error) {
 		}
 	}
 	if strings.TrimSpace(md) == "" {
-		out, err := convert(string(html))
+		out, err := convert(string(pageHTML))
 		if err != nil {
 			return "", fmt.Errorf("native HTML conversion failed for %s: %w", pageURL, err)
 		}
@@ -89,6 +102,76 @@ func convertHTMLNative(pageURL string, html []byte) (string, error) {
 		md = fm.String() + md
 	}
 	return md, nil
+}
+
+// fillImageAlt gives alt-less images an alt text — the
+// title attribute, else the image filename — before
+// conversion (v2.7.3). An empty-alt linked image renders
+// in the pager as its bare URL text; with an alt it
+// renders as image Markdown with a readable label. On any
+// parse failure the input returns unchanged.
+func fillImageAlt(s string) string {
+	doc, err := html.Parse(strings.NewReader(s))
+	if err != nil {
+		return s
+	}
+	changed := false
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "img" {
+			alt, title, src := "", "", ""
+			for _, a := range n.Attr {
+				switch a.Key {
+				case "alt":
+					alt = a.Val
+				case "title":
+					title = a.Val
+				case "src":
+					src = a.Val
+				}
+			}
+			if strings.TrimSpace(alt) == "" {
+				label := strings.TrimSpace(title)
+				if label == "" && src != "" {
+					if u, err := url.Parse(src); err == nil {
+						base := path.Base(u.Path)
+						if unesc, err := url.PathUnescape(base); err == nil {
+							base = unesc
+						}
+						label = strings.TrimSpace(strings.NewReplacer(
+							"_", " ", "-", " ").Replace(
+							strings.TrimSuffix(base, path.Ext(base))))
+					}
+				}
+				if label == "" {
+					label = "Image"
+				}
+				replaced := false
+				for i, a := range n.Attr {
+					if a.Key == "alt" {
+						n.Attr[i].Val = label
+						replaced = true
+					}
+				}
+				if !replaced {
+					n.Attr = append(n.Attr, html.Attribute{Key: "alt", Val: label})
+				}
+				changed = true
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	if !changed {
+		return s
+	}
+	var buf bytes.Buffer
+	if err := html.Render(&buf, doc); err != nil {
+		return s
+	}
+	return buf.String()
 }
 
 // stripTags is a rough text-length probe for the readability

@@ -169,8 +169,9 @@ func TestCodeBlockWrapModes(t *testing.T) {
 		if !strings.Contains(plain, "short") || !strings.Contains(plain, "After.") {
 			t.Errorf("wrap %s: content lost:\n%s", tc.wrap, plain)
 		}
-		// Left edge aligned with the text body: the code
-		// line starts at the same column as "After.".
+		// Block edge aligned with the text body: code
+		// glyphs start one cell inside it, the 1-char
+		// padding (v2.7.3).
 		codeCol, afterCol := -1, -1
 		for _, line := range strings.Split(plain, "\n") {
 			if codeCol < 0 && strings.Contains(line, "alpha beta") {
@@ -180,7 +181,7 @@ func TestCodeBlockWrapModes(t *testing.T) {
 				afterCol = strings.Index(line, "After.")
 			}
 		}
-		if codeCol < 0 || afterCol < 0 || codeCol != afterCol {
+		if codeCol < 0 || afterCol < 0 || codeCol != afterCol+1 {
 			t.Errorf("wrap %s: code col %d, body col %d", tc.wrap, codeCol, afterCol)
 		}
 	}

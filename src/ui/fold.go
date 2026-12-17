@@ -258,6 +258,16 @@ func (m *pagerModel) applyFolds() {
 			}
 			m.lineShift[i] = shift
 			m.indicatorCol = setIndicatorCol(m.indicatorCol, i, indCol)
+			// A collapsed region's indicator is always
+			// visible (Paulo Dec 16, 2026): the + glyph
+			// shows at rest, not only under the walk.
+			// Unfolded regions keep the hidden indicator.
+			for _, f := range folds {
+				if m.folded(f) {
+					out = spliceCells(out, indCol, indCol+1, "+")
+					break
+				}
+			}
 		}
 		headSrc := srcFor(i)
 		ending := byHeadEnd[i]

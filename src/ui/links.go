@@ -329,13 +329,22 @@ func referenceDefinitions(markdown string) string {
 	return strings.Join(defs, "\n")
 }
 
+// isBlankRenderedLine reports whether a rendered line has
+// no printable text and no background fill. A
+// background-filled blank line is code block padding
+// (v2.7.3), not spacing to trim.
+func isBlankRenderedLine(line string) bool {
+	return strings.TrimSpace(buildPlainMap(line).plain) == "" &&
+		!strings.Contains(line, "48;")
+}
+
 // trimBlankLines drops leading and trailing lines with no printable
 // text from a rendered fragment.
 func trimBlankLines(s string) string {
 	lines := strings.Split(s, "\n")
 	lo := leadingBlankLines(s)
 	hi := len(lines)
-	for hi > lo && strings.TrimSpace(buildPlainMap(lines[hi-1]).plain) == "" {
+	for hi > lo && isBlankRenderedLine(lines[hi-1]) {
 		hi--
 	}
 	return strings.Join(lines[lo:hi], "\n")
@@ -345,7 +354,7 @@ func trimBlankLines(s string) string {
 func leadingBlankLines(s string) int {
 	lines := strings.Split(s, "\n")
 	lo := 0
-	for lo < len(lines) && strings.TrimSpace(buildPlainMap(lines[lo]).plain) == "" {
+	for lo < len(lines) && isBlankRenderedLine(lines[lo]) {
 		lo++
 	}
 	return lo

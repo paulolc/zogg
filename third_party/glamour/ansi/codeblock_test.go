@@ -207,3 +207,25 @@ func TestCodeBlockBackgroundEveryLine(t *testing.T) {
 		}
 	}
 }
+
+// TestCodeBlockPadding (fork v2.2.10): 1-char padding all
+// around code blocks — blank line above and below, one
+// space either side — background-coloured when a
+// background is set.
+func TestCodeBlockPadding(t *testing.T) {
+	if got, want := padCodeBlock("aa\nb\n"), "\n aa \n b \n\n"; got != want {
+		t.Errorf("padCodeBlock = %q, want %q", got, want)
+	}
+	bg := "#434343"
+	var s StyleConfig
+	s.CodeBlock.BackgroundColor = &bg
+	s.CodeBlock.Chroma = &Chroma{}
+	out, err := renderCodeBlock(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The padding blank lines carry the background fill.
+	if !strings.Contains(out, "48;2;67;67;67") {
+		t.Errorf("background SGR missing in %q", out)
+	}
+}

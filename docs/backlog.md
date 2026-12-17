@@ -20,11 +20,13 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 16, 2026 item, code background still
-  incomplete and lost on pan in the SSH shell rendering,
-  was delivered in v2.7.2 on Paulo's explicit notice the
-  same day; see "Fixes and small adjustments — v2.7.2"
-  under Already implemented.)
+- (empty — the Dec 16, 2026 six-item queue, code block
+  padding, collapsed indicator always visible, remote
+  cite-anchor URL, Open dialog artifacts, Open dialog
+  protocol-less host and HTML infobox table, was delivered
+  in v2.7.3 on Paulo's explicit notice the same day; see
+  "Fixes and small adjustments — v2.7.3" under Already
+  implemented. B26/B27 registrations rode along.)
 
 ## Contents
 
@@ -166,6 +168,36 @@ at the backlog item it belongs to.
   stack? Do markers join the link walk, and what does following one
   do? How do sidenotes share the margin with `max-indent` and with
   B1's panel, which owns the left margin?
+- **B26 (CSS hidden-element filter):** design grill before
+  building — computed property set, stylesheet fetch limits,
+  media-query handling, config switch.
+
+### B26 — Narrow CSS hidden-element filter
+
+Status: registered Dec 16, 2026, undesigned; design grill
+before building. Motivation: static HTML conversion leaks
+content hidden by served CSS (menus, modals, banners — e.g.
+Wikipedia's language list under mdream; native readability
+already drops that case). Approach: fetch linked + inline
+stylesheets, parse (douceur), match selectors (cascadia),
+cascade only `display`/`visibility` (plus zero-area clip /
+zero-scale checks, cf. Cogent Core htmlcore/css as
+reference), drop hidden subtrees before readability /
+conversion. Not a layout engine; JS-built or JS-unhidden
+content remains out of reach.
+
+### B27 — Page info dialog (`i`)
+
+Status: registered Dec 16, 2026, undesigned, not queued.
+Pressing `i` opens a page-info dialog: clickable URL for
+web pages; file path relative to the current root only
+(never leak the full path). Candidate fields (Paulo +
+Ada, Dec 16, 2026): lines, chars, words, reading time,
+title/author/date (frontmatter or converter metadata),
+heading/link counts (internal/external/broken), source vs
+rendered size, conversion route and cache age, file
+modified time, current position, final URL/HTTP status/
+fetch time for web pages.
 
 ### B7 — Form widgets
 
@@ -1848,6 +1880,44 @@ source line through the source map, frontmatter lines
 accounted; proportional position when no source map.
 Leaving restores the rendered position exactly, no reverse
 mapping.
+
+### Fixes and small adjustments — v2.7.3
+
+Delivered Dec 16, 2026 on Paulo's explicit notice, from the
+next-patch-release queue (fixes/adjustments, no B numbers).
+Glamour fork v2.2.10 vendored.
+
+**Code block padding.** 1-char padding all around code
+blocks, background-coloured where a background is set; the
+segment trimmer no longer drops the background-filled
+padding lines.
+
+**Collapsed indicator always visible.** A collapsed
+section/paragraph shows its `+` indicator at rest (Paulo:
+"should have the - always visible"; glyph semantics kept —
+`+` folded, `-` unfolded hidden at rest).
+
+**Remote cite-anchor URL.** Native conversion resolved
+fragment-only links against scheme+host, dropping the
+article path. The base is now the full final page URL.
+
+**Open dialog horizontal line artifacts.** The modal
+splice replayed the escape state from before the box after
+it; a link underline closed inside the box painted dotted
+lines across the rest of the row. It now replays the state
+at the splice end.
+
+**Open dialog protocol-less host.** No scheme required:
+when no file by that name exists, a host-shaped input
+loads as a web page with `http://` added; shell
+confinement and `shell_web` gating respected.
+
+**HTML infobox table.** The table plugin abandoned tables
+whose cells contain block content (infobox image +
+caption) to run-together fallback text. Newline-preserving
+table conversion with minimal cell padding renders them as
+Markdown tables; alt-less images gain a readable alt
+(title or filename) instead of bare URL text.
 
 ### Fixes and small adjustments — v2.7.2
 

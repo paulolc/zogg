@@ -8,6 +8,34 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.7.3 — 2026-12-16
+
+- **Code block padding:** 1-char padding all around code
+  blocks — blank line above and below, one space either
+  side — background-coloured where a background is set
+  (glamour fork v2.2.10).
+- **Collapsed indicator always visible:** a collapsed
+  section/paragraph shows its `+` indicator at rest, not
+  only under the walk; unfolded regions keep the hidden
+  indicator.
+- **Remote cite-anchor URLs:** fragment-only links on a
+  remote page resolve against the full final article URL,
+  not the host alone (`https://en.wikipedia.org#cite_note-…`
+  kept the article path now).
+- **Open dialog artifacts:** dotted horizontal lines no
+  longer extend right from the dialog — the modal splice
+  replayed a link underline closed inside the box across
+  the rest of the row.
+- **Open dialog protocol-less host:** `en.wikipedia.org`
+  needs no scheme; when no file by that name exists it
+  loads as a web page with `http://` added. Shell
+  confinement and `shell_web` gating respected.
+- **HTML infobox tables:** native conversion turns a
+  Wikipedia infobox into a Markdown table instead of
+  run-together label/value lines, and alt-less images get
+  a readable alt (title or filename) instead of bare URL
+  text.
+
 ## v2.7.2 — 2026-12-16
 
 - **Code background on every line:** a plain fence is one

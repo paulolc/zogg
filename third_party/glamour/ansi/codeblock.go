@@ -210,9 +210,12 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 	}
 	writeCode := func(s string) error {
 		s = ctx.injectCodeLinks(s)
-		if wrapLimit > 0 {
-			s = wrapCodeLines(s, wrapLimit)
+		if wrapLimit > 2 {
+			// The 1-char padding below comes inside the
+			// wrap width.
+			s = wrapCodeLines(s, wrapLimit-2)
 		}
+		s = padCodeBlock(s)
 		if bg != nil {
 			// Background fill (fork v2.2.8, replacing the
 			// v2.2.7 framed panel): the background covers
@@ -260,6 +263,23 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 		return fmt.Errorf("glamour: error writing code: %w", err)
 	}
 	return nil
+}
+
+// padCodeBlock adds 1-char padding all around a code block
+// (fork v2.2.10, Paulo Dec 16, 2026): a blank line above and
+// below, one space either side of every line. The blank
+// lines are empty here; fillCodeBackground pads them to the
+// block width when a background is set, so the padding is
+// background-coloured too.
+func padCodeBlock(s string) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	var b strings.Builder
+	b.WriteString("\n")
+	for _, ln := range lines {
+		b.WriteString(" " + ln + " \n")
+	}
+	b.WriteString("\n")
+	return b.String()
 }
 
 // wrapCodeLines wraps each line of rendered code to limit

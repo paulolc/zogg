@@ -268,8 +268,12 @@ func overlayModal(content string, width, height int, box []string) string {
 // spliceCells replaces the visible cells [start, end) of a
 // styled line with text, padding a short line out to start
 // first. Unlike replaceCells it replays the escapes in
-// effect before the splice after the inserted text, so what
-// follows the box keeps the styling it had.
+// effect at the end of the splice after the inserted text,
+// so what follows the box keeps the styling it had. The
+// state at the splice start is wrong (v2.7.3): a link
+// underline opened before the box and closed inside it
+// replayed after the box, painting dotted lines across the
+// rest of the row.
 func spliceCells(line string, start, end int, text string) string {
 	pm := buildPlainMap(line)
 	if w := runewidth.StringWidth(pm.plain); w < start {
@@ -286,7 +290,7 @@ func spliceCells(line string, start, end int, text string) string {
 	if hiByte > loByte {
 		hi = pm.rawOfPlain[hiByte-1] + 1
 	}
-	return line[:lo] + text + escapesBefore(line, lo) + line[hi:]
+	return line[:lo] + text + escapesBefore(line, hi) + line[hi:]
 }
 
 // The exit dialog's buttons (v2.4.5): EXIT leaves, STAY is

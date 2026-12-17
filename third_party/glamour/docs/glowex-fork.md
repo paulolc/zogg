@@ -108,6 +108,12 @@ whole block; consumers painting lines independently (viewport,
 cell-buffer renderer, pan cut) showed lines after the first on the
 default ground.
 
+**v2.2.10** is for zogg v2.7.3: code blocks carry 1-char padding
+all around — a blank line above and below, one space either side
+of every line — background-coloured where a stylesheet background
+is set (the fill pads the blank lines to the block width). The
+wrap widths account for the side padding.
+
 Contents:
 
 1. [Options](#options)
