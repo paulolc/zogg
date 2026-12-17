@@ -2682,3 +2682,34 @@ filename) so they render as image Markdown, not bare URL
 text. The infobox title row is not promoted; the first
 label row becomes the table header, as the plugin selects
 it.
+
+## v2.7.4 — page info dialog (B27) and H1 reinsertion
+
+Patch release built Dec 16, 2026 on Paulo's explicit
+notice ("make it a patch release and implement") after
+the B27 grill, recommendations accepted.
+
+**B27 page info dialog.** `i` opens a PAGE INFO modal in
+the v2.4.5 dialog design with a single CLOSE button (the
+modal machinery generalised from two buttons to n).
+Rows: title (frontmatter, else first heading), source —
+the URL for web pages, the root-relative path for files
+(shell root in shell mode, else listing root; a path
+outside the root shows its base name only, the full path
+is never shown) — lines, chars, words, reading time
+(200 wpm), headings, links internal/external (fragments
+and same-host destinations internal), modified/fetched
+time when known, conversion route for web pages (native /
+external / none, the external command itself not shown).
+The source value is underlined; clicking it or Enter
+copies it (OSC 52 + native clipboard) with a "Copied."
+confirmation in the dialog. Esc or `i` closes; `c` is
+the CLOSE shortcut. In the file listing `i` shows root
+info: directory (`.`), file count, total size.
+
+**Page H1.** Native conversion reinserted no heading:
+readability drops Wikipedia's firstHeading, leaving the
+title only in frontmatter. The converted document now
+opens with `# <title>` from the readability title (or
+the page's first `<h1>` when metadata has none), unless
+the Markdown already carries an H1 outside fenced code.

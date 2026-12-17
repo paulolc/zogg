@@ -62,6 +62,13 @@ func (b dialogButton) shortcut() string {
 // the index of the default/focused button, rendered in
 // reverse video.
 func modalBox(inner int, title string, body []modalRow, buttons [2]dialogButton, focused int) []string {
+	return modalBoxButtons(inner, title, body, buttons[:], focused)
+}
+
+// modalBoxButtons is modalBox with any number of buttons
+// (B27's single CLOSE); two buttons split the width as
+// before, one spans it.
+func modalBoxButtons(inner int, title string, body []modalRow, buttons []dialogButton, focused int) []string {
 	if inner < 1 {
 		inner = 1
 	}
@@ -86,7 +93,7 @@ func modalBox(inner int, title string, body []modalRow, buttons [2]dialogButton,
 	if len(body) > 0 {
 		lines = append(lines, row(""))
 	}
-	for _, btnRow := range dialogButtonRows(inner, buttons, focused) {
+	for _, btnRow := range dialogButtonRowsN(inner, buttons, focused) {
 		lines = append(lines, row(btnRow))
 	}
 	lines = append(lines,
@@ -115,7 +122,16 @@ func dialogTopBorder(inner int, title string) string {
 // dialogButtonWidth is the outer width of each of the two
 // equal buttons splitting inner with a two-cell gap.
 func dialogButtonWidth(inner int) int {
-	return max((inner-2)/2, 1)
+	return dialogButtonsWidth(inner, 2)
+}
+
+// dialogButtonsWidth is the outer width of each of n equal
+// buttons splitting inner with two-cell gaps.
+func dialogButtonsWidth(inner, n int) int {
+	if n < 1 {
+		n = 1
+	}
+	return max((inner-2*(n-1))/n, 1)
 }
 
 // dialogButtonRows renders the three button rows (top border,
@@ -125,7 +141,11 @@ func dialogButtonWidth(inner int) int {
 // letter underlined. A label too wide for a narrow button
 // is truncated.
 func dialogButtonRows(inner int, buttons [2]dialogButton, focused int) [3]string {
-	bw := dialogButtonWidth(inner)
+	return dialogButtonRowsN(inner, buttons[:], focused)
+}
+
+func dialogButtonRowsN(inner int, buttons []dialogButton, focused int) [3]string {
+	bw := dialogButtonsWidth(inner, len(buttons))
 	render := func(i int, part int) string {
 		label := buttons[i].label
 		var cell string
@@ -169,7 +189,11 @@ func dialogButtonRows(inner int, buttons [2]dialogButton, focused int) [3]string
 	}
 	var rows [3]string
 	for part := range rows {
-		rows[part] = render(0, part) + "  " + render(1, part)
+		cells := make([]string, len(buttons))
+		for i := range buttons {
+			cells[i] = render(i, part)
+		}
+		rows[part] = strings.Join(cells, "  ")
 	}
 	return rows
 }
@@ -181,6 +205,11 @@ func dialogButtonRows(inner int, buttons [2]dialogButton, focused int) [3]string
 // rows above the bottom border, starting two cells inside
 // the frame's left edge.
 func dialogButtonAt(box []string, width, height, x, y int) int {
+	return dialogButtonAtN(box, width, height, x, y, 2)
+}
+
+// dialogButtonAtN is dialogButtonAt for a box with n buttons.
+func dialogButtonAtN(box []string, width, height, x, y, n int) int {
 	if len(box) == 0 || width <= 0 || height <= 0 {
 		return -1
 	}
@@ -191,13 +220,12 @@ func dialogButtonAt(box []string, width, height, x, y int) int {
 		return -1
 	}
 	inner := boxW - 4
-	bw := dialogButtonWidth(inner)
+	bw := dialogButtonsWidth(inner, n)
 	col := x - boxX - 2
-	switch {
-	case col >= 0 && col < bw:
-		return 0
-	case col >= bw+2 && col < 2*bw+2:
-		return 1
+	for i := 0; i < n; i++ {
+		if col >= i*(bw+2) && col < i*(bw+2)+bw {
+			return i
+		}
 	}
 	return -1
 }

@@ -20,13 +20,10 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 16, 2026 six-item queue, code block
-  padding, collapsed indicator always visible, remote
-  cite-anchor URL, Open dialog artifacts, Open dialog
-  protocol-less host and HTML infobox table, was delivered
-  in v2.7.3 on Paulo's explicit notice the same day; see
-  "Fixes and small adjustments — v2.7.3" under Already
-  implemented. B26/B27 registrations rode along.)
+- (empty — the Dec 16, 2026 H1 item was delivered in
+  v2.7.4 with B27 on Paulo's explicit notice the same day;
+  see "B27 — Page info dialog" and "Fixes and small
+  adjustments — v2.7.4" under Already implemented.)
 
 ## Contents
 
@@ -42,6 +39,9 @@ Still to be implemented:
 - **B8 — Sidenotes:** Tufte-style margin notes; source syntax
   under discussion — standard footnotes `[^label]`, or Paulo's
   `[&label]` with `[&>right]` / `[&<left]` side markers.
+- **B26 — Narrow CSS hidden-element filter:** drop
+  CSS-hidden subtrees before native conversion; design
+  grill before building.
 - **Also noted:** one-line undescribed items carried from the
   mdh plan (link-catalog diagnostics, `--root` confinement,
   broken-link styling, `--ascii`, `mdh.style`, `mdhed`).
@@ -117,6 +117,9 @@ Already implemented:
   configured, empty disables (v2.7.0).
 - **B25 — Compile-time lexer subset:** `zogg_minimal_lexers`
   build tag, curated subset, default full (v2.7.0).
+- **B27 — Page info dialog:** `i` shows title, source
+  (clickable URL / root-relative path), counts and times;
+  source row copies; listing shows root info (v2.7.4).
 - **B23 — Wikilinks:** `[[target]]`, `[[target|display]]`,
   `[[target#heading]]`, `[[#heading]]`, `![[file]]` embeds
   as walkable links, resolved relative to the document
@@ -185,19 +188,6 @@ zero-scale checks, cf. Cogent Core htmlcore/css as
 reference), drop hidden subtrees before readability /
 conversion. Not a layout engine; JS-built or JS-unhidden
 content remains out of reach.
-
-### B27 — Page info dialog (`i`)
-
-Status: registered Dec 16, 2026, undesigned, not queued.
-Pressing `i` opens a page-info dialog: clickable URL for
-web pages; file path relative to the current root only
-(never leak the full path). Candidate fields (Paulo +
-Ada, Dec 16, 2026): lines, chars, words, reading time,
-title/author/date (frontmatter or converter metadata),
-heading/link counts (internal/external/broken), source vs
-rendered size, conversion route and cache age, file
-modified time, current position, final URL/HTTP status/
-fetch time for web pages.
 
 ### B7 — Form widgets
 
@@ -1880,6 +1870,29 @@ source line through the source map, frontmatter lines
 accounted; proportional position when no source map.
 Leaving restores the rendered position exactly, no reverse
 mapping.
+
+### B27 — Page info dialog (`i`)
+
+Delivered in v2.7.4, Dec 16, 2026, as a patch release on
+Paulo's explicit notice after the design grill (all
+recommendations accepted). `i` opens a PAGE INFO modal:
+title, source (clickable URL for web pages; root-relative
+path for files, full path never shown), lines, chars,
+words, reading time, headings, links internal/external,
+modified/fetched time, conversion route for web pages.
+Clicking the source row or Enter copies it, confirmation
+in the dialog; single CLOSE button; Esc/`i` closes. In
+the file listing, `i` shows root info: directory
+(relative), file count, total size.
+
+### Fixes and small adjustments — v2.7.4
+
+Delivered Dec 16, 2026 with B27. **Page H1 in native
+conversion:** the converted document opens with the page
+H1 as a `#` heading, reinserted from the title metadata
+(or the page's first `<h1>`) when readability extraction
+drops it (Wikipedia firstHeading); no duplicate when
+extraction kept it.
 
 ### Fixes and small adjustments — v2.7.3
 

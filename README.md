@@ -57,6 +57,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   and copying a selection over a collapsed section copies its
   full contents. `persist_folds: true` keeps fold state across
   sessions.
+- Page info on `i`: title, source (URL, or path relative to the
+  root), counts, reading time and times in a dialog; the source row
+  copies on click or Enter. In the file listing, `i` shows root info.
 - Loading spinner with Esc-to-cancel for web fetches and conversions.
 - `o` opens a dialog for a file path or URL, with Tab completion
   and history recall; URLs are sanitised to browser limits

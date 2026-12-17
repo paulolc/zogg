@@ -9,9 +9,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/paulolc/zogg/src/utils"
 	"github.com/charmbracelet/log"
 	"github.com/muesli/gitcha"
+	"github.com/paulolc/zogg/src/utils"
 )
 
 const (
@@ -212,6 +212,10 @@ type model struct {
 	openDlg     *openDialogState
 	pendingOpen *pendingOpen
 
+	// infoDlg is the page info dialog (design B27),
+	// non-nil while it shows over the pager or listing.
+	infoDlg *pageInfoState
+
 	// Sub-models
 	stash stashModel
 	pager pagerModel
@@ -238,9 +242,9 @@ func (m *model) unloadDocument() []tea.Cmd {
 
 func newModel(cfg Config, content string) tea.Model {
 	common := commonModel{
-		cfg:         cfg,
-		styles:      newStyles(true),
-		openHistory: loadOpenHistory(cfg),
+		cfg:            cfg,
+		styles:         newStyles(true),
+		openHistory:    loadOpenHistory(cfg),
 		persistedFolds: loadPersistedFolds(cfg),
 	}
 
@@ -284,33 +288,33 @@ func newModel(cfg Config, content string) tea.Model {
 				sess = nil
 			}
 			if sess != nil {
-			if isRemoteURL(cur.Path) {
-				// A remote current stop (design B3): the
-				// document loads asynchronously — cache-first,
-				// else by fetch — and the pager adopts the
-				// session when it renders. A load that fails
-				// drops the stop and tries the next candidate
-				// (see the pager's handleWebLoadFailure).
-				m.state = stateShowDocument
-				m.pager.currentDocument = markdown{localPath: cur.Path, Note: cur.Note}
-				m.pager.pendingSession = sess
-				m.pager.pendingRemoteResume = cur.Path
-				return m
-			}
-			if data, err := os.ReadFile(cur.Path); err == nil {
-				cwd, _ := os.Getwd()
-				m.state = stateShowDocument
-				m.pager.currentDocument = markdown{
-					localPath: cur.Path,
-					Note:      stripAbsolutePath(cur.Path, cwd),
-					Body:      string(utils.RemoveFrontmatter(data)),
+				if isRemoteURL(cur.Path) {
+					// A remote current stop (design B3): the
+					// document loads asynchronously — cache-first,
+					// else by fetch — and the pager adopts the
+					// session when it renders. A load that fails
+					// drops the stop and tries the next candidate
+					// (see the pager's handleWebLoadFailure).
+					m.state = stateShowDocument
+					m.pager.currentDocument = markdown{localPath: cur.Path, Note: cur.Note}
+					m.pager.pendingSession = sess
+					m.pager.pendingRemoteResume = cur.Path
+					return m
 				}
-				if info, err := os.Stat(cur.Path); err == nil {
-					m.pager.currentDocument.Modtime = info.ModTime()
+				if data, err := os.ReadFile(cur.Path); err == nil {
+					cwd, _ := os.Getwd()
+					m.state = stateShowDocument
+					m.pager.currentDocument = markdown{
+						localPath: cur.Path,
+						Note:      stripAbsolutePath(cur.Path, cwd),
+						Body:      string(utils.RemoveFrontmatter(data)),
+					}
+					if info, err := os.Stat(cur.Path); err == nil {
+						m.pager.currentDocument.Modtime = info.ModTime()
+					}
+					m.pager.pendingSession = sess
+					return m
 				}
-				m.pager.pendingSession = sess
-				return m
-			}
 			}
 		}
 	}
@@ -447,7 +451,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// by that fallthrough — pasted while the Open/Save
 		// dialogs and the search input, routed only
 		// KeyPressMsg, did not.
-		if m.exitDlg {
+		if m.exitDlg || m.infoDlg != nil {
 			return m, nil
 		}
 		if m.openDlg != nil {
@@ -465,6 +469,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.exitDlg {
 			// The exit dialog (v2.4.5) takes the key.
 			return m, m.exitDialogKey(msg)
+		}
+		if m.infoDlg != nil && msg.String() != "ctrl+c" {
+			// The page info dialog (design B27) is modal;
+			// Ctrl+C still opens the exit dialog below.
+			return m, m.pageInfoKey(msg)
 		}
 		if m.openDlg != nil && msg.String() != "ctrl+c" {
 			// The Open dialog (design B22) is modal over
@@ -555,6 +564,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.openOpenDialog()
 			return m, nil
 
+		case "i":
+			// Page info dialog (design B27), from pager
+			// or listing. While filtering the listing
+			// the key is filter text.
+			if m.state == stateShowStash && m.stash.filterState == filtering {
+				var cmd tea.Cmd
+				m.stash, cmd = m.stash.update(msg)
+				return m, cmd
+			}
+			if m.state == stateShowStash &&
+				m.stash.viewState == stashStateShowingError {
+				break // any key leaves the error view
+			}
+			m.openPageInfo()
+			return m, nil
+
 		case "ctrl+z":
 			return m, tea.Suspend
 
@@ -582,6 +607,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				case 1:
 					m.exitDlg = false
 				}
+			}
+			return m, nil
+		}
+		if m.infoDlg != nil {
+			// The page info dialog claims the mouse
+			// (design B27): CLOSE closes, the source
+			// row copies.
+			if click, ok := msg.(tea.MouseClickMsg); ok &&
+				click.Button == tea.MouseLeft {
+				m.pageInfoClick(click.X, click.Y)
 			}
 			return m, nil
 		}
@@ -753,6 +788,13 @@ func (m model) View() tea.View {
 		content = m.pager.View()
 	default:
 		content = m.stash.view()
+	}
+
+	if m.infoDlg != nil {
+		// The page info dialog is a centred modal over
+		// pager or listing (design B27).
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.pageInfoModal())
 	}
 
 	if m.openDlg != nil {

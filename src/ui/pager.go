@@ -2156,6 +2156,7 @@ func (m pagerModel) helpView() (s string) {
 	s += "s        save as             " + "tab      toggle save form" + "\n"
 	s += "/        search              " + "n/N      next/previous match" + "\n"
 	s += "o        open path or URL    " + "tab      complete (in dialog)" + "\n"
+	s += "i        page info           " + "enter    copy source (in dialog)" + "\n"
 	s += "Y        copy source         " + "shift+drag-release copy source" + "\n"
 	s += "x/z      expand/collapse in section  " + "X/Z  expand/collapse level in parent\n" +
 		"E/C      expand/collapse all folds" + "\n"

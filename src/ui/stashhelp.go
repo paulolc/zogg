@@ -137,6 +137,7 @@ func (m stashModel) helpView() (string, int) {
 	}
 
 	appHelp = append(appHelp, "o", "open path or URL")
+	appHelp = append(appHelp, "i", "page info")
 	appHelp = append(appHelp, "r", "refresh")
 
 	if numDocs > 0 {

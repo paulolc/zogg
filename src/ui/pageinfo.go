@@ -1,0 +1,368 @@
+package ui
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/atotto/clipboard"
+	"github.com/dustin/go-humanize"
+	"github.com/mattn/go-runewidth"
+	"github.com/muesli/reflow/ansi"
+	"github.com/muesli/termenv"
+)
+
+// Page info dialog (design B27, v2.7.4): `i` opens a modal
+// of label/value rows about the current page — title, source
+// (the clickable URL for a web page, the root-relative path
+// for a file; the full filesystem path is never shown),
+// lines, chars, words, reading time, headings, links
+// internal/external, modified/fetched time, and the
+// conversion route for web pages. Clicking the source row,
+// or Enter, copies it to the clipboard with a confirmation
+// in the dialog. A single CLOSE button; Esc or `i` closes.
+// In the file listing `i` shows root info instead: the
+// directory (relative), file count, and total size.
+
+type pageInfoRow struct {
+	label string
+	value string
+}
+
+type pageInfoState struct {
+	rows      []pageInfoRow
+	copyRow   int // body row index of the copyable source row, -1 for none
+	copyValue string
+	copied    bool
+}
+
+var pageInfoButtons = []dialogButton{{"CLOSE"}}
+
+// openPageInfo builds and shows the dialog for whichever
+// view is current.
+func (m *model) openPageInfo() {
+	if m.state == stateShowDocument {
+		m.infoDlg = m.pagerPageInfo()
+	} else {
+		m.infoDlg = m.listingPageInfo()
+	}
+}
+
+// infoRoot is the root file paths are shown relative to:
+// the shell confinement root in shell mode, else the
+// listing root.
+func (m model) infoRoot() string {
+	if m.common.cfg.ShellMode {
+		return m.common.cfg.shellRoot()
+	}
+	if m.common.cwd != "" {
+		return m.common.cwd
+	}
+	if p := m.common.cfg.Path; p != "" && !isRemoteURL(p) {
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return filepath.Dir(p)
+		}
+		return p
+	}
+	cwd, _ := os.Getwd()
+	return cwd
+}
+
+// rootRelative renders path relative to root, never leaking
+// the full path: a path outside the root shows its base
+// name only.
+func rootRelative(root, path string) string {
+	if path == "" {
+		return ""
+	}
+	r, p := root, path
+	if resolved, err := filepath.EvalSymlinks(r); err == nil {
+		r = resolved
+	}
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		p = resolved
+	}
+	rel, err := filepath.Rel(r, p)
+	if err != nil || rel == ".." ||
+		strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return filepath.Base(path)
+	}
+	return rel
+}
+
+// frontmatterField reads one scalar field from the body's
+// YAML frontmatter, unquoting it.
+func frontmatterField(body, field string) string {
+	if !strings.HasPrefix(body, "---\n") {
+		return ""
+	}
+	rest := body[4:]
+	end := strings.Index(rest, "\n---")
+	if end < 0 {
+		return ""
+	}
+	for _, line := range strings.Split(rest[:end], "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if ok && strings.TrimSpace(key) == field {
+			value = strings.TrimSpace(value)
+			if unq, err := strconv.Unquote(value); err == nil {
+				return unq
+			}
+			return strings.Trim(value, `"'`)
+		}
+	}
+	return ""
+}
+
+// documentTitle is the frontmatter title, else the first
+// heading, else the note/base name.
+func documentTitle(doc markdown) string {
+	if title := frontmatterField(doc.Body, "title"); title != "" {
+		return title
+	}
+	inFence := false
+	for _, line := range strings.Split(doc.Body, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			text := strings.TrimSpace(strings.TrimLeft(line, "#"))
+			if text != "" {
+				return text
+			}
+		}
+	}
+	if doc.Note != "" && !isRemoteURL(doc.Note) {
+		return doc.Note
+	}
+	if doc.localPath != "" && !isRemoteURL(doc.localPath) {
+		return filepath.Base(doc.localPath)
+	}
+	return "(untitled)"
+}
+
+func countHeadings(body string) int {
+	count := 0
+	inFence := false
+	for _, line := range strings.Split(body, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence || !strings.HasPrefix(line, "#") {
+			continue
+		}
+		rest := strings.TrimLeft(line, "#")
+		if len(line)-len(rest) <= 6 && strings.HasPrefix(rest, " ") {
+			count++
+		}
+	}
+	return count
+}
+
+// pagerPageInfo builds the dialog rows for the current
+// document.
+func (m model) pagerPageInfo() *pageInfoState {
+	doc := m.pager.currentDocument
+	web := m.pager.remoteBase != "" || isRemoteURL(doc.localPath)
+	source := ""
+	if web {
+		source = m.pager.remoteBase
+		if source == "" {
+			source = doc.localPath
+		}
+	} else if doc.localPath != "" {
+		source = rootRelative(m.infoRoot(), doc.localPath)
+	} else {
+		source = "(piped input)"
+	}
+
+	words := len(strings.Fields(doc.Body))
+	reading := "under a minute"
+	if mins := (words + 199) / 200; mins >= 1 {
+		reading = fmt.Sprintf("%d min", mins)
+	}
+	lines := 0
+	if doc.Body != "" {
+		lines = strings.Count(strings.TrimSuffix(doc.Body, "\n"), "\n") + 1
+	}
+
+	links := m.pager.canonLinks
+	if len(links) == 0 {
+		links = m.pager.links
+	}
+	internal, external := 0, 0
+	for _, l := range links {
+		if l.kind == kindFold {
+			continue
+		}
+		if isExternalDest(l.dest, m.pager.remoteBase) {
+			external++
+		} else {
+			internal++
+		}
+	}
+
+	rows := []pageInfoRow{
+		{"Title", documentTitle(doc)},
+		{"Source", source},
+		{"Lines", fmt.Sprintf("%d", lines)},
+		{"Chars", fmt.Sprintf("%d", utf8.RuneCountInString(doc.Body))},
+		{"Words", fmt.Sprintf("%d", words)},
+		{"Reading time", reading},
+		{"Headings", fmt.Sprintf("%d", countHeadings(doc.Body))},
+		{"Links", fmt.Sprintf("%d internal, %d external", internal, external)},
+	}
+	if !doc.Modtime.IsZero() {
+		label := "Modified"
+		if web {
+			label = "Fetched"
+		}
+		rows = append(rows, pageInfoRow{label,
+			doc.Modtime.Format("2006-01-02 15:04")})
+	}
+	if web {
+		route := "none (Markdown direct)"
+		switch conv := strings.TrimSpace(m.common.cfg.HTMLConverter); {
+		case conv == "native":
+			route = "native (readability)"
+		case conv != "":
+			route = "external converter"
+		}
+		rows = append(rows, pageInfoRow{"Conversion", route})
+	}
+	st := &pageInfoState{rows: rows, copyRow: 1}
+	if source != "(piped input)" {
+		st.copyValue = source
+	}
+	return st
+}
+
+// isExternalDest classifies a link destination for the
+// internal/external count: fragments and relative
+// destinations are internal; an absolute URL is external
+// unless it is on the current page's host.
+func isExternalDest(dest, remoteBase string) bool {
+	if strings.HasPrefix(dest, "#") {
+		return false
+	}
+	u, err := url.Parse(dest)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if remoteBase != "" {
+		if base, err := url.Parse(remoteBase); err == nil &&
+			strings.EqualFold(base.Host, u.Host) {
+			return false
+		}
+	}
+	return true
+}
+
+// listingPageInfo builds the root-info rows for the file
+// listing.
+func (m model) listingPageInfo() *pageInfoState {
+	var total int64
+	for _, md := range m.stash.markdowns {
+		if info, err := os.Stat(md.localPath); err == nil {
+			total += info.Size()
+		}
+	}
+	return &pageInfoState{
+		rows: []pageInfoRow{
+			{"Directory", "."},
+			{"Files", fmt.Sprintf("%d", len(m.stash.markdowns))},
+			{"Total size", humanize.Bytes(uint64(total))}, //nolint:gosec
+		},
+		copyRow:   0,
+		copyValue: ".",
+	}
+}
+
+// pageInfoModal renders the dialog: label/value rows, the
+// source value underlined as the clickable row, a copied
+// confirmation when present, and the single CLOSE button.
+func (m model) pageInfoModal() []string {
+	st := m.infoDlg
+	labelW := 0
+	desired := runewidth.StringWidth("PAGE INFO") + 4
+	for _, r := range st.rows {
+		labelW = max(labelW, runewidth.StringWidth(r.label))
+	}
+	for _, r := range st.rows {
+		desired = max(desired, labelW+2+runewidth.StringWidth(r.value))
+	}
+	inner := modalInnerWidth(m.common.width, min(desired, 72), "PAGE INFO")
+	body := make([]modalRow, 0, len(st.rows)+1)
+	for i, r := range st.rows {
+		value := fitModalText(r.value, max(inner-labelW-2, 1))
+		if i == st.copyRow && st.copyValue != "" {
+			value = "\x1b[4m" + value + "\x1b[24m"
+		}
+		body = append(body, modalRow(
+			r.label+strings.Repeat(" ", labelW-runewidth.StringWidth(r.label))+
+				"  "+value))
+	}
+	if st.copied {
+		body = append(body, modalRow("Copied."))
+	}
+	return modalBoxButtons(inner, "PAGE INFO", body, pageInfoButtons, 0)
+}
+
+// copyPageInfoSource copies the source row to the clipboard
+// (OSC 52 and the native clipboard, as `c` does) and marks
+// the confirmation.
+func (m *model) copyPageInfoSource() {
+	st := m.infoDlg
+	if st == nil || st.copyValue == "" {
+		return
+	}
+	termenv.Copy(st.copyValue)
+	_ = clipboard.WriteAll(st.copyValue)
+	st.copied = true
+}
+
+// pageInfoKey handles one key press while the dialog shows:
+// Esc or `i` closes, Enter copies the source row, `c` is
+// the CLOSE shortcut.
+func (m *model) pageInfoKey(msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case keyEsc, "i":
+		m.infoDlg = nil
+	case "c", "C":
+		m.infoDlg = nil
+	case keyEnter:
+		m.copyPageInfoSource()
+	}
+	return nil
+}
+
+// pageInfoClick handles a mouse click while the dialog
+// shows: the CLOSE button closes, the source row copies.
+func (m *model) pageInfoClick(x, y int) {
+	box := m.pageInfoModal()
+	if dialogButtonAtN(box, m.common.width, m.common.height, x, y, 1) == 0 {
+		m.infoDlg = nil
+		return
+	}
+	st := m.infoDlg
+	if st.copyRow < 0 {
+		return
+	}
+	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
+	// Body rows start two rows into the box (border, blank).
+	if y == boxY+2+st.copyRow && x > boxX && x < boxX+ansi.PrintableRuneWidth(box[0])-1 {
+		m.copyPageInfoSource()
+	}
+}

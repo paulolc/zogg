@@ -89,6 +89,18 @@ func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
 	if strings.TrimSpace(md) == "" {
 		return "", fmt.Errorf("native HTML conversion produced no output for %s", pageURL)
 	}
+	// The page H1 opens the document (v2.7.4): readability
+	// extraction drops it (Wikipedia's firstHeading), leaving
+	// the title only in frontmatter. Reinsert it from the
+	// title metadata — or the page's own first <h1> — unless
+	// the converted Markdown already carries an H1.
+	if title == "" {
+		title = firstH1Text(pageHTML)
+	}
+	if title != "" && !hasH1Heading(md) {
+		heading := strings.Join(strings.Fields(title), " ")
+		md = "# " + heading + "\n\n" + strings.TrimLeft(md, "\n")
+	}
 	if title != "" || byline != "" {
 		var fm strings.Builder
 		fm.WriteString("---\n")
@@ -102,6 +114,59 @@ func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
 		md = fm.String() + md
 	}
 	return md, nil
+}
+
+// hasH1Heading reports whether the Markdown already has a
+// level-1 heading outside fenced code (v2.7.4).
+func hasH1Heading(md string) bool {
+	inFence := false
+	for _, line := range strings.Split(md, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if !inFence && strings.HasPrefix(line, "# ") {
+			return true
+		}
+	}
+	return false
+}
+
+// firstH1Text is the text of the page's first <h1>, or ""
+// (v2.7.4).
+func firstH1Text(pageHTML []byte) string {
+	doc, err := html.Parse(bytes.NewReader(pageHTML))
+	if err != nil {
+		return ""
+	}
+	var found string
+	var walk func(*html.Node) bool
+	walk = func(n *html.Node) bool {
+		if n.Type == html.ElementNode && n.Data == "h1" {
+			var b strings.Builder
+			var text func(*html.Node)
+			text = func(c *html.Node) {
+				if c.Type == html.TextNode {
+					b.WriteString(c.Data)
+				}
+				for ch := c.FirstChild; ch != nil; ch = ch.NextSibling {
+					text(ch)
+				}
+			}
+			text(n)
+			found = strings.Join(strings.Fields(b.String()), " ")
+			return true
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if walk(c) {
+				return true
+			}
+		}
+		return false
+	}
+	walk(doc)
+	return found
 }
 
 // fillImageAlt gives alt-less images an alt text — the

@@ -8,6 +8,21 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.7.4 — 2026-12-16
+
+- **B27 page info dialog:** `i` opens PAGE INFO — title,
+  source (clickable URL for web pages, root-relative path
+  for files, full path never shown), lines, chars, words,
+  reading time, headings, links internal/external,
+  modified/fetched time, conversion route for web pages.
+  Source row click or Enter copies it with confirmation;
+  single CLOSE button; Esc/`i` closes. In the listing,
+  `i` shows root info (directory, file count, total size).
+- **Page H1 in native conversion:** converted documents
+  open with the page H1 as a `#` heading, reinserted from
+  title metadata when readability drops it (Wikipedia
+  firstHeading); never duplicated.
+
 ## v2.7.3 — 2026-12-16
 
 - **Code block padding:** 1-char padding all around code
