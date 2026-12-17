@@ -23,7 +23,7 @@ func TestZoomFillsScreen(t *testing.T) {
 func TestBackButtonStyling(t *testing.T) {
 	var m pagerModel
 	out := m.backButtonText()
-	if !strings.Contains(out, "< BACK ( ESC )") {
+	if !strings.Contains(out, revVideoOn+"< BACK"+revVideoOff+" ( ESC )") {
 		t.Errorf("label missing: %q", out)
 	}
 	if strings.Contains(out, "\x1b[4m") {

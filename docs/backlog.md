@@ -20,12 +20,9 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 17, 2026 items, image zoom fills
-  screen, hole after image dialog closes, BACK button
-  styling, and underline crossing the image dialog, were
-  delivered in v2.9.1 on Paulo's explicit notice the
-  same day.)
-
+- (empty — the Dec 17, 2026 items, image hole/zoom frame,
+  BACK refinement, and site search message, were delivered
+  in v2.9.2 on Paulo's explicit notice the same day.)
 
 ## Contents
 

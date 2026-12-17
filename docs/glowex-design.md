@@ -2950,3 +2950,22 @@ never underlined, labelled `< BACK ( ESC )` (bold while
 walked). The modal splice resets underline before the
 inserted box, so underlined text touching a dialog no
 longer draws across it; state after the box still replays.
+
+## v2.9.2 — image hole/zoom frame, BACK, site search message
+
+The v2.9.1 heal still left a hole in Windows Terminal:
+erase and ClearScreen were separate writes and the
+identical frame was not forced back. A moved/vanished
+sixel set now clears and repaints every frame row by
+absolute cursor positioning in one raw write, then the
+next sync paints the new set — exiting zoom returns to
+the overlay dialog, closing restores the text, no hole.
+Zoom is framed like the dialog: frame around the
+maximised image, image inside it (fill minus border and
+padding). BACK is reverse video normally, un-reversed
+when selected, hidden with no previous page; `( ESC )`
+is plain text outside the button and its walk/click.
+After load, an available site search shows "Site search
+is available. Press 'S' to enter search term(s)." in
+the unpopulated breadcrumb line; once breadcrumbs
+populate it disappears and returns only on reload.

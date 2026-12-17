@@ -244,6 +244,8 @@ func TestToc191AnchorFollowLandsTitleFirst(t *testing.T) {
 
 func TestToc191OverlayBoxAndPadding(t *testing.T) {
 	m := renderTocPager(t, tocBody, 100, 24)
+	m.hist = append([]histEntry{{path: "/tmp/prev.md"}}, m.hist...)
+	m.histIdx = 1
 	m, _ = m.update(key('t'))
 	if !m.tocOverlay() {
 		t.Fatal("the panel did not open as an overlay")

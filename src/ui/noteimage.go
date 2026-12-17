@@ -223,19 +223,24 @@ type sixelRect struct {
 // padding cell each side).
 func (m pagerModel) imageFrameBox() []string {
 	im := m.canonImages[m.overlayImage]
-	inner := max(im.cols, 28) // wide enough for the hint
+	cols, rows := im.cols, im.rows
+	hint := "enter/esc: close · z: zoom"
+	if m.overlayZoom {
+		cols, rows = im.fullCols, im.fullRows
+		hint = "z/esc: frame · enter: close"
+	}
+	inner := max(cols, 28) // wide enough for the hint
 	title := strings.TrimSpace(im.alt)
 	if title == "" {
 		title = "image"
 	}
-	hint := "enter/esc: close · z: zoom"
 	top := "╭─ " + fitModalText(title, inner) + " "
 	top += strings.Repeat("─", max(inner+3-plainWidth(top), 0)) + "╮"
 	bottom := "╰─ " + fitModalText(hint, inner) + " "
 	bottom += strings.Repeat("─", max(inner+3-plainWidth(bottom), 0)) + "╯"
 	box := []string{top}
 	blank := "│ " + strings.Repeat(" ", inner) + " │"
-	for r := 0; r < max(im.rows, 1); r++ {
+	for r := 0; r < max(rows, 1); r++ {
 		box = append(box, blank)
 	}
 	return append(box, bottom)
@@ -254,26 +259,19 @@ func (m pagerModel) desiredSixelRects() []sixelRect {
 		return nil
 	}
 	im := m.canonImages[m.overlayImage]
+	seq, cols, rows := im.overlay, im.cols, im.rows
 	if m.overlayZoom {
-		if im.full == "" {
-			return nil
-		}
-		rows, cols := max(im.fullRows, 1), max(im.fullCols, 1)
-		return []sixelRect{{
-			row:  max((m.common.height-1-rows)/2, 0),
-			col:  max((m.common.width-cols)/2, 0),
-			rows: rows, cols: cols, seq: im.full,
-		}}
+		seq, cols, rows = im.full, im.fullCols, im.fullRows
 	}
-	if im.overlay == "" {
+	if seq == "" {
 		return nil
 	}
 	box := m.imageFrameBox()
 	x, y := dialogOrigin(box, m.common.width, m.common.height)
-	inner := max(im.cols, 28)
+	inner := max(cols, 28)
 	return []sixelRect{{
-		row: y + 1, col: x + 2 + (inner-max(im.cols, 1))/2,
-		rows: max(im.rows, 1), cols: max(im.cols, 1),
-		seq: im.overlay,
+		row: y + 1, col: x + 2 + (inner-max(cols, 1))/2,
+		rows: max(rows, 1), cols: max(cols, 1),
+		seq: seq,
 	}}
 }

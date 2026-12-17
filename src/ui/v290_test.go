@@ -40,8 +40,8 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 	if m.navFocus != navFocusBack {
 		t.Fatalf("left from history: focus=%v, want BACK", m.navFocus)
 	}
-	if !strings.Contains(m.View(), revVideoOn+"< BACK ( ESC )") {
-		t.Error("BACK not inverse while walk stands on it")
+	if strings.Contains(m.View(), revVideoOn+"< BACK") {
+		t.Error("BACK inverse while walk stands on it (v2.9.2: un-reversed selected)")
 	}
 	m.moveLink(dirRight)
 	if m.navFocus != navFocusHistory {

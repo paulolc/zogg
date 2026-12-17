@@ -170,7 +170,9 @@ func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 		case navFocusContents:
 			m.switchNavTab(navTabHistory)
 		case navFocusHistory:
-			m.navFocus = navFocusBack
+			if m.backAvailable() {
+				m.navFocus = navFocusBack
+			}
 		}
 	case dirRight:
 		switch m.navFocus {
@@ -325,18 +327,24 @@ func (m pagerModel) historyEntryText(erow, w int) string {
 	}
 }
 
+// backAvailable reports whether a previous history stop
+// exists; without one the BACK button is hidden (v2.9.2).
+func (m pagerModel) backAvailable() bool { return m.histIdx > 0 }
+
 // backButtonText is the BACK button on the breadcrumb
-// line; inverse while the walk stands on it.
+// line (v2.9.2): "< BACK" reverse video normally,
+// un-reversed while the walk stands on it, never
+// underlined; " ( ESC )" is plain text outside the
+// button, not part of the walk/selection.
 func (m pagerModel) backButtonText() string {
-	// Reverse video, never underlined (v2.9.1); bold
-	// while the walk stands on it.
 	if m.navFocus == navFocusBack {
-		return "\x1b[1m" + revVideoOn + "< BACK ( ESC )" + revVideoOff + "\x1b[22m"
+		return "< BACK ( ESC )"
 	}
-	return revVideoOn + "< BACK ( ESC )" + revVideoOff
+	return revVideoOn + "< BACK" + revVideoOff + " ( ESC )"
 }
 
-const backButtonWidth = 14 // "< BACK ( ESC )"
+const backButtonWidth = 14     // "< BACK ( ESC )" footprint
+const backButtonClickWidth = 6 // "< BACK" only
 
 // navEntryText dispatches entry rendering by tab.
 func (m pagerModel) navEntryText(erow, w int) string {

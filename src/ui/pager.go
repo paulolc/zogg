@@ -300,6 +300,13 @@ type pagerModel struct {
 	siteSearch    *siteSearchForm
 	siteSearchDlg *siteSearchDialog
 	siteQueries   map[string]string
+	// siteSearchMsgArmed (v2.9.2): after load, while the
+	// breadcrumb line is unpopulated, it shows the site
+	// search message; once breadcrumbs populate it
+	// disappears and returns only on reload.
+	// siteSearchMsgPending marks an explicit reload.
+	siteSearchMsgArmed   bool
+	siteSearchMsgPending bool
 
 	watcher *fsnotify.Watcher
 }
@@ -436,6 +443,8 @@ func (m *pagerModel) unload() {
 	m.savedView = nil
 	m.saveAs = nil
 	m.siteSearchDlg = nil
+	m.siteSearchMsgArmed = false
+	m.siteSearchMsgPending = false
 	m.refreshValid = false
 	m.cleanLines = nil
 	m.search = nil // leaving clears it; the string is kept (B15)
@@ -681,6 +690,13 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 		// listing) starts at the top; reloads of the same document keep
 		// their scroll offset.
 		m.viewport.SetYOffset(0)
+	}
+
+	// Site search message (v2.9.2): armed on load and on
+	// explicit reload, only while breadcrumbs unpopulated.
+	if navigated || firstRender || m.siteSearchMsgPending {
+		m.siteSearchMsgArmed = m.siteSearch != nil && len(m.crumbChain()) == 0
+		m.siteSearchMsgPending = false
 	}
 
 	// The view is settled: anchor the table-of-contents panel to
@@ -1765,6 +1781,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 
 		case "r", "f5", "ctrl+r":
+			m.siteSearchMsgPending = true
 			// Reloading a remote document re-fetches and
 			// re-converts it, bypassing the cache (design B3).
 			if m.remoteBase != "" {
@@ -2124,6 +2141,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// watcher never arms for a remote document, so this is the
 	// local path in practice; the branch is defensive.
 	case reloadMsg:
+		m.siteSearchMsgPending = true
 		if m.remoteBase != "" {
 			return m, m.openRemoteCmd(m.currentDocument.localPath, true)
 		}
@@ -2205,26 +2223,25 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 }
 
 func (m pagerModel) View() string {
-	if m.overlayImage >= 0 && m.overlayZoom &&
-		m.overlayImage < len(m.canonImages) {
-		im := m.canonImages[m.overlayImage]
-		lines := make([]string, max(m.common.height-1, 1))
-		caption := im.alt
-		if caption == "" {
-			caption = im.src
-		}
-		return strings.Join(lines, "\n") + "\n" +
-			caption + "  (z/esc: frame · enter: close)"
-	}
 	var b strings.Builder
 	// The breadcrumb bar (design B12) is frozen at the top,
 	// above the blank row and the viewport whose rows they
 	// took; the chain starts at the text column's left edge.
 	if m.breadcrumbVisible() {
 		bar, _ := m.breadcrumbView()
+		if m.siteSearchMsgArmed && len(m.crumbChain()) == 0 {
+			// Site search message in the unpopulated
+			// breadcrumb line (v2.9.2).
+			msg := "Site search is available. Press 'S' to enter search term(s)."
+			x := max(m.margin, backButtonWidth+1)
+			bar = replaceCells(bar, x, x+len(msg), msg)
+		}
 		// BACK button top-left on the breadcrumb line
-		// (design B30), above the navbar tabs.
-		bar = replaceCells(bar, 0, backButtonWidth, m.backButtonText())
+		// (design B30), above the navbar tabs; hidden
+		// with no previous page (v2.9.2).
+		if m.backAvailable() {
+			bar = replaceCells(bar, 0, backButtonWidth, m.backButtonText())
+		}
 		fmt.Fprint(&b, bar+"\n")
 	}
 	// The table-of-contents panel is composited over the
@@ -2242,7 +2259,7 @@ func (m pagerModel) View() string {
 	}
 
 	content := b.String()
-	if !m.breadcrumbVisible() && !m.sourceView && len(m.hist) > 0 && m.tocOpen() {
+	if !m.breadcrumbVisible() && !m.sourceView && m.backAvailable() && m.tocOpen() {
 		// No breadcrumb line: BACK stands at the
 		// top-left edge over the first row (design B30).
 		lines := strings.Split(content, "\n")
@@ -2252,11 +2269,11 @@ func (m pagerModel) View() string {
 		}
 	}
 	content = m.paintNoteOverlays(m.paintSelection(content))
-	if m.overlayImage >= 0 && !m.overlayZoom &&
+	if m.overlayImage >= 0 &&
 		m.overlayImage < len(m.canonImages) {
-		// Image frame overlaying the text (v2.8.3); the
-		// sixel paints inside it, closing restores the
-		// text underneath exactly.
+		// Image frame overlaying the text (v2.8.3; zoom
+		// framed too, v2.9.2); the sixel paints inside
+		// it, closing restores the text underneath.
 		content = overlayModal(content, m.common.width,
 			m.common.height, m.imageFrameBox())
 	}

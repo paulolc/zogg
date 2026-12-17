@@ -260,6 +260,8 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	// Headings: bar present, takes a viewport row, blank
 	// before the first heading.
 	m := renderCrumbPager(t, crumbBody, 100, 24)
+	m.hist = append([]histEntry{{path: "/tmp/prev.md"}}, m.hist...)
+	m.histIdx = 1
 	if !m.breadcrumbVisible() {
 		t.Fatal("breadcrumb not visible for a document with headings")
 	}

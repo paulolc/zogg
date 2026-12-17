@@ -8,6 +8,24 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.9.2 — 2026-12-17
+
+- **Image hole persists:** sixel clear and full frame
+  repaint are one atomic raw write on both exits
+  (zoom→dialog and dialog→text), forcing the text back
+  instead of leaving a blank hole until scroll.
+- **Zoom frame:** zoom view has the frame around the
+  maximised image, image inside the frame; exiting zoom
+  returns to the image dialog overlaying the text.
+- **BACK button refinement:** reverse video normally,
+  un-reversed when selected, hidden when no previous
+  page; `( ESC )` is plain text outside the button,
+  not part of walk/selection.
+- **Site search message:** after load, the unpopulated
+  breadcrumb line shows "Site search is available.
+  Press 'S' to enter search term(s)."; it disappears
+  once breadcrumbs populate and returns only on reload.
+
 ## v2.9.1 — 2026-12-17
 
 - **Image zoom fills screen:** `z` zoom resizes to fill

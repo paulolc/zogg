@@ -143,6 +143,8 @@ func TestTocWideMarginOpenByDefault(t *testing.T) {
 	// The panel is boxed (v1.9.1): line 0 is the top border,
 	// and the first entry sits two rows down and two cells in —
 	// the border plus the padding inside it.
+	m.hist = append([]histEntry{{path: "/tmp/prev.md"}}, m.hist...)
+	m.histIdx = 1
 	view := strings.Split(m.View(), "\n")
 	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK ( ESC )─") || !strings.Contains(first, "┐│") {
 		t.Errorf("view line 0 = %q, want the panel box's top border plus corner arm", first)
@@ -615,6 +617,8 @@ func TestTocPanLeavesPanelFixed(t *testing.T) {
 	// With the text panned, the panel still starts at column 0:
 	// its box border is on line 0 and the Title entry inside it.
 	m.hoff = 60
+	m.hist = append([]histEntry{{path: "/tmp/prev.md"}}, m.hist...)
+	m.histIdx = 1
 	m.refreshContent()
 	view := strings.Split(m.View(), "\n")
 	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK ( ESC )─") {

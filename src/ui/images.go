@@ -219,15 +219,15 @@ func (im *docImage) prepareOverlay(termCols, termRows, cellW, cellH int) {
 	im.cols = (pw + cw - 1) / cw
 }
 
-// prepareFull encodes the full-screen sixel: fills
-// the screen (minus caption row), aspect preserved,
-// upscaling small images (v2.9.1).
+// prepareFull encodes the zoom sixel: fills the screen
+// inside its frame (border + padding, v2.9.2), aspect
+// preserved, upscaling small images (v2.9.1).
 func (im *docImage) prepareFull(termCols, termRows, cellW, cellH int) {
 	if im.decoded == nil {
 		return
 	}
 	b := im.decoded.Bounds()
-	pw, ph, rows := fillImageSize(b.Dx(), b.Dy(), max(termCols, 10), max(termRows-1, 3), cellW, cellH)
+	pw, ph, rows := fillImageSize(b.Dx(), b.Dy(), max(termCols-4, 10), max(termRows-2, 3), cellW, cellH)
 	if pw == 0 {
 		return
 	}

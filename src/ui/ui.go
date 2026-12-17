@@ -557,11 +557,36 @@ func (m model) sixelRowSignature(rects []sixelRect) string {
 	return b.String()
 }
 
+// fullRepaintSeq repaints every frame row by absolute
+// cursor positioning: erase line, then the row text.
+// Written in the same raw sequence as a sixel clear so
+// no renderer diff can interleave (v2.9.2: the v2.9.1
+// erase-then-ClearScreen heal still left a hole in
+// Windows Terminal — the erase landed after the text
+// repaint and ClearScreen did not force the identical
+// frame back).
+func (m model) fullRepaintSeq() string {
+	lines := strings.Split(m.View().Content, "\n")
+	var b strings.Builder
+	b.WriteString("\x1b7\x1b[0m")
+	for row := 0; row < m.common.height; row++ {
+		fmt.Fprintf(&b, "\x1b[%d;1H\x1b[K", row+1)
+		if row < len(lines) {
+			b.WriteString(lines[row])
+		}
+	}
+	b.WriteString("\x1b[0m\x1b8")
+	return b.String()
+}
+
 // sixelSync reconciles the painted sixel set with the
-// desired one. A moved/vanished set is cleared first
-// and the frame fully repainted; the next sync then
-// paints the new set. An unchanged set is re-emitted
-// in place (idempotent) to heal renderer overwrites.
+// desired one. A moved/vanished set is cleared and the
+// whole frame repainted atomically in one raw write
+// (v2.9.2); the next sync then paints the new set over
+// the healed frame — exiting zoom returns to the
+// overlay dialog, closing restores the text, neither
+// with a hole. An unchanged set is re-emitted only
+// when the frame wrote over its cells.
 func (m model) sixelSync() (tea.Model, tea.Cmd) {
 	var desired []sixelRect
 	if m.state == stateShowDocument && !m.exitDlg &&
@@ -569,29 +594,18 @@ func (m model) sixelSync() (tea.Model, tea.Cmd) {
 		desired = m.pager.desiredSixelRects()
 	}
 	if len(m.sixelPainted) > 0 && !sixelRectsEqual(desired, m.sixelPainted) {
-		clear := tea.Raw(sixelClearSeq(m.sixelPainted))
+		heal := tea.Raw(sixelClearSeq(m.sixelPainted) + m.fullRepaintSeq())
 		m.sixelPainted = nil
 		m.sixelPaintedRows = ""
-		m.sixelHealPending = true
-		m.sixelGen++
-		gen := m.sixelGen
-		next := tea.Tick(30*time.Millisecond, func(time.Time) tea.Msg {
-			return sixelRepaintMsg{gen: gen}
-		})
-		return m, tea.Batch(clear, next)
-	}
-	if m.sixelHealPending {
-		// Erase has landed; repaint the whole frame to
-		// heal the text, then sync again to paint any
-		// new set over the healed frame.
 		m.sixelHealPending = false
 		m.sixelGen++
 		gen := m.sixelGen
 		next := tea.Tick(30*time.Millisecond, func(time.Time) tea.Msg {
 			return sixelRepaintMsg{gen: gen}
 		})
-		return m, tea.Batch(tea.ClearScreen, next)
+		return m, tea.Batch(heal, next)
 	}
+	m.sixelHealPending = false
 	if len(desired) > 0 {
 		rows := m.sixelRowSignature(desired)
 		if sixelRectsEqual(desired, m.sixelPainted) && rows == m.sixelPaintedRows {
@@ -617,6 +631,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	nm, ok := next.(model)
 	if !ok {
 		return next, cmd
+	}
+	if nm.pager.siteSearchMsgArmed && len(nm.pager.crumbChain()) > 0 {
+		// Breadcrumbs populated: message gone until reload.
+		nm.pager.siteSearchMsgArmed = false
 	}
 	if len(nm.sixelPainted) > 0 ||
 		(nm.state == stateShowDocument &&
