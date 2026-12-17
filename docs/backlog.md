@@ -20,10 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 16, 2026 queue, code block framed box
-  and reference definitions after a code block, was
-  delivered in v2.7.0 with B24/B25 on Paulo's explicit
-  notice the same day.)
+- (empty — the Dec 16, 2026 queue, code frame removal
+  with complete background and internal-anchor refdef
+  links in code blocks, was delivered in v2.7.1 on
+  Paulo's explicit notice the same day; see "Fixes and
+  small adjustments — v2.7.1" under Already implemented.)
 
 ## Contents
 
@@ -1847,6 +1848,26 @@ source line through the source map, frontmatter lines
 accounted; proportional position when no source map.
 Leaving restores the rendered position exactly, no reverse
 mapping.
+
+### Fixes and small adjustments — v2.7.1
+
+Delivered Dec 16, 2026 on Paulo's explicit notice, from the
+next-patch-release queue (fixes/adjustments, no B numbers).
+Glamour fork v2.2.8 vendored.
+
+**Code frame removed, background complete.** The v2.7.0
+rounded frame is gone; a stylesheet background fills every
+cell of every code line to the block width (widest line,
+extended to the text body width), re-applied after resets,
+so the ground is unbroken and survives horizontal panning.
+
+**Internal-anchor refdef links in code blocks.** Anchor-only
+destinations got no OSC 8 hyperlink inside code, so diagram
+names pointing at `#section` were neither rendered as links
+nor walkable, while external ones worked. The fork now
+emits OSC 8 for anchor destinations in code blocks; the
+pager counts map-reported anchors so the candidate pass
+adds no duplicate, mislocated stop.
 
 ### Fixes and small adjustments — v2.6.2
 

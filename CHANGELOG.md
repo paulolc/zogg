@@ -8,6 +8,18 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.7.1 — 2026-12-16
+
+- **Code block frame removed, background complete:** the
+  v2.7.0 rounded frame is gone; a stylesheet background
+  fills every cell of every code line to the block width,
+  unbroken across resets and under horizontal panning
+  (glamour fork v2.2.8).
+- **Internal-anchor links in code blocks walkable:**
+  reference-definition labels in a code block pointing at
+  `#section` now render as links and join the walk, like
+  external destinations already did.
+
 ## v2.7.0 — 2026-12-16
 
 - **B24 native HTML conversion:** HTML pages convert in-process

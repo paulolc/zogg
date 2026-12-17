@@ -2568,3 +2568,30 @@ from authored plus extra links in source order.
 backlog, this design record and git history, with the
 standing rule (repo `AGENTS.md`) to update it at every
 release.
+
+## v2.7.1 — code background fill, anchor links in code
+
+Patch release built Dec 16, 2026 on Paulo's explicit
+notice, carrying the two-item patch queue. Glamour fork
+v2.2.8 vendored.
+
+**Frame removed, background complete.** Paulo rejected the
+v2.7.0 rounded frame the same day: background was patchy
+behind glyphs and lost under horizontal panning. The fork
+now pads every code line to the block width (widest line,
+extended to the text body width) with background-coloured
+spaces and re-applies the background after every reset in
+the line, so no cell of the block lacks the ground; the
+pan transform replays escape state at the cut, carrying
+the ground across the window.
+
+**Internal-anchor refdef links in code.** In the showcase
+diagram, Socrates/Plato/Aristotle (`#section` destinations)
+were not rendered as links nor walkable; external names
+were. Cause: `makeHyperlink` suppresses OSC 8 for
+anchor-only destinations (upstream prose behaviour), and
+inside code the OSC 8 sequence is the only link record —
+the pager's anchor-candidate pass then located the names
+on earlier prose mentions. Fix: the fork emits OSC 8 for
+anchor destinations in code blocks, and the pager counts
+map-reported anchors so no duplicate stop is added.

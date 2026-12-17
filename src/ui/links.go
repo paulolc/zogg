@@ -656,8 +656,19 @@ func buildLinkBuild(content string, links []glamour.Link, a *sourceAnalysis, mar
 		})
 	}
 
-	// Anchor-only links: rendered without a hyperlink, so they are absent
-	// from the fork's map. Locate their text in source order.
+	// Anchor-only links: rendered without a hyperlink in
+	// prose, so they are absent from the fork's map; locate
+	// their text in source order. Anchor links inside code
+	// blocks do carry OSC 8 since fork v2.2.8 and arrive in
+	// the map with exact fragments — count those so the
+	// candidate pass does not add a second, mislocated stop
+	// for the same occurrence.
+	mapAnchors := map[string]int{}
+	for _, l := range out.links {
+		if l.kind == kindAnchor {
+			mapAnchors[l.dest+"\x00"+l.text]++
+		}
+	}
 	if a != nil {
 		// Anchor candidates in source order: authored links
 		// plus extra (reference-definition/implicit) links
@@ -671,6 +682,10 @@ func buildLinkBuild(content string, links []glamour.Link, a *sourceAnalysis, mar
 		cursor := 0
 		for _, l := range cands {
 			if l.text == "" || classifyDest(l.dest) != kindAnchor {
+				continue
+			}
+			if key := l.dest + "\x00" + l.text; mapAnchors[key] > 0 {
+				mapAnchors[key]--
 				continue
 			}
 			start, end, ok := findMatch(pm.plain, cursor, l.text)

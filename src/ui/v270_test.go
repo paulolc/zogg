@@ -85,14 +85,18 @@ func TestConverterSelection(t *testing.T) {
 	}
 }
 
-// v2.7.0: a code block with a background renders as a
-// rounded framed panel (fork v2.2.7).
+// v2.7.0 framed panel, removed in v2.7.1: a code block
+// with a background fills the background across the block
+// with no frame characters (fork v2.2.8).
 func TestCodeBlockFramedPanel(t *testing.T) {
 	out := renderPlain(t, "# Doc\n\n```yaml\nkind: Thing\nname: x\n```\n")
 	plain := plainish(out.content)
-	for _, want := range []string{"╭", "╮", "│", "╰", "╯", "kind: Thing"} {
-		if !strings.Contains(plain, want) {
-			t.Errorf("framed panel missing %q:\n%s", want, plain)
+	for _, unwanted := range []string{"╭", "╮", "╰", "╯"} {
+		if strings.Contains(plain, unwanted) {
+			t.Errorf("frame character %q present:\n%s", unwanted, plain)
 		}
+	}
+	if !strings.Contains(plain, "kind: Thing") {
+		t.Errorf("code missing:\n%s", plain)
 	}
 }

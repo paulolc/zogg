@@ -204,9 +204,6 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 			docMargin = int(*ctx.options.Styles.Document.Margin)
 		}
 		wrapLimit -= docMargin + int(indentation+margin) + e.SectionIndent
-		if bg != nil {
-			wrapLimit -= 4 // the framed panel's borders and padding
-		}
 		if wrapLimit < 8 {
 			wrapLimit = 0
 		}
@@ -217,19 +214,19 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 			s = wrapCodeLines(s, wrapLimit)
 		}
 		if bg != nil {
-			// Framed panel (fork v2.2.7): a stylesheet
-			// background makes the block a rounded-corner
-			// framed box filled with that background, not
-			// merely a ground behind the glyphs.
-			frameWidth := ctx.options.CodeBlockWrapBodyWidth
-			if frameWidth > 0 {
+			// Background fill (fork v2.2.8, replacing the
+			// v2.2.7 framed panel): the background covers
+			// every cell of every block line to the block
+			// width, not merely the glyphs.
+			fillWidth := ctx.options.CodeBlockWrapBodyWidth
+			if fillWidth > 0 {
 				docMargin := 0
 				if ctx.options.Styles.Document.Margin != nil {
 					docMargin = int(*ctx.options.Styles.Document.Margin)
 				}
-				frameWidth -= docMargin + int(indentation+margin) + e.SectionIndent
+				fillWidth -= docMargin + int(indentation+margin) + e.SectionIndent
 			}
-			s = frameCodeBlock(s, *bg, frameWidth)
+			s = fillCodeBackground(s, *bg, fillWidth)
 		}
 		_, err := io.WriteString(iw, s)
 		return err
@@ -314,12 +311,15 @@ func highlight(w io.Writer, code, language, formatter string, style *chroma.Styl
 	return nil
 }
 
-// frameCodeBlock wraps rendered code in a rounded-corner
-// frame filled with the background colour (fork v2.2.7).
-// The frame is at least as wide as the widest line plus
-// padding, and extends to width when that is larger (the
-// text body width), so the panel reads as a panel.
-func frameCodeBlock(s, bg string, width int) string {
+// fillCodeBackground pads every line of rendered code to
+// the block width with background-coloured spaces (fork
+// v2.2.8). The block width is the widest line, extended to
+// width (the text body width) when that is larger. A reset
+// inside a line — the highlighter's line-end reset, a link
+// injection's — would drop the ground for the cells after
+// it, so the background is re-applied after every reset.
+func fillCodeBackground(s, bg string, width int) string {
+	trailing := strings.HasSuffix(s, "\n")
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	inner := 0
 	for _, ln := range lines {
@@ -327,18 +327,26 @@ func frameCodeBlock(s, bg string, width int) string {
 			inner = w
 		}
 	}
-	if width-4 > inner {
-		inner = width - 4
+	if width > inner {
+		inner = width
 	}
 	styled := func(text string) string {
 		return styleText(StylePrimitive{BackgroundColor: &bg}, text)
 	}
+	bgSeq := styled(" ")
+	bgSeq = bgSeq[:len(bgSeq)-len(" ")-len(ansi.ResetStyle)]
 	var b strings.Builder
-	b.WriteString(styled("╭" + strings.Repeat("─", inner+2) + "╮") + "\n")
 	for _, ln := range lines {
-		pad := inner - ansi.StringWidth(ln)
-		b.WriteString(styled("│ ") + ln + styled(strings.Repeat(" ", pad)+" │") + "\n")
+		ln = strings.ReplaceAll(ln, ansi.ResetStyle, ansi.ResetStyle+bgSeq)
+		b.WriteString(ln)
+		if pad := inner - ansi.StringWidth(ln); pad > 0 {
+			b.WriteString(styled(strings.Repeat(" ", pad)))
+		}
+		b.WriteString("\n")
 	}
-	b.WriteString(styled("╰" + strings.Repeat("─", inner+2) + "╯") + "\n")
-	return b.String()
+	out := b.String()
+	if !trailing {
+		out = strings.TrimRight(out, "\n")
+	}
+	return out
 }

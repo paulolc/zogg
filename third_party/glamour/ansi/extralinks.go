@@ -192,6 +192,17 @@ func (ctx RenderContext) injectCodeLinksInLine(line string, scan lineScan) strin
 		def := m.def
 		link := resolveRelativeURL(ctx.options.BaseURL, def.Destination)
 		hyperlink, resetHyperlink, validURL := makeHyperlink(link)
+		if !validURL && strings.HasPrefix(link, "#") {
+			// Anchor-only destinations get no OSC 8 from
+			// makeHyperlink (upstream prose behaviour), but
+			// inside a code block the hyperlink sequence is
+			// the only record of the link: without it the
+			// match is neither in the link map nor walkable
+			// (fork v2.2.8).
+			hyperlink = ansi.SetHyperlink(link, "")
+			resetHyperlink = ansi.ResetHyperlink()
+			validURL = true
+		}
 		if validURL {
 			b.WriteString(hyperlink)
 		}

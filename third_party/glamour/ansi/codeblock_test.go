@@ -136,10 +136,11 @@ func TestCodeBlockBackgroundApplied(t *testing.T) {
 	}
 }
 
-// TestCodeBlockFramedPanel (fork v2.2.7): a stylesheet
-// background frames the block in a rounded-corner box
-// filled with that background.
-func TestCodeBlockFramedPanel(t *testing.T) {
+// TestCodeBlockBackgroundFill (fork v2.2.8, replacing the
+// v2.2.7 framed panel): a stylesheet background fills every
+// cell of every block line to the block width, with no
+// frame characters.
+func TestCodeBlockBackgroundFill(t *testing.T) {
 	bg := "#434343"
 	var s StyleConfig
 	s.CodeBlock.BackgroundColor = &bg
@@ -148,17 +149,20 @@ func TestCodeBlockFramedPanel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"╭", "╮", "│", "╰", "╯"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("framed panel missing %q in %q", want, out)
+	for _, unwanted := range []string{"╭", "╮", "╰", "╯"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("frame character %q in %q", unwanted, out)
 		}
 	}
-	// No background: no frame, upstream rendering.
+	if !strings.Contains(out, "48;2;67;67;67") {
+		t.Errorf("background SGR missing in %q", out)
+	}
+	// No background: upstream rendering, no fill invented.
 	out, err = renderCodeBlock(chromaTestStyle("#ff0000"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "╭") {
-		t.Errorf("unbackgrounded block framed: %q", out)
+	if strings.Contains(out, "48;") {
+		t.Errorf("background invented in %q", out)
 	}
 }

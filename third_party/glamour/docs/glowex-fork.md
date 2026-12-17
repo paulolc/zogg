@@ -92,6 +92,14 @@ xml, go, python, bash, markdown, diff, sql, rust, c, cpp, java,
 javascript, typescript, html, css, dockerfile, makefile) for
 small/embedded systems; unknown languages fall back to plain text.
 
+**v2.2.8** is for zogg v2.7.1: the framed panel is removed — a
+stylesheet background instead fills every cell of every code line to
+the block width (widest line, extended to the text body width when
+supplied), re-applied after resets so the ground is unbroken. Extra
+links inside code blocks with anchor-only destinations now carry an
+OSC 8 hyperlink, so they reach the link map and are walkable like
+external ones; prose anchor links keep upstream behaviour.
+
 Contents:
 
 1. [Options](#options)
