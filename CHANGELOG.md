@@ -8,6 +8,48 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.9.0 — 2026-12-17
+
+- **B30 navbar history tab + BACK button:** HISTORY |
+  CONTENTS tabs across the navbar top, walkable links,
+  click or `[`/`]` switches, `h` opens history (it no
+  longer unloads to the listing; Delete still does).
+  Entries newest first, current stop marked, forward
+  stops dimmed, title labels with `title › heading` for
+  anchor stops; Enter/click jumps restoring
+  scroll/selection/folds. BACK button top-left on the
+  breadcrumb line, walkable; walk order BACK <->
+  HISTORY (up/down history) <-> CONTENTS (up/down TOC)
+  <-> document body. Shell/ephemeral shows session
+  history.
+- **B32 site search:** search forms detected in fetched
+  HTML (GET, text/search input, `role=search`
+  preferred); `S` opens a dialog submitting to the
+  site's own search as a history stop, query remembered
+  per site and prefilled, status-bar hint when
+  available; POST-only forms reported unsupported.
+  Open-dialog templates `w: term` (Wikipedia) and
+  `r: term` (Rosetta Code), configurable via
+  `search_templates`.
+- **Readability list-heavy pages:** extraction keeping
+  under a fifth of a link-rich page's text and links
+  (Rosetta Code category: intro only) falls back to the
+  full page minus chrome, keeping subcategory/page
+  lists.
+- **Large-document performance:** selection moves no
+  longer restyle/re-wrap the whole document (refresh
+  cache; selection paints as a View overlay —
+  `viewport.SetContent` alone was ~85 ms on the
+  22k-line Gutenberg pg45304); anchor resolution
+  indexed instead of O(anchors × lines); one plain map
+  per fold derivation instead of per foldable; pan
+  fast path; binary-search current section. Measured
+  on pg45304: selection+view ~118 ms → ~3 ms.
+- **Esc in the file listing** returns to the last open
+  document, restoring its stop; with none it stays in
+  the listing (no longer opens the exit dialog; `q`
+  still does).
+
 ## v2.8.3 — 2026-12-17
 
 - **Image overlay frame:** clicking/Enter on an image

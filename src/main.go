@@ -29,9 +29,9 @@ import (
 
 var (
 	// Version as provided by goreleaser; the source default identifies a
-	// build from source as zogg 2.8.3 (semantic versioning — release
+	// build from source as zogg 2.9.0 (semantic versioning — release
 	// tooling may override this via ldflags).
-	Version = "2.8.3"
+	Version = "2.9.0"
 	// CommitSHA as provided by goreleaser.
 	CommitSHA = ""
 
@@ -61,6 +61,7 @@ var (
 	persistFolds     bool
 	showImages       bool
 	sidenotesMode    string
+	searchTemplates  map[string]string
 	shellMode        bool
 	shellRootFlag    string
 	shellRoot        string
@@ -219,6 +220,7 @@ func validateOptions(cmd *cobra.Command) error {
 	persistFolds = viper.GetBool("persist_folds")
 	showImages = viper.GetBool("show_images")
 	sidenotesMode = viper.GetString("sidenotes")
+	searchTemplates = viper.GetStringMapString("search_templates")
 	shellRoot = viper.GetString("shell_root")
 	if shellRootFlag != "" {
 		shellRoot = shellRootFlag
@@ -496,6 +498,7 @@ func runTUI(path string, content string) error {
 	cfg.PersistFolds = persistFolds
 	cfg.ShowImages = showImages
 	cfg.Sidenotes = sidenotesMode
+	cfg.SearchTemplates = searchTemplates
 	cfg.SixelSupported = utils.SixelSupported()
 	cfg.SixelCellW, cfg.SixelCellH = utils.CellSize()
 	cfg.EnableMouse = mouse
