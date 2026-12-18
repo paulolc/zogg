@@ -8,6 +8,34 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.9.10 — 2026-12-18
+
+- **BACK/FORWARD alignment correction:** the pair is
+  left-aligned on the breadcrumb line; only the text
+  inside the FORWARD button is right-aligned within the
+  button. v2.9.9 anchored the pair right — wrong reading.
+- **Site-search panel typing inline:** typing with the
+  panel box selected focuses it and types into the box;
+  shortcuts mute, `S` included — it no longer opens the
+  dialog instead of typing. `S` opens the dialog when
+  the box is not selected.
+- **Stale near-empty web cache:** a cached conversion
+  that is near-empty (HN at 28 bytes, title only, from
+  before the v2.9.8 fallback) refetches and reconverts
+  instead of serving as-is; on fetch failure the cache
+  still serves.
+- **Search input reverse bleed:** selection reverse
+  video covers only the panel field's text area, never
+  its pill frame.
+- **`--no-cache` CLI option:** run with no cache — web
+  pages, search-form sidecars, mermaid diagrams and
+  images are neither read nor written.
+- **Layout tables borderless:** tables with no visible
+  borders in the source HTML (border="0", presentation
+  role, layout attributes, e.g. Hacker News) render
+  without borders, same spacing, spaces instead of box
+  characters. Data tables keep their frame.
+
 ## v2.9.9 — 2026-12-18
 
 - **BACK/FORWARD spacing:** the pair stands at the right
