@@ -780,7 +780,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.openDialogKey(msg)
 		}
 		if m.state == stateShowDocument && (m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || m.pager.notesFocused() || m.pager.notes.reattach != nil || (m.pager.search != nil && m.pager.search.editing)) &&
-			msg.String() != "ctrl+c" {
+			(msg.String() != "ctrl+c" || m.pager.notesFocused()) {
+			// Ctrl+C is copy in the focused notes editor
+			// (design B40); elsewhere it still opens the
+			// exit dialog below.
 			// A modal input (Save As B16, search B15)
 			// owns the keyboard: typed q/h must not exit or
 			// unload the document. Ctrl+C still opens the

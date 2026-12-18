@@ -68,26 +68,26 @@ func TestNotesStorageMapping2100(t *testing.T) {
 		want string
 	}{
 		{noteIdentity{noteSourceWeb, "https://www.gutenberg.org/files/1497/1497-h/1497-h.htm"},
-			"web/https/www.gutenberg.org/files/1497/1497-h/1497-h.htm.md"},
+			"web/https/www.gutenberg.org/files/1497/1497-h/1497-h.htm"},
 		{noteIdentity{noteSourceWeb, "https://example.com/"},
-			"web/https/example.com/index.md"},
+			"web/https/example.com/index"},
 		{noteIdentity{noteSourceFile, "/home/u/My Book.md"},
-			"file/home/u/My%20Book.md.md"},
+			"file/home/u/My%20Book.md"},
 		{noteIdentity{noteSourceFile, "/home/u/My_Book.md"},
-			"file/home/u/My_Book.md.md"},
+			"file/home/u/My_Book.md"},
 		{noteIdentity{noteSourceFile, "/home/u/foo"},
-			"file/home/u/foo.md"},
+			"file/home/u/foo"},
 		{noteIdentity{noteSourceFile, "/home/u/foo.md"},
-			"file/home/u/foo.md.md"},
+			"file/home/u/foo.md"},
 	}
 	seen := map[string]bool{}
 	for _, c := range cases {
-		rel, err := noteRelPath(c.id)
+		rel, err := noteDirRelPath(c.id)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if filepath.ToSlash(rel) != c.want {
-			t.Errorf("noteRelPath(%q) = %q, want %q", c.id.source, rel, c.want)
+			t.Errorf("noteDirRelPath(%q) = %q, want %q", c.id.source, rel, c.want)
 		}
 		if seen[rel] {
 			t.Errorf("collision at %q", rel)
@@ -95,20 +95,20 @@ func TestNotesStorageMapping2100(t *testing.T) {
 		seen[rel] = true
 	}
 	// http and https spellings keep separate notes.
-	a, _ := noteRelPath(noteIdentity{noteSourceWeb, "http://example.com/a"})
-	b, _ := noteRelPath(noteIdentity{noteSourceWeb, "https://example.com/a"})
+	a, _ := noteDirRelPath(noteIdentity{noteSourceWeb, "http://example.com/a"})
+	b, _ := noteDirRelPath(noteIdentity{noteSourceWeb, "https://example.com/a"})
 	if a == b {
 		t.Error("http/https notes collide")
 	}
 	// Query keeps the cache-style hashed suffix; distinct
 	// queries are distinct notes.
-	q1, _ := noteRelPath(noteIdentity{noteSourceWeb, "https://example.com/s?q=one"})
-	q2, _ := noteRelPath(noteIdentity{noteSourceWeb, "https://example.com/s?q=two"})
+	q1, _ := noteDirRelPath(noteIdentity{noteSourceWeb, "https://example.com/s?q=one"})
+	q2, _ := noteDirRelPath(noteIdentity{noteSourceWeb, "https://example.com/s?q=two"})
 	if q1 == q2 || !strings.Contains(q1, "@q_one-") {
 		t.Errorf("query mapping q1=%q q2=%q", q1, q2)
 	}
 	// Traversal segments are encoded, never literal.
-	tr, _ := noteRelPath(noteIdentity{noteSourceFile, "/home/u/../etc/passwd"})
+	tr, _ := noteDirRelPath(noteIdentity{noteSourceFile, "/home/u/../etc/passwd"})
 	if strings.Contains(filepath.ToSlash(tr), "/../") {
 		t.Errorf("traversal segment survived: %q", tr)
 	}
@@ -121,7 +121,7 @@ func TestNotesFrontmatterRoundtrip2100(t *testing.T) {
 		kind: noteSourceWeb, sourceHash: "sha256:abc",
 		extra: []string{"custom: keepme"},
 		history: []hashEntry{
-			{hash: "sha256:abc", snapshot: "snapshots/web/https/example.com/a/abc.md"},
+			{hash: "sha256:abc", snapshot: "web/https/example.com/a/snapshot-abc.md"},
 		},
 	}
 	data := renderNoteFile(meta, "body text\n")
@@ -176,9 +176,9 @@ func TestNotesToggleTypeAutosave2100(t *testing.T) {
 	}
 	// Snapshot of the source version exists.
 	var snaps []string
-	_ = filepath.Walk(filepath.Join(dir, "notes", "snapshots"),
+	_ = filepath.Walk(filepath.Join(dir, "notes"),
 		func(p string, info os.FileInfo, err error) error {
-			if err == nil && !info.IsDir() && strings.HasSuffix(p, ".md") {
+			if err == nil && !info.IsDir() && isSnapshotFile(info.Name()) {
 				snaps = append(snaps, p)
 			}
 			return nil

@@ -86,6 +86,39 @@ type notesPanel struct {
 	dragBorder bool
 	pressStrip bool
 
+	// rememberedOpen is the reader's remembered panel
+	// state, applied when a note exists; explicitOpen is
+	// an explicit uncollapse for the current (unnoted)
+	// document. A document with no note keeps the panel
+	// collapsed regardless of rememberedOpen (v2.11.0).
+	rememberedOpen bool
+	explicitOpen   bool
+	// geometryDirty: sync changed the open state, so the
+	// document must re-render at the new body width.
+	geometryDirty bool
+
+	// Editor core state (design B40, noteseditor.go):
+	// cursor/scroll/selection as rune offsets and visual
+	// rows, undo/redo stacks, yank, vim mode/operator,
+	// and the find/replace/goto prompt.
+	cursor      int
+	scroll      int
+	selActive   bool
+	selAnchor   int
+	undoStack   []notesEditState
+	redoStack   []notesEditState
+	typingGroup bool
+	yank        string
+	yankLine    bool
+	vimMode     vimModeKind
+	vimOp       byte
+	vimG        bool
+	promptKind  notesPromptKind
+	promptInput string
+	promptFind  string
+	lastFind    string
+	editorMsg   string
+
 	// declined remembers reattach offers refused this
 	// session, keyed by orphan source + new identity.
 	declined map[string]bool
@@ -104,6 +137,7 @@ func newNotesPanel(common *commonModel) notesPanel {
 	if common != nil && common.notesWidth > 0 {
 		np.sidebar.width = clampNotesWidth(common.notesWidth)
 		np.sidebar.open = !common.notesCollapsed
+		np.rememberedOpen = np.sidebar.open
 	}
 	return np
 }
@@ -226,6 +260,12 @@ func (m *pagerModel) syncNotesForDocument() {
 		return
 	}
 	m.flushNotes()
+	wasOpen := np.sidebar.open
+	defer func() {
+		if np.sidebar.open != wasOpen {
+			np.geometryDirty = true
+		}
+	}()
 	np.doc = nil
 	np.hasIdentity = ok
 	np.identity = id
@@ -236,22 +276,37 @@ func (m *pagerModel) syncNotesForDocument() {
 	np.dirty = false
 	np.saveState = ""
 	np.reattach = nil
+	np.explicitOpen = false
+	np.resetEditorState()
 	if !ok {
 		np.ensureEditor()
-		np.editor.SetValue("")
+		np.setEditorValue("", 0)
 		np.editor.Blur()
 		np.sidebar.focused = false
+		np.sidebar.open = false
 		return
 	}
-	nd, err := loadNote(m.common.cfg, id)
+	nd, err := loadNote(m.common.cfg, id, np.title)
 	if err != nil {
 		np.saveState = "error"
 		return
 	}
 	np.doc = nd
 	np.ensureEditor()
-	np.editor.SetValue(nd.body)
-	np.editor.MoveToEnd()
+	np.setEditorValue(nd.body, len([]rune(nd.body)))
+	np.ensureCursorVisible(m)
+	// Collapsed-if-no-note (v2.11.0): an unnoted document
+	// never presents an empty editor; the remembered
+	// state applies only when a note exists. Explicitly
+	// uncollapsing (m, edge tab, citation) opens it for
+	// this document.
+	if nd.exists {
+		np.sidebar.open = np.rememberedOpen
+	} else {
+		np.sidebar.open = false
+		np.sidebar.focused = false
+		np.editor.Blur()
+	}
 	if nd.exists {
 		changed, err := recordSourceVersion(m.common.cfg, nd, body, false)
 		if changed {
@@ -373,9 +428,9 @@ func (m *pagerModel) toggleNotesPanel() tea.Cmd {
 	}
 	cmd := m.openNotesPanel()
 	if citation != "" {
-		m.captureCitation(citation)
+		save := m.captureCitation(citation)
 		m.clearTextSelection()
-		return tea.Batch(cmd, m.scheduleNotesSave())
+		return tea.Batch(cmd, save)
 	}
 	return cmd
 }
@@ -388,6 +443,17 @@ func (m *pagerModel) openNotesPanel() tea.Cmd {
 	wasOpen := np.sidebar.open
 	np.sidebar.open = true
 	np.sidebar.focused = true
+	np.explicitOpen = true
+	np.rememberedOpen = true
+	if !wasOpen && m.notesVimKeys() {
+		// Vim opening state: normal over existing
+		// content, insert on an empty/new note.
+		if strings.TrimSpace(np.editor.Value()) == "" {
+			np.vimMode = vimInsert
+		} else {
+			np.vimMode = vimNormal
+		}
+	}
 	np.ensureEditor()
 	np.syncEditorSize(m)
 	focus := np.editor.Focus()
@@ -405,6 +471,8 @@ func (m *pagerModel) collapseNotesPanel() tea.Cmd {
 	m.flushNotes()
 	reserved := m.notesReservedWidth()
 	np.sidebar.open = false
+	np.explicitOpen = false
+	np.rememberedOpen = false
 	np.sidebar.focused = false
 	np.ensureEditor()
 	np.editor.Blur()
@@ -430,7 +498,7 @@ func (m *pagerModel) rerenderForNotes() tea.Cmd {
 // blockquote under the heading breadcrumb governing it,
 // cursor after it, snapshot ensured on the save it
 // schedules.
-func (m *pagerModel) captureCitation(text string) {
+func (m *pagerModel) captureCitation(text string) tea.Cmd {
 	np := &m.notes
 	np.ensureEditor()
 	var b strings.Builder
@@ -452,9 +520,12 @@ func (m *pagerModel) captureCitation(text string) {
 		}
 	}
 	b.WriteString("\n")
-	np.editor.MoveToEnd()
-	np.editor.InsertString(b.String())
-	np.editor.MoveToEnd()
+	np.cursor = len(np.editorRunes())
+	np.selActive = false
+	if m.notesVimKeys() {
+		np.vimMode = vimInsert
+	}
+	return m.notesInsertText(b.String(), false)
 }
 
 // selectionBreadcrumb is the heading chain governing the
@@ -512,41 +583,14 @@ func (m *pagerModel) openNotesIndex() tea.Cmd {
 	return m.openFileCmd(p, "index.md")
 }
 
-// notesKey handles keys while the editor is focused:
-// shortcuts mute, letters type. Esc returns focus to the
-// body (panel stays open); PgUp/PgDn page the note.
-func (m *pagerModel) notesKey(msg tea.KeyPressMsg) tea.Cmd {
-	np := &m.notes
-	switch msg.String() {
-	case keyEsc:
-		m.flushNotes()
-		np.sidebar.focused = false
-		np.editor.Blur()
-		return nil
-	case "pgup", "pgdown", "pgdn":
-		if msg.String() == "pgup" {
-			np.editor.PageUp()
-		} else {
-			np.editor.PageDown()
-		}
-		return nil
-	}
-	before := np.editor.Value()
-	var cmd tea.Cmd
-	np.editor, cmd = np.editor.Update(msg)
-	if np.editor.Value() != before {
-		return tea.Batch(cmd, m.scheduleNotesSave())
-	}
-	return cmd
-}
-
 // notesPaste inserts bracketed paste into the editor,
-// newlines kept (a notepad, not a single-line input).
+// newlines kept (a notepad, not a single-line input),
+// replacing any selection as one undo step.
 func (m *pagerModel) notesPaste(msg tea.PasteMsg) tea.Cmd {
-	np := &m.notes
-	np.ensureEditor()
-	np.editor.InsertString(strings.ReplaceAll(msg.Content, "\r\n", "\n"))
-	return m.scheduleNotesSave()
+	if m.notesVimKeys() && m.notes.vimMode != vimInsert {
+		return nil
+	}
+	return m.notesInsertText(msg.Content, false)
 }
 
 // syncEditorSize fits the editor to the panel's inner
@@ -554,7 +598,7 @@ func (m *pagerModel) notesPaste(msg tea.PasteMsg) tea.Cmd {
 func (np *notesPanel) syncEditorSize(m *pagerModel) {
 	np.ensureEditor()
 	inner := max(m.notesPanelWidth()-4, 1)
-	rows := max(m.notesPanelHeight()-4, 1)
+	rows := max(m.notesPanelHeight()-3, 1) // borders + bottom status line
 	np.editor.SetWidth(inner)
 	np.editor.SetHeight(rows)
 }
@@ -615,7 +659,7 @@ func (m pagerModel) paintNotesPanel(content string) string {
 	x0, _, w, _ := m.notesPanelRect()
 	np := m.notes
 	np.syncEditorSize(&m)
-	editorLines := strings.Split(np.editor.View(), "\n")
+	editorLines := np.renderEditorLines(&m)
 	for r := 0; r < h && y0+r < len(lines); r++ {
 		lines[y0+r] = replaceCells(lines[y0+r], x0, x0+w,
 			m.notesPanelRow(r, h, w, editorLines))
@@ -623,11 +667,60 @@ func (m pagerModel) paintNotesPanel(content string) string {
 	return strings.Join(lines, "\n")
 }
 
+// renderEditorLines renders the editor's visible wrapped
+// rows from the core state: selection reverse video, the
+// cursor as a reverse cell while focused, placeholder on
+// an empty note. Rows are padded by the panel row code.
+func (np *notesPanel) renderEditorLines(m *pagerModel) []string {
+	inner := max(m.notesPanelWidth()-4, 1)
+	height := max(m.notesPanelHeight()-3, 1)
+	value := np.editor.Value()
+	if value == "" {
+		return []string{"Notes…"}
+	}
+	visual := notesVisualLines(value, inner)
+	lines := strings.Split(value, "\n")
+	lineStarts := make([]int, len(lines))
+	pos := 0
+	for i, l := range lines {
+		lineStarts[i] = pos
+		pos += len([]rune(l)) + 1
+	}
+	selStart, selEnd := -1, -1
+	if np.selActive {
+		selStart, selEnd = np.selectionRange()
+	}
+	out := make([]string, 0, height)
+	for vi := np.scroll; vi < len(visual) && len(out) < height; vi++ {
+		seg := visual[vi]
+		segStart := lineStarts[seg.line] + seg.start
+		var b strings.Builder
+		for i, r := range []rune(seg.text) {
+			off := segStart + i
+			rev := np.sidebar.focused && off == np.cursor ||
+				(selStart >= 0 && off >= selStart && off < selEnd)
+			if rev {
+				b.WriteString(revVideoOn + string(r) + revVideoOff)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+		// Cursor at the end of a segment (line end or
+		// buffer end) shows as a reverse blank.
+		segEnd := segStart + len([]rune(seg.text))
+		if np.sidebar.focused && np.cursor == segEnd {
+			b.WriteString(revVideoOn + " " + revVideoOff)
+		}
+		out = append(out, b.String())
+	}
+	return out
+}
+
 // notesPanelRow renders one panel row: top border with
-// the NOTES title, a header row (note filename, save
-// state, changed flag; reverse video while focused), the
-// editor rows, and the bottom border. The left border is
-// the drag handle for resizing.
+// the NOTES title, the editor rows, the status line at
+// the BOTTOM of the editor box (v2.11.0, consistent with
+// the status bar / Vim statusline), and the bottom
+// border. The left border is the drag handle.
 func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 	inner := max(w-2, 0)
 	switch {
@@ -637,8 +730,8 @@ func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 		return "\x1b[0m╭" + title + strings.Repeat("─", dashes) + "╮\x1b[0m"
 	case r == h-1:
 		return "\x1b[0m╰" + strings.Repeat("─", inner) + "╯\x1b[0m"
-	case r == 1:
-		head := m.notesHeaderText()
+	case r == h-2:
+		head := m.notesStatusText()
 		head = cellSlice(head, 0, max(inner-2, 0))
 		pad := max(inner-2-runewidth.StringWidth(head), 0)
 		if m.notes.sidebar.focused {
@@ -648,7 +741,7 @@ func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 		return "\x1b[0m│ " + head + strings.Repeat(" ", pad) + " │\x1b[0m"
 	default:
 		text := ""
-		if idx := r - 2; idx >= 0 && idx < len(editorLines) {
+		if idx := r - 1; idx >= 0 && idx < len(editorLines) {
 			text = editorLines[idx]
 		}
 		pad := max(inner-2-plainWidth(text), 0)
@@ -657,30 +750,70 @@ func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 	}
 }
 
-// notesHeaderText is the panel header: the note's
-// filename, the save state, and the changed flag.
-func (m pagerModel) notesHeaderText() string {
+// notesStatusText is the bottom status line: prompt or
+// editor message when active, else NOTES, the note's
+// filename, save state, changed flag, and Vim mode.
+func (m pagerModel) notesStatusText() string {
 	np := m.notes
-	if !np.hasIdentity || np.doc == nil {
-		return "no note for this document"
+	switch np.promptKind {
+	case notesPromptFind:
+		return "Find: " + np.promptInput
+	case notesPromptReplaceFind:
+		return "Replace find: " + np.promptInput
+	case notesPromptReplaceWith:
+		return "Replace with: " + np.promptInput
+	case notesPromptGoto:
+		return "Go to line: " + np.promptInput
+	case notesPromptVimSearch:
+		return "/" + np.promptInput
 	}
-	head := filepath.Base(np.doc.path)
+	if np.editorMsg != "" {
+		return np.editorMsg
+	}
+	if !np.hasIdentity || np.doc == nil {
+		return "NOTES · no note"
+	}
+	tail := ""
 	switch np.saveState {
 	case "saving":
-		head += " · saving…"
+		tail += " · saving"
 	case "saved":
-		head += " · saved"
+		tail += " · saved"
 	case "error":
-		head += " · save failed"
+		tail += " · save failed"
 	default:
 		if !np.doc.exists {
-			head += " · new"
+			tail += " · new"
 		}
 	}
 	if np.changed || noteChangedFlag(np.doc.meta) {
-		head += " · source changed"
+		tail += " · source changed"
 	}
-	return head
+	if m.notesVimKeys() {
+		switch np.vimMode {
+		case vimInsert:
+			tail += " · INSERT"
+		case vimVisual:
+			tail += " · VISUAL"
+		default:
+			tail += " · NORMAL"
+		}
+		if np.vimOp != 0 {
+			tail += " " + string(np.vimOp)
+		}
+	}
+	name := filepath.Base(np.doc.path)
+	budget := max(m.notesPanelWidth()-4, 10) - runewidth.StringWidth("NOTES "+tail)
+	if runewidth.StringWidth(name) > budget && budget > 4 {
+		name = cellSlice(name, 0, budget-1) + "…"
+	}
+	return "NOTES " + name + tail
+}
+
+// notesHeaderText is the pre-v2.11.0 name for the status
+// text, kept for tests that read it.
+func (m pagerModel) notesHeaderText() string {
+	return m.notesStatusText()
 }
 
 // notesMouseClick claims a left press in the sidebar:
@@ -724,7 +857,7 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 	np.ensureEditor()
 	np.syncEditorSize(m)
 	_ = np.editor.Focus()
-	m.notesClickPlaceCursor(x-x0-2, y-y0-2)
+	m.notesClickPlaceCursor(x-x0-2, y-y0-1)
 	return nil, true
 }
 
@@ -770,33 +903,14 @@ func (m *pagerModel) notesMouseRelease(x, y int) (tea.Cmd, bool) {
 }
 
 // notesClickPlaceCursor maps a click in the editor area
-// (column, visual row) to a cursor position, using the
-// same greedy word wrap the textarea renders with.
+// (column, visual row) to a cursor offset, using the
+// same greedy word wrap the editor renders with.
 func (m *pagerModel) notesClickPlaceCursor(col, row int) {
 	np := &m.notes
-	inner := max(m.notesPanelWidth()-4, 1)
-	visual := notesVisualLines(np.editor.Value(), inner)
-	target := np.editor.ScrollYOffset() + max(row, 0)
-	if target >= len(visual) {
-		np.editor.MoveToEnd()
-		return
-	}
-	np.editor.MoveToBegin()
-	for i := 0; i < target; i++ {
-		np.editor.CursorDown()
-	}
-	seg := visual[target]
-	// Column in cells to rune offset within the segment.
-	off := seg.start
-	cells := 0
-	for _, r := range seg.text {
-		if cells >= col {
-			break
-		}
-		cells += max(runewidth.RuneWidth(r), 1)
-		off++
-	}
-	np.editor.SetCursorColumn(off)
+	np.selActive = false
+	np.cursor = np.offsetAtVisualRowCol(m, np.scroll+max(row, 0), max(col, 0))
+	np.typingGroup = false
+	np.ensureCursorVisible(m)
 }
 
 // notesVisualLine is one wrapped display line of the note:
@@ -938,8 +1052,9 @@ func (m *pagerModel) resolveReattach(accept bool) tea.Cmd {
 	}
 	np.doc = nd
 	np.ensureEditor()
-	np.editor.SetValue(nd.body)
-	np.editor.MoveToEnd()
+	np.resetEditorState()
+	np.setEditorValue(nd.body, len([]rune(nd.body)))
+	np.ensureCursorVisible(m)
 	np.dirty = false
 	np.saveState = "saved"
 	return m.showStatusMessage(pagerStatusMessage{

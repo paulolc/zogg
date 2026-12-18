@@ -2064,6 +2064,13 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 		m.loads().end(msg.loadID)
 		m.onContentRendered(msg)
+		if m.notes.geometryDirty {
+			// Collapsed-if-no-note changed the panel
+			// geometry on navigation: re-render the
+			// document at the body width it now has.
+			m.notes.geometryDirty = false
+			cmds = append(cmds, m.rerenderForNotes())
+		}
 		cmds = append(cmds, m.watchFile)
 
 	case imageLoadedMsg:
@@ -2296,13 +2303,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				if m.notes.sidebar.focused {
 					switch msg.Button {
 					case tea.MouseWheelDown, tea.MouseWheelRight:
-						m.notes.editor.CursorDown()
-						m.notes.editor.CursorDown()
-						m.notes.editor.CursorDown()
+						m.notesMoveVisualRows(3, false)
 					case tea.MouseWheelUp, tea.MouseWheelLeft:
-						m.notes.editor.CursorUp()
-						m.notes.editor.CursorUp()
-						m.notes.editor.CursorUp()
+						m.notesMoveVisualRows(-3, false)
 					}
 				}
 				return m, nil

@@ -185,6 +185,10 @@ type Config struct {
 	// user's data directory (~/.local/share/zogg/notes).
 	NotesDir string
 
+	// NotesEditorKeys selects the notes editor binding
+	// set (design B40): "msedit" (default) or "vim".
+	NotesEditorKeys string
+
 	// ShellAnonymous declares this shell account the
 	// shared anonymous one (design B38): notes are
 	// disabled, since they would be public and homeless.

@@ -79,6 +79,10 @@ shell_renderers: false
 # notes_dir (empty means ~/.local/share/zogg/notes), with a snapshot
 # of the source version each note was written against
 #notes_dir: ""
+# notes editor keybindings: msedit (Shift-selection, Ctrl+Z/Y/X/C/V,
+# Ctrl+F/H find/replace, Ctrl+G go to line) or vim (normal/insert/
+# visual subset: hjkl w b e 0 $ gg G, d/c/y operators, / search)
+notes_editor_keys: msedit
 # declare this shell account the shared anonymous one: notes are
 # disabled there (they would be public). Off by default — a shell
 # account without it is personalized (own home, own notes). Anonymous

@@ -20,16 +20,9 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. The BACK/FORWARD placement correction —
-  buttons at the top-left edge, above the navbar, not
-  on the breadcrumb bar; only the FORWARD text
-  right-aligned inside its button — rode v2.10.0 with
-  B38, Dec 18, 2026.)
-- (The earlier Dec 18, 2026 items, BACK/FORWARD left
-  pair, panel typing inline, stale near-empty cache,
-  reverse bleed, `--no-cache`, and layout tables
-  borderless, were delivered in v2.9.10 on Paulo's
-  explicit notice the same day.)
+- (Empty. The notes-panel-collapsed-when-no-note and
+  note-storage-as-directory adjustments rode v2.11.0
+  with B40, Dec 18, 2026.)
 
 ## Contents
 
@@ -155,6 +148,10 @@ Already implemented:
 - **B38 — Notepad sidebar:** right collapsible notes
   panel (`m`), centralized mirrored store, snapshots,
   citation capture, index on `M` (v2.10.0).
+- **B40 — Notes editor keybindings:** selection/undo
+  core, `notes_editor_keys: msedit|vim`, bottom status
+  line; collapsed-if-no-note and directory storage
+  with title-named note file rode along (v2.11.0).
 - **B32 — Site search:** detected search form, `S`
   dialog, per-site remembered query, Open-dialog
   templates `w:`/`r:` configurable (v2.9.0).
@@ -499,6 +496,56 @@ rendering aligned at `=`; `\prod`, `\oint`, `\hat`,
 `\text{}`, `\textcolor{}`, `\newcommand` are zogg-side:
 Unicode conversion inline, strip/expand the rest;
 source/Unicode fallback for the unsupported tail.
+
+### B40 — Notes editor keybindings
+
+Status: **implemented in v2.11.0** (Dec 18, 2026),
+with the collapsed-panel and note-storage-directory
+queue items riding the same release. Registered,
+grilled and design approved by Paulo Dec 18, 2026
+(all recommendations, with the status-line amendment
+below); explicit notice to build Dec 18, 2026. Paulo:
+the B38 notes editor needs real text-editor
+capabilities, configurable between Vim bindings and
+MS Edit bindings. Current
+editor is the bubbles textarea: basic cursor motion,
+word motion, delete-word, line start/end, paste; no
+selection, no undo/redo, no find. Proposed scope
+(Ada, Dec 18, 2026): a shared selection + undo/redo
+core under both binding sets; `notes_editor_keys:
+msedit|vim` config. MS Edit set: Shift-selection,
+Ctrl+A/X/C/V, Ctrl+Z/Y undo/redo, Ctrl+F/H find and
+replace in the note, Ctrl+G go to line, Esc to body
+focus. Vim set, subset: normal/insert/visual modes,
+hjkl/w/b/e/0/$/gg/G motions, d/c/y operators with
+motions, x/dd/yy/p, u/Ctrl+R, i/a/A/o/O, Esc to
+normal then Esc to body focus, / search in the note.
+Full Vim (registers, counts beyond simple, text
+objects, macros, ex commands) out of scope. Estimate:
+one minor release, comparable to the B38 panel work;
+the selection layer over the textarea (wrap mapping)
+is the hard part, not the key tables.
+
+Design (grill Dec 18, 2026, all approved):
+
+- `notes_editor_keys: msedit|vim`, default `msedit`.
+- Vim subset as above; visual mode reuses the shared
+  selection; unnamed yank only, no macros, no ex
+  commands.
+- Esc layering: Vim insert -> normal -> body focus;
+  MS Edit Esc straight to body focus.
+- The panel header becomes a status line at the
+  BOTTOM of the editor box (Paulo's amendment, for
+  consistency with the status bar / Vim statusline):
+  NOTES title, note filename, saved/saving mark,
+  source-changed flag, and Vim mode
+  (NORMAL/INSERT/VISUAL) all live there, not at the
+  top of the panel.
+- Ctrl+C/X act on the selection only; no copy-line.
+- Undo coalesces typing into word-sized steps;
+  history per note session, not persisted.
+- Find/replace in the note only; document search
+  stays `/` with body focus.
 
 ### B7 — Form widgets
 

@@ -73,6 +73,7 @@ var (
 	shellRenderers   bool
 	shellAnonymous   bool
 	notesDir         string
+	notesEditorKeys  string
 	showAllFiles     bool
 	showLineNumbers  bool
 	preserveNewLines bool
@@ -235,6 +236,7 @@ func validateOptions(cmd *cobra.Command) error {
 	shellRenderers = viper.GetBool("shell_renderers")
 	shellAnonymous = viper.GetBool("shell_anonymous")
 	notesDir = viper.GetString("notes_dir")
+	notesEditorKeys = viper.GetString("notes_editor_keys")
 	mouse = viper.GetBool("mouse")
 	pager = viper.GetBool("pager")
 	tui = viper.GetBool("tui")
@@ -522,6 +524,7 @@ func runTUI(path string, content string) error {
 	cfg.ShowImages = showImages
 	cfg.Sidenotes = sidenotesMode
 	cfg.NotesDir = notesDir
+	cfg.NotesEditorKeys = notesEditorKeys
 	cfg.ShellAnonymous = shellAnonymous
 	cfg.SearchTemplates = searchTemplates
 	cfg.SixelSupported = utils.SixelSupported()
@@ -751,6 +754,7 @@ func init() {
 	viper.SetDefault("shell_web", false)
 	viper.SetDefault("shell_renderers", false)
 	viper.SetDefault("shell_anonymous", false)
+	viper.SetDefault("notes_editor_keys", "msedit")
 
 	rootCmd.AddCommand(configCmd, manCmd)
 }

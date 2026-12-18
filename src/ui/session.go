@@ -134,7 +134,10 @@ func (m *pagerModel) saveSession() {
 		return
 	}
 	m.captureCurrentEntry()
-	collapsed := !m.notes.sidebar.open
+	// The remembered state, not the effective one: an
+	// unnoted document's forced collapse (v2.11.0) must
+	// not overwrite what the reader chose for noted ones.
+	collapsed := !m.notes.rememberedOpen
 	s := sessionState{Version: sessionVersion, Index: m.histIdx,
 		OpenHistory:    m.common.openHistory,
 		NotesWidth:     m.notes.sidebar.width,

@@ -13,29 +13,36 @@ import (
 	"time"
 )
 
-// Notes storage (design B38, v2.10.0): one continuous
-// Markdown note per document, centralized under the data
-// directory (never beside the document, never in the web
-// cache) in the web cache's wget-style mirrored layout, so
-// the note's path itself identifies its source:
+// Notes storage (design B38, v2.10.0; directory layout
+// v2.11.0): one continuous Markdown note per document,
+// centralized under the data directory (never beside the
+// document, never in the web cache) in the web cache's
+// wget-style mirrored layout, so the note's path itself
+// identifies its source. The mirrored path is a
+// directory; the note file inside it is named by page
+// title, and the source snapshots live beside it:
 //
-//	<notes>/web/<scheme>/<host>/<path>.md   web documents
-//	<notes>/file/<absolute path>.md         local documents
-//	<notes>/snapshots/<note path>/<hash>.md source snapshots
+//	<notes>/web/<scheme>/<host>/<path>/<Title>.md
+//	<notes>/file/<absolute path>/<Title>.md
+//	<notes>/.../<document dir>/snapshot-<hash>.md
 //	<notes>/index.md                        generated index
 //
-// Two changes from the cache scheme: segment encoding is
-// reversible percent-encoding, not the cache's lossy
-// sanitisation — a cache collision serves a wrong page, a
-// notes collision would silently merge two documents'
-// notes — and the scheme is a path segment, so http and
-// https spellings of one host/path keep separate notes.
-// The leaf always gains a ".md" suffix (foo.md becomes
-// foo.md.md): appending unconditionally is what makes
-// "foo" and "foo.md" distinct notes. A query string keeps
-// the cache's "@<sanitised>-<hash>" suffix, whose hash
-// makes collisions a non-issue; the canonical source in
-// the frontmatter is the record, not the filename.
+// e.g. web/https/www.gutenberg.org/cache/epub/1497/
+// pg1497-images.html/The Republic.md. Two changes from
+// the cache scheme: segment encoding is reversible
+// percent-encoding, not the cache's lossy sanitisation —
+// a cache collision serves a wrong page, a notes
+// collision would silently merge two documents' notes —
+// and the scheme is a path segment, so http and https
+// spellings of one host/path keep separate notes. A
+// query string keeps the cache's "@<sanitised>-<hash>"
+// suffix on the directory leaf. The title filename is
+// sanitised for the filesystem and stable after
+// creation, even if the page title later changes; the
+// canonical source in the frontmatter is the record.
+// The v2.10.0 layout (note file at the mirrored path
+// itself, snapshots under snapshots/) is not migrated:
+// such files are ignored, never deleted.
 //
 // Identity vs version: the note follows the document
 // identity (final URL, fragment stripped, query kept
@@ -122,9 +129,11 @@ func encodeNoteSegment(s string) string {
 	return out
 }
 
-// noteRelPath maps an identity to its note path relative
-// to the notes root, in the mirrored layout.
-func noteRelPath(id noteIdentity) (string, error) {
+// noteDirRelPath maps an identity to its note directory
+// relative to the notes root, in the mirrored layout
+// (v2.11.0: the mirrored path is a directory holding the
+// title-named note file and its snapshots).
+func noteDirRelPath(id noteIdentity) (string, error) {
 	var parts []string
 	switch id.kind {
 	case noteSourceWeb:
@@ -160,7 +169,7 @@ func noteRelPath(id noteIdentity) (string, error) {
 			}
 			leaf += "@" + q + "-" + hex.EncodeToString(sum[:4])
 		}
-		parts[len(parts)-1] = leaf + ".md"
+		parts[len(parts)-1] = leaf
 	case noteSourceFile:
 		parts = []string{"file"}
 		for _, seg := range strings.Split(id.source, "/") {
@@ -172,39 +181,87 @@ func noteRelPath(id noteIdentity) (string, error) {
 		if len(parts) == 1 {
 			return "", fmt.Errorf("bad note source path %q", id.source)
 		}
-		parts[len(parts)-1] += ".md"
 	}
 	return filepath.Join(parts...), nil
 }
 
-// notePath is the absolute note file path for an identity.
-func notePath(cfg Config, id noteIdentity) (string, error) {
+// noteDirPath is the absolute note directory for an
+// identity.
+func noteDirPath(cfg Config, id noteIdentity) (string, string, error) {
 	root := notesRoot(cfg)
 	if root == "" {
-		return "", fmt.Errorf("no notes directory")
+		return "", "", fmt.Errorf("no notes directory")
 	}
-	rel, err := noteRelPath(id)
+	rel, err := noteDirRelPath(id)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	p := filepath.Join(root, rel)
 	if !strings.HasPrefix(p, filepath.Clean(root)+string(os.PathSeparator)) {
-		return "", fmt.Errorf("note path for %s escapes the notes root", id.source)
+		return "", "", fmt.Errorf("note path for %s escapes the notes root", id.source)
 	}
-	return p, nil
+	return p, rel, nil
+}
+
+// sanitiseNoteTitle renders a page title as a note
+// filename: path separators and control characters become
+// "-", surrounding space and dots are trimmed, the length
+// is capped. An empty result falls back to the source's
+// leaf name, then to "Untitled".
+func sanitiseNoteTitle(title string, id noteIdentity) string {
+	var b strings.Builder
+	for _, r := range title {
+		switch {
+		case r == '/' || r == '\\' || r < 0x20 || r == 0x7f:
+			b.WriteByte('-')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	name := strings.Trim(b.String(), " .")
+	if name == "" {
+		leaf := id.source
+		if u, err := url.Parse(id.source); err == nil && id.kind == noteSourceWeb {
+			leaf = strings.TrimSuffix(u.Path, "/")
+			if leaf == "" {
+				leaf = u.Host
+			}
+		}
+		if i := strings.LastIndex(leaf, "/"); i >= 0 {
+			leaf = leaf[i+1:]
+		}
+		name = strings.Trim(leaf, " .")
+	}
+	if name == "" {
+		name = "Untitled"
+	}
+	// A snapshot- prefix would make the scan mistake the
+	// note for a snapshot; keep the namespaces apart.
+	if strings.HasPrefix(strings.ToLower(name), "snapshot-") {
+		name = "note-" + name
+	}
+	if runes := []rune(name); len(runes) > 100 {
+		name = strings.Trim(string(runes[:100]), " .")
+	}
+	return name + ".md"
+}
+
+// isSnapshotFile reports whether a filename in a note
+// directory is a source snapshot, not the note itself.
+func isSnapshotFile(name string) bool {
+	return strings.HasPrefix(strings.ToLower(name), "snapshot-") &&
+		strings.HasSuffix(strings.ToLower(name), ".md")
 }
 
 // snapshotRelPath is the snapshot file for one source
-// version, relative to the notes root: the note's mirrored
-// path as a directory under snapshots/, the content hash
-// as the leaf.
-func snapshotRelPath(noteRel, hash string) string {
-	dir := strings.TrimSuffix(noteRel, ".md")
+// version, relative to the notes root: inside the note's
+// own directory, snapshot-<hash>.md beside the note.
+func snapshotRelPath(dirRel, hash string) string {
 	short := strings.TrimPrefix(hash, "sha256:")
 	if len(short) > 16 {
 		short = short[:16]
 	}
-	return filepath.Join("snapshots", dir, short+".md")
+	return filepath.Join(dirRel, "snapshot-"+short+".md")
 }
 
 // sourceContentHash hashes the source Markdown as
@@ -239,8 +296,10 @@ type noteMeta struct {
 // noteDoc is a loaded (or not yet created) note.
 type noteDoc struct {
 	identity noteIdentity
-	path     string // absolute note file path
-	rel      string // relative to the notes root
+	dir      string // absolute note directory
+	dirRel   string // directory relative to the notes root
+	path     string // absolute note file path (title-named)
+	rel      string // note file relative to the notes root
 	exists   bool
 	meta     noteMeta
 	body     string
@@ -405,27 +464,68 @@ func parseNoteFile(data string) (noteMeta, string) {
 }
 
 // loadNote reads the note for an identity, if it exists.
-func loadNote(cfg Config, id noteIdentity) (*noteDoc, error) {
-	p, err := notePath(cfg, id)
+// The note file inside the document's directory is found
+// by its frontmatter source, so the title filename stays
+// stable even when the page title changes; a not-yet-
+// created note's path is derived from the current title.
+// A v2.10.0-layout file at the mirrored path is ignored
+// (treated as no note), never deleted.
+func loadNote(cfg Config, id noteIdentity, title string) (*noteDoc, error) {
+	dir, dirRel, err := noteDirPath(cfg, id)
 	if err != nil {
 		return nil, err
 	}
-	rel, _ := noteRelPath(id)
-	nd := &noteDoc{identity: id, path: p, rel: rel}
-	data, err := os.ReadFile(p) //nolint:gosec // path built under the notes root
+	nd := &noteDoc{identity: id, dir: dir, dirRel: dirRel}
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if os.IsNotExist(err) || isNotDir(err) {
+			nd.path = filepath.Join(dir, sanitiseNoteTitle(title, id))
+			nd.rel = filepath.Join(dirRel, filepath.Base(nd.path))
 			return nd, nil
 		}
 		return nil, err
 	}
-	nd.exists = true
-	nd.meta, nd.body = parseNoteFile(string(data))
-	if nd.meta.source == "" {
-		nd.meta.source = id.source
-		nd.meta.kind = id.kind
+	var fallback *noteDoc
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || isSnapshotFile(name) ||
+			!strings.HasSuffix(strings.ToLower(name), ".md") {
+			continue
+		}
+		p := filepath.Join(dir, name)
+		data, err := os.ReadFile(p) //nolint:gosec // under the notes root
+		if err != nil {
+			continue
+		}
+		cand := &noteDoc{
+			identity: id, dir: dir, dirRel: dirRel,
+			path: p, rel: filepath.Join(dirRel, name), exists: true,
+		}
+		cand.meta, cand.body = parseNoteFile(string(data))
+		if cand.meta.source == id.source && cand.meta.kind == id.kind {
+			return cand, nil
+		}
+		if fallback == nil {
+			fallback = cand
+		}
 	}
+	if fallback != nil && fallback.meta.source == "" {
+		// A note started by hand in the right directory.
+		fallback.meta.source = id.source
+		fallback.meta.kind = id.kind
+		return fallback, nil
+	}
+	nd.path = filepath.Join(dir, sanitiseNoteTitle(title, id))
+	nd.rel = filepath.Join(dirRel, filepath.Base(nd.path))
 	return nd, nil
+}
+
+// isNotDir reports a path component that is a file where
+// a directory was expected (a v2.10.0-layout note file
+// sitting where its directory would now go, for a parent
+// segment). Such files are ignored, not deleted.
+func isNotDir(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "not a directory")
 }
 
 // writeNoteFile writes a note atomically (tmp + rename, as
@@ -451,7 +551,7 @@ func writeNoteFile(nd *noteDoc) error {
 // path relative to the notes root.
 func ensureSnapshot(cfg Config, nd *noteDoc, sourceBody string) (string, error) {
 	hash := sourceContentHash(sourceBody)
-	rel := snapshotRelPath(nd.rel, hash)
+	rel := snapshotRelPath(nd.dirRel, hash)
 	abs := filepath.Join(notesRoot(cfg), rel)
 	if _, err := os.Stat(abs); err != nil {
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil { //nolint:gosec
@@ -514,7 +614,12 @@ func recordSourceVersion(cfg Config, nd *noteDoc, sourceBody string, snapshot bo
 
 // scanNotes reads every note's frontmatter under the notes
 // root (snapshots and the index excluded), newest-updated
-// first. Only the head of each file is read.
+// first. Only the head of each file is read. A file counts
+// as a note only in the directory layout: its parent
+// directory is the mirrored path of the identity its
+// frontmatter declares. v2.10.0-layout files (note at the
+// mirrored path itself, snapshots under snapshots/) fail
+// that check and are ignored, never deleted.
 func scanNotes(cfg Config) []*noteDoc {
 	root := notesRoot(cfg)
 	if root == "" {
@@ -535,7 +640,8 @@ func scanNotes(cfg Config) []*noteDoc {
 			}
 			return nil
 		}
-		if rel == "index.md" || !strings.HasSuffix(strings.ToLower(p), ".md") {
+		if rel == "index.md" || isSnapshotFile(info.Name()) ||
+			!strings.HasSuffix(strings.ToLower(p), ".md") {
 			return nil
 		}
 		f, err := os.Open(p) //nolint:gosec // under the notes root
@@ -546,15 +652,18 @@ func scanNotes(cfg Config) []*noteDoc {
 		n, _ := f.Read(head)
 		_ = f.Close()
 		meta, _ := parseNoteFile(string(head[:n]))
-		kind := meta.kind
 		if meta.source == "" {
-			// A hand-started note: kind from its tree.
-			if strings.HasPrefix(rel, "file"+string(os.PathSeparator)) {
-				kind = noteSourceFile
-			}
+			return nil
+		}
+		id := noteIdentity{kind: meta.kind, source: meta.source}
+		dirRel, derr := noteDirRelPath(id)
+		if derr != nil || filepath.Dir(rel) != dirRel {
+			return nil // old layout, or not where it claims
 		}
 		out = append(out, &noteDoc{
-			identity: noteIdentity{kind: kind, source: meta.source},
+			identity: id,
+			dir:      filepath.Dir(p),
+			dirRel:   dirRel,
 			path:     p,
 			rel:      rel,
 			exists:   true,
@@ -675,24 +784,49 @@ func findReattachCandidate(cfg Config, id noteIdentity, hash string) *noteDoc {
 	return nil
 }
 
-// reattachNote moves an orphaned note (and its snapshots)
-// to a new identity, updating its frontmatter source.
-// The note body and history are untouched.
+// reattachNote moves an orphaned note's whole directory
+// (note file and snapshots) to a new identity, updating
+// its frontmatter source. The note filename, body and
+// history are untouched.
 func reattachNote(cfg Config, orphan *noteDoc, id noteIdentity, title string) (*noteDoc, error) {
-	root := notesRoot(cfg)
 	// Load the full note first: the scan only read heads.
 	data, err := os.ReadFile(orphan.path) //nolint:gosec // under the notes root
 	if err != nil {
 		return nil, err
 	}
 	meta, body := parseNoteFile(string(data))
-	nd, err := loadNote(cfg, id)
+	nd, err := loadNote(cfg, id, title)
 	if err != nil {
 		return nil, err
 	}
 	if nd.exists {
 		return nil, fmt.Errorf("a note already exists for %s", id.source)
 	}
+	// Move the directory. The target may already exist as
+	// an empty or old-layout directory; move contents then.
+	if err := os.MkdirAll(filepath.Dir(nd.dir), 0o755); err != nil { //nolint:gosec
+		return nil, err
+	}
+	if _, err := os.Stat(nd.dir); os.IsNotExist(err) {
+		if err := os.Rename(orphan.dir, nd.dir); err != nil {
+			return nil, err
+		}
+	} else {
+		entries, err := os.ReadDir(orphan.dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if err := os.Rename(filepath.Join(orphan.dir, e.Name()),
+				filepath.Join(nd.dir, e.Name())); err != nil {
+				return nil, err
+			}
+		}
+		_ = os.Remove(orphan.dir)
+	}
+	// The note keeps its filename inside the new directory.
+	nd.path = filepath.Join(nd.dir, filepath.Base(orphan.path))
+	nd.rel = filepath.Join(nd.dirRel, filepath.Base(orphan.path))
 	nd.meta = meta
 	nd.body = body
 	nd.meta.source = id.source
@@ -701,33 +835,14 @@ func reattachNote(cfg Config, orphan *noteDoc, id noteIdentity, title string) (*
 		nd.meta.title = title
 	}
 	nd.meta.lastSeen = time.Now()
-	// Move snapshots to the new mirrored tree and rewrite
-	// the history paths that point into it.
-	oldSnapDir := filepath.Join(root, "snapshots",
-		strings.TrimSuffix(orphan.rel, ".md"))
-	newSnapDir := filepath.Join(root, "snapshots",
-		strings.TrimSuffix(nd.rel, ".md"))
-	if _, err := os.Stat(oldSnapDir); err == nil {
-		if err := os.MkdirAll(filepath.Dir(newSnapDir), 0o755); err != nil { //nolint:gosec
-			return nil, err
-		}
-		if err := os.Rename(oldSnapDir, newSnapDir); err != nil {
-			return nil, err
-		}
-		oldPrefix := filepath.ToSlash(filepath.Join("snapshots",
-			strings.TrimSuffix(orphan.rel, ".md"))) + "/"
-		newPrefix := filepath.ToSlash(filepath.Join("snapshots",
-			strings.TrimSuffix(nd.rel, ".md"))) + "/"
-		for i := range nd.meta.history {
-			nd.meta.history[i].snapshot = strings.Replace(
-				filepath.ToSlash(nd.meta.history[i].snapshot),
-				oldPrefix, newPrefix, 1)
-		}
+	oldPrefix := filepath.ToSlash(orphan.dirRel) + "/"
+	newPrefix := filepath.ToSlash(nd.dirRel) + "/"
+	for i := range nd.meta.history {
+		nd.meta.history[i].snapshot = strings.Replace(
+			filepath.ToSlash(nd.meta.history[i].snapshot),
+			oldPrefix, newPrefix, 1)
 	}
 	if err := writeNoteFile(nd); err != nil {
-		return nil, err
-	}
-	if err := os.Remove(orphan.path); err != nil {
 		return nil, err
 	}
 	_, _ = generateNotesIndex(cfg)
