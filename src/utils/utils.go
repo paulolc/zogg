@@ -71,6 +71,22 @@ func IsMarkdownFile(filename string) bool {
 	return false
 }
 
+var htmlExtensions = []string{".html", ".htm", ".xhtml"}
+
+// IsHTMLFile returns whether the filename has an HTML
+// extension (.html/.htm/.xhtml, any case): a local HTML
+// file opens through the same conversion route as a web
+// page (v2.9.3).
+func IsHTMLFile(filename string) bool {
+	ext := filepath.Ext(filename)
+	for _, v := range htmlExtensions {
+		if strings.EqualFold(ext, v) {
+			return true
+		}
+	}
+	return false
+}
+
 // GlamourStyleForPager is GlamourStyle as used by the TUI pager, with one
 // change: the code block's own margin is removed, so code starts at the
 // same left edge as prose (the document margin still applies to both).

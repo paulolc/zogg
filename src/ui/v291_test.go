@@ -18,21 +18,21 @@ func TestZoomFillsScreen(t *testing.T) {
 	}
 }
 
-// v2.9.1 queue: BACK reverse video, not underlined,
+// v2.9.1 queue: PREVIOUS reverse video (BACK until v2.9.3), not underlined,
 // labelled with its key.
 func TestBackButtonStyling(t *testing.T) {
 	var m pagerModel
 	out := m.backButtonText()
-	if !strings.Contains(out, revVideoOn+"< BACK"+revVideoOff+" ( ESC )") {
+	if !strings.Contains(out, revVideoOn+"< PREVIOUS"+revVideoOff+" ( ESC )") {
 		t.Errorf("label missing: %q", out)
 	}
 	if strings.Contains(out, "\x1b[4m") {
-		t.Errorf("BACK underlined: %q", out)
+		t.Errorf("PREVIOUS underlined: %q", out)
 	}
 	if !strings.Contains(out, revVideoOn) {
-		t.Errorf("BACK not reverse video: %q", out)
+		t.Errorf("PREVIOUS not reverse video: %q", out)
 	}
-	if backButtonWidth != len("< BACK ( ESC )") {
+	if backButtonWidth != len("< PREVIOUS ( ESC )") {
 		t.Errorf("width = %d", backButtonWidth)
 	}
 }

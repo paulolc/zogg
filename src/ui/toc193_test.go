@@ -193,9 +193,10 @@ func TestToc193HandleInsideUnbrokenBorder(t *testing.T) {
 	if row[pw-2] != '<' {
 		t.Errorf("middle row cell %d = %q, want the `<` one inside the border", pw-2, row[pw-2])
 	}
-	// Every other row's border cell is a border too: the
+	// Every entry row's border cell is a border too: the
 	// handle row is the only difference, and it is inside.
-	for r := 1; r < h-1; r++ {
+	// (Rows 0-2 are the box tabs since v2.9.3.)
+	for r := 3; r < h-1; r++ {
 		rr := []rune(plainOf(strings.Split(m.View(), "\n")[r]))
 		if rr[pw-1] != '│' {
 			t.Errorf("row %d border cell = %q, want │", r, rr[pw-1])

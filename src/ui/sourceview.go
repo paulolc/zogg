@@ -46,7 +46,8 @@ type savedRenderedView struct {
 // already shows its source.
 func (m *pagerModel) isCodeDocument() bool {
 	return m.remoteBase == "" && m.currentDocument.localPath != "" &&
-		!utils.IsMarkdownFile(m.currentDocument.Note)
+		!utils.IsMarkdownFile(m.currentDocument.Note) &&
+		!isHTMLPath(m.currentDocument.Note)
 }
 
 // documentSource is the current document's Markdown in

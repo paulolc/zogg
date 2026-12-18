@@ -1,18 +1,15 @@
 package main
 
-import (
-	"os"
-	"testing"
-)
+import "testing"
 
 // Tests for design B17 shell invocation detection: login-shell
 // argv0 or --shell enters shell mode; a -c command request is
-// refused in main before anything runs, whatever argv0 says —
-// sshd runs commands for a login-shell account with argv0 set
-// to the shell path, not "-zogg" (found live Dec 12, 2026).
+// extracted for deep-link validation in main (v2.9.3; refused
+// browse-only when it is not a single URL or in-root path),
+// whatever argv0 says — sshd runs commands for a login-shell
+// account with argv0 set to the shell path, not "-zogg"
+// (found live Dec 12, 2026).
 func TestShellInvocation(t *testing.T) {
-	old := os.Args
-	defer func() { os.Args = old }()
 
 	cases := []struct {
 		args           []string
@@ -29,10 +26,9 @@ func TestShellInvocation(t *testing.T) {
 		{[]string{"zogg", "-c", "scp -t ."}, false, true},
 	}
 	for _, c := range cases {
-		os.Args = c.args
-		shell, command := shellInvocation()
+		shell, _, command, _, _ := parseShellInvocation(c.args)
 		if shell != c.shell || command != c.command {
-			t.Errorf("shellInvocation(%v) = (%v, %v), want (%v, %v)",
+			t.Errorf("parseShellInvocation(%v) shell=%v command=%v, want (%v, %v)",
 				c.args, shell, command, c.shell, c.command)
 		}
 	}

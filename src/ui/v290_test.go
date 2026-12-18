@@ -26,7 +26,7 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 		t.Fatalf("h: tab=%v focus=%v", m.navTab, m.navFocus)
 	}
 	view := plainOf(m.View())
-	for _, want := range []string{"HISTORY | CONTENTS", "Forward Doc", "Title › alpha", "First Doc", "BACK"} {
+	for _, want := range []string{"│ HISTORY │ TOC │", "Forward Doc", "Title › alpha", "First Doc", "PREVIOUS"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("history view missing %q", want)
 		}
@@ -34,26 +34,27 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 	if strings.Index(view, "Forward Doc") > strings.Index(view, "First Doc") {
 		t.Error("history not newest first")
 	}
-	// Walk order: HISTORY -Left-> BACK -Right-> HISTORY
-	// -Right-> CONTENTS -Right-> body.
+	// Walk order (v2.9.3, tabs not walkable): HISTORY
+	// entries -Left-> PREVIOUS -Right-> HISTORY entries
+	// -Right-> body; Tab toggles to the TOC panel.
 	m.moveLink(dirLeft)
 	if m.navFocus != navFocusBack {
-		t.Fatalf("left from history: focus=%v, want BACK", m.navFocus)
+		t.Fatalf("left from history: focus=%v, want PREVIOUS", m.navFocus)
 	}
-	if strings.Contains(m.View(), revVideoOn+"< BACK") {
-		t.Error("BACK inverse while walk stands on it (v2.9.2: un-reversed selected)")
-	}
-	m.moveLink(dirRight)
-	if m.navFocus != navFocusHistory {
-		t.Fatalf("right from BACK: focus=%v", m.navFocus)
+	if strings.Contains(m.View(), revVideoOn+"< PREVIOUS") {
+		t.Error("PREVIOUS inverse while walk stands on it (v2.9.2: un-reversed selected)")
 	}
 	m.moveLink(dirRight)
-	if m.navFocus != navFocusContents || m.navTab != navTabContents {
-		t.Fatalf("right from history: focus=%v tab=%v", m.navFocus, m.navTab)
+	if m.navFocus != navFocusHistory || m.navTab != navTabHistory {
+		t.Fatalf("right from PREVIOUS: focus=%v tab=%v", m.navFocus, m.navTab)
 	}
 	m.moveLink(dirRight)
 	if m.navFocus != navFocusBody {
-		t.Fatalf("right from contents: focus=%v, want body", m.navFocus)
+		t.Fatalf("right from history entries: focus=%v, want body", m.navFocus)
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.navFocus != navFocusContents || m.navTab != navTabContents {
+		t.Fatalf("tab to TOC: focus=%v tab=%v", m.navFocus, m.navTab)
 	}
 	// [ ] switches tabs.
 	m, _ = m.update(tea.KeyPressMsg{Code: '[', Text: "["})

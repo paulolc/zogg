@@ -3,7 +3,6 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"time"
@@ -306,7 +305,7 @@ func (m stashModel) getVisibleMarkdowns() []*markdown {
 // alters the model.
 func (m *stashModel) openMarkdown(md *markdown) tea.Cmd {
 	m.viewState = stashStateLoadingDocument
-	cmd := loadLocalMarkdown(md)
+	cmd := loadLocalMarkdown(m.common.cfg, md)
 	return tea.Batch(cmd, m.spinner.Tick)
 }
 
@@ -841,18 +840,21 @@ func (m stashModel) populatedView() string {
 
 // COMMANDS
 
-func loadLocalMarkdown(md *markdown) tea.Cmd {
+// loadLocalMarkdown loads a local document for the pager:
+// Markdown as-is, HTML through the conversion route
+// (v2.9.3).
+func loadLocalMarkdown(cfg Config, md *markdown) tea.Cmd {
 	return func() tea.Msg {
 		if md.localPath == "" {
 			return errMsg{err: errors.New("could not load file: missing path")}
 		}
 
-		data, err := os.ReadFile(md.localPath)
+		body, err := loadLocalDocumentBody(cfg, md.localPath)
 		if err != nil {
 			log.Debug("error reading local file", "error", err)
 			return errMsg{err: err}
 		}
-		md.Body = string(data)
+		md.Body = body
 		return fetchedMarkdownMsg(md)
 	}
 }

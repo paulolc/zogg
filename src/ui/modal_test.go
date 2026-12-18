@@ -22,7 +22,7 @@ import (
 
 func TestModalBoxGeometry(t *testing.T) {
 	box := modalBox(38, "EXIT", []modalRow{"Exit Zogg?"},
-		exitButtons, 1)
+		[2]dialogButton{{"EXIT"}, {"STAY"}}, 1)
 	// Top border, blank, body, blank, three button rows,
 	// bottom border.
 	if len(box) != 8 {
@@ -92,7 +92,7 @@ func TestModalBoxGeometry(t *testing.T) {
 func TestOverlayModalCentres(t *testing.T) {
 	frame := strings.TrimSuffix(strings.Repeat(
 		strings.Repeat("x", 100)+"\n", 24), "\n")
-	box := exitModal(100, 1)
+	box := exitModal(100, 1, false)
 	out := plainOf(overlayModal(frame, 100, 24, box))
 	lines := strings.Split(out, "\n")
 	if len(lines) != 24 {
@@ -121,7 +121,7 @@ func TestOverlayModalCentres(t *testing.T) {
 		t.Errorf("short-frame box left edge = %d, want %d", got, (100-boxW)/2)
 	}
 	// Narrow terminal: the box clamps to the screen.
-	narrow := exitModal(24, 1)
+	narrow := exitModal(24, 1, false)
 	for i, line := range narrow {
 		if w := ansi.PrintableRuneWidth(line); w > 24 {
 			t.Errorf("narrow row %d width %d exceeds 24: %q", i, w,
@@ -263,9 +263,15 @@ func TestExitDialogBothModes(t *testing.T) {
 		if !m.exitDlg || cmd != nil {
 			t.Fatalf("shell=%v: q did not open the exit dialog", shell)
 		}
-		if m.exitButton != 1 {
-			t.Errorf("shell=%v: default button = %d, want STAY (1)",
-				shell, m.exitButton)
+		// STAY is the default: index 1 normally, 2 in
+		// shell mode where RESTART sits between (v2.9.3).
+		wantDefault := 1
+		if shell {
+			wantDefault = 2
+		}
+		if m.exitButton != wantDefault {
+			t.Errorf("shell=%v: default button = %d, want STAY (%d)",
+				shell, m.exitButton, wantDefault)
 		}
 		view := plainOf(m.View().Content)
 		for _, want := range []string{"EXIT", "Exit Zogg?", "STAY"} {
@@ -304,11 +310,16 @@ func TestExitDialogBothModes(t *testing.T) {
 		if _, cmd = m.Update(key('e')); cmd == nil {
 			t.Errorf("shell=%v: E did not exit", shell)
 		}
-		// Arrow to EXIT, Enter exits.
+		// Arrow to EXIT, Enter exits (Left cycles:
+		// STAY -> RESTART -> EXIT in shell mode).
 		m2, _ = m.Update(key('q'))
 		m = m2.(model)
 		m2, _ = m.Update(kLeft)
 		m = m2.(model)
+		if shell {
+			m2, _ = m.Update(kLeft)
+			m = m2.(model)
+		}
 		if m.exitButton != 0 {
 			t.Errorf("shell=%v: Left did not focus EXIT", shell)
 		}
@@ -322,7 +333,7 @@ func TestExitDialogBothModes(t *testing.T) {
 			t.Errorf("shell=%v: Ctrl+C did not open the dialog", shell)
 		}
 		// A click on STAY stays; the dialog claims the mouse.
-		box := exitModal(m.common.width, m.exitButton)
+		box := exitModal(m.common.width, m.exitButton, shell)
 		boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
 		bw := dialogButtonWidth(ansi.PrintableRuneWidth(box[0]) - 4)
 		m2, cmd = m.Update(tea.MouseClickMsg{

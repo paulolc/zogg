@@ -2969,3 +2969,60 @@ After load, an available site search shows "Site search
 is available. Press 'S' to enter search term(s)." in
 the unpopulated breadcrumb line; once breadcrumbs
 populate it disappears and returns only on reload.
+
+## v2.9.3 — local HTML, ssh deep-linking/RESTART, box tabs
+
+The Dec 17-18, 2026 queue. Local `.html`/`.htm`/`.xhtml`
+files open through the web conversion route (B3/B24:
+native by default, external converter wins, empty
+`html_converter` refuses) in the listing (patterns added),
+the Open dialog, followed links, the start document and
+the CLI print path. The converter receives the file path
+where a web load passes the final URL, so relative
+destinations stay relative and resolve against the file's
+directory; the document identity stays its path, view
+source shows the original HTML, and no site-search form is
+detected for a local file. `index.html` does not become a
+start-directory root (index.md/README.md only, unchanged).
+
+SSH deep-linking: a `-c` command request is accepted only
+as a single whitespace-free token that is an http(s) URL
+(Open-dialog sanitising; still gated by `shell_web`, so a
+deep link is not an SSRF route around the operator's web
+policy) or an existing path inside the served root
+(absolute, `~/`, or relative to the root; hidden and
+symlink-escaping paths refused by the usual servedPath
+check), with shell mode forced and the deep link winning
+over `shell_start`. Everything else — real commands, scp,
+multi-word forms, other schemes — keeps the browse-only
+refusal. The `-c` pair is stripped before cobra; a
+`--shell-root` value is captured for validation. Paths
+outside the root and `file://` URLs are refused in shell
+mode everywhere (deep link, followed link, Open dialog,
+images, history restore), audited route by route; a start
+path outside the root falls back to the root browser as a
+backstop.
+
+RESTART: the shell-mode Exit dialog is EXIT/RESTART/STAY
+(STAY default, R shortcut, click and arrow cycling);
+RESTART exits 75 (EX_TEMPFAIL), EXIT 0.
+`scripts/zogg-shell.sh` is the documented login-shell
+wrapper: a while loop passing arguments through (`--shell`
+forced), restarting on 75 and disconnecting, propagating
+the code, on anything else; `ZOGG_BIN` overrides the
+binary path. A deep-linked session restarts at its deep
+link. Deploying the wrapper as the account shell is a
+release-time operator step, not done by the code.
+
+Navbar: HISTORY and TOC are left-aligned square-corner
+box tabs sharing a wall, attached to the panel's top edge
+(the showing tab open into the panel, the other's bottom
+the panel's top border; three rows where border/title/
+empty sat, so entry geometry is unchanged). The tabs are
+not walk stops and carry no inverse/underline: `h` opens
+the history panel, Tab (and the kept `[`/`]` alias)
+toggles panels with the walk landing on the entries, tab
+clicks switch. Walk order is PREVIOUS <-> panel entries
+<-> body; Left from the body enters the showing panel.
+BACK is renamed PREVIOUS (`< PREVIOUS ( ESC )`), CONTENTS
+renamed TOC.

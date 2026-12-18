@@ -101,14 +101,16 @@ func TestPasteIntoModalInputs(t *testing.T) {
 func TestNavbarTitleUppercaseBlankLine(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
 	lines := strings.Split(m.View(), "\n")
-	// Panel rows: border, title, empty, entries.
-	if !strings.Contains(plainOf(lines[1]), "HISTORY | CONTENTS") {
-		t.Errorf("row 1 = %q, want uppercase title", plainOf(lines[1]))
+	// Panel rows since v2.9.3: box-tab tops, labels,
+	// junction, entries.
+	if !strings.HasPrefix(plainOf(lines[0]), "┌─────────┬─────┐") {
+		t.Errorf("row 0 = %q, want square-corner tab tops", plainOf(lines[0]))
 	}
-	plain2 := plainOf(lines[2])
-	if strings.TrimSpace(plain2[:m.tocPanelWidth()]) != "││" &&
-		strings.Trim(plain2[:m.tocPanelWidth()], "│ ") != "" {
-		t.Errorf("row 2 = %q, want empty line under title", plain2)
+	if !strings.HasPrefix(plainOf(lines[1]), "│ HISTORY │ TOC │") {
+		t.Errorf("row 1 = %q, want box-tab labels", plainOf(lines[1]))
+	}
+	if plain2 := plainOf(lines[2]); !strings.HasPrefix(plain2, "├─────────┘     └") {
+		t.Errorf("row 2 = %q, want tab junction with TOC open into panel", plain2)
 	}
 	if m.tocEntryAtRow(2) != -1 || m.tocEntryAtRow(3) != m.tocOffset {
 		t.Errorf("entry rows: blank=%d first=%d, want -1/%d",
@@ -146,7 +148,7 @@ func TestCornerFrame(t *testing.T) {
 }
 
 func TestDialogButtonReverseInsideOnly(t *testing.T) {
-	rows := dialogButtonRows(38, exitButtons, 1)
+	rows := dialogButtonRows(38, [2]dialogButton{{"EXIT"}, {"STAY"}}, 1)
 	// Border rows carry no reverse video at all.
 	for _, r := range []string{rows[0], rows[2]} {
 		if strings.Contains(r, revVideoOn) {

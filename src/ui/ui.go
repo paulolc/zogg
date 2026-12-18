@@ -19,8 +19,12 @@ const (
 	ellipsis             = "…"
 )
 
+// markdownExtensions are the listing's file patterns:
+// Markdown, plus local HTML (v2.9.3), which opens through
+// the web conversion route.
 var markdownExtensions = []string{
 	"*.md", "*.mdown", "*.mkdn", "*.mkd", "*.markdown",
+	"*.html", "*.htm", "*.xhtml", "*.HTML", "*.HTM", "*.XHTML",
 }
 
 // NewProgram returns a new Tea program. The returned cleanup function
@@ -65,6 +69,24 @@ func FinalLocation(final tea.Model) string {
 		return FinalLocation(m.inner)
 	}
 	return ""
+}
+
+// ExitCode is the process exit code for the final model
+// (v2.9.3): ExitRestart when the reader chose RESTART in
+// the shell-mode exit dialog, ExitDisconnect otherwise.
+// The wrapper loop (scripts/zogg-shell.sh) restarts on
+// ExitRestart and breaks — disconnecting — on anything
+// else.
+func ExitCode(final tea.Model) int {
+	switch m := final.(type) {
+	case model:
+		if m.restart {
+			return ExitRestart
+		}
+	case paintModel:
+		return ExitCode(m.inner)
+	}
+	return ExitDisconnect
 }
 
 // exitLocation computes the B20 line from the final state: the
@@ -200,11 +222,13 @@ type model struct {
 	fatalErr error
 
 	// exitDlg is the exit confirmation showing (v2.4.5):
-	// the same EXIT/STAY dialog in both modes, STAY the
-	// default. exitButton is the focused button (0 EXIT,
-	// 1 STAY).
+	// EXIT/STAY in both modes, RESTART between them in
+	// shell mode (v2.9.3), STAY the default. exitButton
+	// is the focused button index into exitButtonsFor.
+	// restart records a RESTART choice for ExitCode.
 	exitDlg    bool
 	exitButton int
+	restart    bool
 
 	// openDlg is the Open dialog (design B22), non-nil while
 	// it shows over the pager or the listing; pendingOpen is
@@ -352,13 +376,13 @@ func newModel(cfg Config, content string) tea.Model {
 					m.pager.pendingRemoteResume = cur.Path
 					return m
 				}
-				if data, err := os.ReadFile(cur.Path); err == nil {
+				if body, err := loadLocalDocumentBody(cfg, cur.Path); err == nil {
 					cwd, _ := os.Getwd()
 					m.state = stateShowDocument
 					m.pager.currentDocument = markdown{
 						localPath: cur.Path,
 						Note:      stripAbsolutePath(cur.Path, cwd),
-						Body:      string(utils.RemoveFrontmatter(data)),
+						Body:      string(utils.RemoveFrontmatter([]byte(body))),
 					}
 					if info, err := os.Stat(cur.Path); err == nil {
 						m.pager.currentDocument.Modtime = info.ModTime()
@@ -372,6 +396,13 @@ func newModel(cfg Config, content string) tea.Model {
 
 	if path == "" && cfg.ShellMode {
 		path = cfg.ShellStartPath()
+	}
+	if cfg.ShellMode && path != "" && !cfg.servedPath(path) {
+		// Confinement (design B17; v2.9.3 deep links are
+		// validated in main, this is the backstop): a start
+		// path outside the served root never opens; the
+		// session starts at the root browser instead.
+		path = cfg.shellRoot()
 	}
 	if path == "" {
 		path = "."
@@ -426,13 +457,13 @@ func newModel(cfg Config, content string) tea.Model {
 			Note:      stripAbsolutePath(path, cwd),
 			Modtime:   info.ModTime(),
 		}
-		content, err := os.ReadFile(path)
+		content, err := loadLocalDocumentBody(cfg, path)
 		if err != nil {
 			log.Error("unable to read file", "file", path, "error", err)
 			m.fatalErr = err
 			return m
 		}
-		m.pager.currentDocument.Body = string(utils.RemoveFrontmatter(content))
+		m.pager.currentDocument.Body = string(utils.RemoveFrontmatter([]byte(content)))
 	}
 
 	return m
@@ -821,13 +852,13 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// page beneath.
 			if click, ok := msg.(tea.MouseClickMsg); ok &&
 				click.Button == tea.MouseLeft {
-				box := exitModal(m.common.width, m.exitButton)
-				switch dialogButtonAt(box, m.common.width,
-					m.common.height, click.X, click.Y) {
-				case 0:
-					return m, tea.Quit
-				case 1:
-					m.exitDlg = false
+				buttons := exitButtonsFor(m.common.cfg.ShellMode)
+				box := exitModal(m.common.width, m.exitButton,
+					m.common.cfg.ShellMode)
+				if i := dialogButtonAtN(box, m.common.width,
+					m.common.height, click.X, click.Y,
+					len(buttons)); i >= 0 {
+					return m, m.activateExitButton(i)
 				}
 			}
 			return m, nil
@@ -1033,7 +1064,8 @@ func (m model) View() tea.View {
 		// Save As modal Ctrl+C may have interrupted.
 		content = overlayModal(content, m.common.width,
 			m.common.height,
-			exitModal(m.common.width, m.exitButton))
+			exitModal(m.common.width, m.exitButton,
+				m.common.cfg.ShellMode))
 	}
 
 	v := tea.NewView(content)
@@ -1052,27 +1084,48 @@ func (m model) View() tea.View {
 // STAY focused — the safe default in both modes.
 func (m *model) openExitDialog() {
 	m.exitDlg = true
-	m.exitButton = 1
+	m.exitButton = len(exitButtonsFor(m.common.cfg.ShellMode)) - 1
+}
+
+// activateExitButton performs exit-dialog button i: EXIT
+// quits (disconnect), RESTART quits with the restart
+// recorded for ExitCode, STAY closes the dialog.
+func (m *model) activateExitButton(i int) tea.Cmd {
+	switch exitButtonsFor(m.common.cfg.ShellMode)[i].label {
+	case "EXIT":
+		return tea.Quit
+	case "RESTART":
+		m.restart = true
+		return tea.Quit
+	default: // STAY
+		m.exitDlg = false
+		return nil
+	}
 }
 
 // exitDialogKey handles one key press while the exit dialog
-// shows (v2.4.5): Left/Right and Tab/Shift+Tab move between
-// EXIT and STAY, Enter activates the focused button, E/S
-// are the shortcut letters, Esc stays. Anything else — q
-// and Ctrl+C included — does nothing.
+// shows (v2.4.5): Left/Right and Tab/Shift+Tab cycle the
+// buttons, Enter activates the focused one, E/R/S are the
+// shortcut letters (R only where RESTART exists), Esc
+// stays. Anything else — q and Ctrl+C included — does
+// nothing.
 func (m *model) exitDialogKey(msg tea.KeyPressMsg) tea.Cmd {
+	buttons := exitButtonsFor(m.common.cfg.ShellMode)
 	switch msg.String() {
 	case keyEsc, "s", "S":
 		m.exitDlg = false
 	case "e", "E":
-		return tea.Quit
-	case "left", "right", "tab", "shift+tab":
-		m.exitButton = 1 - m.exitButton
-	case keyEnter:
-		if m.exitButton == 0 {
-			return tea.Quit
+		return m.activateExitButton(0)
+	case "r", "R":
+		if m.common.cfg.ShellMode {
+			return m.activateExitButton(1)
 		}
-		m.exitDlg = false
+	case "left", "shift+tab":
+		m.exitButton = (m.exitButton + len(buttons) - 1) % len(buttons)
+	case "right", "tab":
+		m.exitButton = (m.exitButton + 1) % len(buttons)
+	case keyEnter:
+		return m.activateExitButton(m.exitButton)
 	}
 	return nil
 }

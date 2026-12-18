@@ -20,9 +20,13 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 17, 2026 items, image hole/zoom frame,
-  BACK refinement, and site search message, were delivered
-  in v2.9.2 on Paulo's explicit notice the same day.)
+- (empty — the Dec 17–18, 2026 items, open local
+  HTML/XHTML files, SSH deep-linking, RESTART in the Exit
+  dialog with the wrapper script, and the navbar box tabs
+  with PREVIOUS/TOC renames, were delivered in v2.9.3 on
+  Paulo's explicit notice Dec 18, 2026. Deploying
+  `scripts/zogg-shell.sh` as the zogg account's shell on
+  lifthrasir remains an operator step with the release.)
 
 ## Contents
 
@@ -39,7 +43,8 @@ Still to be implemented:
   (Dec 17, 2026; native readability covers the case).
 - **B29 — Annotations:** local store in W3C Web
   Annotation format, optional hypothes.is sync.
-- **B31 — Markdown editor:** edit documents in zogg.
+- **B31 — Inline WYSIWYG editing:** edit Markdown in
+  place, rendered on the spot.
 - **B33 — Navbar file explorer tab:** file explorer as
   another tab in the TOC navbar.
 - **B34 — Joplin TUI client:** zogg as a terminal client
@@ -225,27 +230,34 @@ direction and conflict handling.
 
 ### B30 — Navbar browse history tab
 
-Status: implemented in v2.9.0 (Dec 17, 2026).
-Tabs `CONTENTS | HISTORY` across navbar top, click or
-`[`/`]` switches; **`h` opens history** (Paulo). Tabs are
-walkable links in the navbar walk (Paulo, Dec 17, 2026).
-**BACK button** top-left edge, above navbar, same line as
-breadcrumbs, walkable link, standing left of navbar tabs
-(Paulo, Dec 17, 2026). Left-to-right walk order: BACK
-<-> HISTORY tab (up/down navigates history) <-> CONTENTS
-tab (up/down navigates TOC) <-> document body. Entries
-newest first, current stop marked, forward stops dimmed.
-Label title, fallback path/URL basename; anchor stops
-`title › heading`. Enter/click jumps restoring
-scroll/selection/folds. Shell/ephemeral: session history.
+Status: implemented in v2.9.0 (Dec 17, 2026); reworked
+v2.9.3 (Dec 18, 2026): tabs are left-aligned
+square-corner box tabs attached to the panel, renamed
+HISTORY/TOC, no longer walkable — `h` opens the history
+panel, Tab toggles panels; BACK renamed PREVIOUS; walk
+order PREVIOUS <-> panel entries <-> document body.
+Original v2.9.0 form: tabs `CONTENTS | HISTORY` across
+navbar top, click or `[`/`]` switches; **`h` opens
+history** (Paulo). Tabs were walkable links in the navbar
+walk (Paulo, Dec 17, 2026). **BACK button** top-left
+edge, above navbar, same line as breadcrumbs, walkable
+link, standing left of navbar tabs (Paulo, Dec 17,
+2026). Entries newest first, current stop marked,
+forward stops dimmed. Label title, fallback path/URL
+basename; anchor stops `title › heading`. Enter/click
+jumps restoring scroll/selection/folds.
+Shell/ephemeral: session history.
 
 ### B31 — Markdown editor
 
 Status: registered Dec 17, 2026, undesigned; grill before
-building. Edit Markdown documents inside zogg. Open:
-source editing vs rendered editing, keybindings (vim?),
-save/write-back rules, shell mode read-only, remote
-documents, undo, syntax highlighting, live preview.
+building. **Inline editing, WYSIWYG approximation**
+(Paulo, Dec 17, 2026): not a separate editor — edit/write
+Markdown in place and it renders on the spot. Open:
+cursor/block model, raw syntax visibility at cursor,
+keybindings (vim?), save/write-back rules, shell mode
+read-only, remote documents, undo, structural edits
+(headings, lists, tables, links).
 
 ### B32 — Site search
 

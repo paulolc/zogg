@@ -27,6 +27,18 @@ import (
 // session_persistence): concurrent ssh users share the one
 // account, so each session's stack lives in RAM unless the
 // account config explicitly selects disk.
+//
+// v2.9.3: ssh deep-linking — a `-c` command request is
+// accepted only when it is a single http(s) URL (still
+// subject to shell_web) or a path inside the served root,
+// with shell mode forced; everything else keeps the
+// browse-only refusal. Paths outside the served root and
+// file:// URLs are refused everywhere in shell mode: deep
+// links, followed links, and the Open dialog alike. The
+// Exit dialog gains RESTART in shell mode, with a distinct
+// exit code the wrapper loop (scripts/zogg-shell.sh)
+// restarts on, picking up a new binary without dropping
+// the ssh connection.
 
 // shellRoot resolves the confinement root: shell_root from
 // the configuration, defaulting to the user's home directory.
@@ -107,4 +119,66 @@ func (c Config) ShellStartPath() string {
 // when shell_web enables it (default off).
 func (c Config) webAllowed() bool {
 	return !c.ShellMode || c.ShellWeb
+}
+
+// Exit codes for shell mode (v2.9.3): EXIT disconnects
+// with ExitDisconnect; RESTART leaves with ExitRestart
+// and the wrapper loop (scripts/zogg-shell.sh) runs zogg
+// again — a new binary if one was installed meanwhile.
+// 75 is EX_TEMPFAIL (sysexits.h), the conventional
+// "try again" code; the wrapper hardcodes it, keep the
+// two in sync.
+const (
+	ExitDisconnect = 0
+	ExitRestart    = 75
+)
+
+// DeepLinkTarget validates an ssh `-c` command string as
+// a deep link (v2.9.3): exactly one whitespace-free token
+// that is either a single http(s) URL — loaded only when
+// shell_web allows web fetching, as any web load in shell
+// mode — or a path (absolute, ~/-relative, or relative to
+// the served root) naming an existing file or directory
+// inside the served root. Everything else — a real
+// command, several words, another scheme (file:// above
+// all), a path outside the root or hidden within it, a
+// path that does not exist — is refused, with the reason
+// for the refusal message. cfg must carry ShellMode and
+// the shell root/web settings; the returned target is
+// the URL or the absolute path to open.
+func DeepLinkTarget(cfg Config, command string) (target, reason string) {
+	const browseOnly = "this account is browse-only; command execution is not available"
+	arg := strings.TrimSpace(command)
+	if arg == "" || strings.ContainsAny(arg, " \t\r\n'\"\x60") {
+		return "", browseOnly
+	}
+	if schemeRe.MatchString(arg) {
+		// A URL: http(s) only, sanitised to the Open
+		// dialog's browser limits. file:// and every
+		// other scheme keep the browse-only refusal.
+		if err := sanitizeOpenURL(arg); err != nil {
+			return "", browseOnly
+		}
+		if !cfg.webAllowed() {
+			return "", "web fetching is disabled in shell mode"
+		}
+		return arg, ""
+	}
+	path := arg
+	if strings.HasPrefix(path, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = filepath.Join(home, path[2:])
+		}
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(cfg.shellRoot(), path)
+	}
+	path = filepath.Clean(path)
+	if !cfg.servedPath(path) {
+		return "", browseOnly
+	}
+	if _, err := os.Stat(path); err != nil {
+		return "", browseOnly
+	}
+	return path, ""
 }

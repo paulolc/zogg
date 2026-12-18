@@ -20,7 +20,10 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
 - Opens a file, a directory (file listing), a URL, or piped Markdown.
   With no argument it resumes the previous session, history included;
   a start directory's `index.md` (else `README.md`) loads as the
-  history root. `r`, F5 or Ctrl+R reloads the document.
+  history root. `r`, F5 or Ctrl+R reloads the document. Local
+  `.html`/`.htm`/`.xhtml` files — in the listing, the Open dialog, a
+  followed link, or as the argument — open through the same HTML
+  conversion route as web pages; view source shows the original HTML.
 - Links are first-class: inline, reference, autolink, implicit
   (filesystem-derived), reference-definition and wikilinks
   (`[[target]]`, `[[target|display]]`, `[[target#heading]]`,
@@ -31,11 +34,12 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   to Markdown natively (readability extraction, no external tools),
   or by an external converter command you configure.
 - A table-of-contents side panel tracks the visible section and is
-  itself walkable; it carries HISTORY | CONTENTS tabs (`h` opens
-  history, `[`/`]` switch, entries newest first with the current
-  stop marked) and a walkable BACK button at the top-left on the
-  breadcrumb line — walk order BACK <-> HISTORY <-> CONTENTS <->
-  document body. A breadcrumb bar at the top shows the heading
+  itself walkable; it carries HISTORY and TOC box tabs attached to
+  its top edge (`h` opens the history panel, Tab toggles between
+  the panels — the tabs themselves are not walk stops — entries
+  newest first with the current stop marked) and a walkable
+  PREVIOUS button at the top-left on the breadcrumb line — walk
+  order PREVIOUS <-> panel entries <-> document body. A breadcrumb bar at the top shows the heading
   chain governing the visible text, nearest heading first
   (`breadcrumb: false` disables it). Esc in the file listing
   returns to the last open document.
@@ -133,16 +137,19 @@ variables are honoured as a fallback for their `ZOGG_` spellings in
 
 zogg can be a user's login shell under the system sshd: logging in
 lands directly in the browser over a confined root — browse and read,
-nothing else — and exiting asks `Exit Zogg?` (the same EXIT/STAY
-dialog as normal mode). There is no built-in
+nothing else — and exiting asks `Exit Zogg?` (EXIT/STAY as in normal
+mode, plus RESTART; see below). There is no built-in
 SSH server and no anonymous access; sshd does transport and
 authentication.
 
 Three equivalent setups:
 
 ```bash
-# 1. As the login shell (add zogg's path to /etc/shells first):
-sudo useradd -m -s /usr/local/bin/zogg reader
+# 1. As the login shell, via the restart wrapper (add its path
+#    to /etc/shells first):
+sudo install -m 0755 scripts/zogg-shell.sh /usr/local/bin/zogg-shell
+echo /usr/local/bin/zogg-shell | sudo tee -a /etc/shells
+sudo useradd -m -s /usr/local/bin/zogg-shell reader
 
 # 2. sshd ForceCommand, in /etc/ssh/sshd_config:
 #    Match User reader
@@ -158,8 +165,23 @@ checked, hidden files are not shown), the editor and Save As are
 disabled, OS-opener hand-offs are inert, external renderers are off
 unless `shell_renderers: true`, and web fetching is off unless
 `shell_web: true`. `shell_start` names a document to open on login
-instead of the file listing. A command request (`ssh reader@host
-<command>`, scp) is refused: the account is browse-only. History is
+instead of the file listing. Paths outside the served root and
+`file://` URLs are refused everywhere — deep links, followed links
+and the Open dialog alike.
+
+A command request is a deep link or nothing: `ssh reader@host
+https://example.com/page` or `ssh reader@host docs/page.md` (a
+single http(s) URL — still subject to `shell_web` — or a path
+inside the served root, relative to it or absolute) opens zogg
+there, shell mode forced; anything else (`ssh reader@host ls`,
+scp, rsync) is refused: the account is browse-only.
+
+The Exit dialog's RESTART button (shell mode only) leaves with
+exit code 75; the wrapper script (`scripts/zogg-shell.sh`, setup 1
+above) loops on that code and disconnects on any other, so a newly
+installed binary is picked up without dropping the ssh connection.
+EXIT disconnects with code 0. Without the wrapper, RESTART simply
+exits 75. History is
 ephemeral by default in shell mode (`session_persistence` above):
 concurrent ssh users share the one account, so each session's stack
 lives in RAM and is discarded at exit unless the account config

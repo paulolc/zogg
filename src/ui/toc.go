@@ -143,11 +143,9 @@ const (
 	tocPressBlank
 	tocPressDismiss
 	tocPressHandle
-	// tocPressTitle is a press on the panel's "Table of
-	// Contents" title row (v2.1.0): claimed, and a no-op —
-	// the title is not empty area, so it does not collapse
-	// the panel.
-	tocPressTitle
+	// tocPressTab is a press on a HISTORY/TOC box tab
+	// (v2.9.3): claimed; the release switches panels.
+	tocPressTab
 )
 
 // tocMinMargin resolves the panel's default-open threshold:
@@ -249,9 +247,10 @@ func (m *pagerModel) panelHeight() int {
 }
 
 // tocVisibleRows is the number of entry rows the open panel
-// shows: the panel's height minus the box's top and bottom
-// borders, the title row, the empty row under it (v2.4.6),
-// and the padding row inside the bottom border (v1.9.1). A panel
+// shows: the panel's height minus the three box-tab rows
+// (v2.9.3; top border, title and empty row before), the
+// padding row inside the bottom border (v1.9.1) and the
+// bottom border. A panel
 // too narrow for a box (under 5 cells) shows entries on every
 // row instead.
 func (m *pagerModel) tocVisibleRows() int {
@@ -487,6 +486,18 @@ func (m *pagerModel) enterTocPanel() {
 		m.openHistoryTab()
 		return
 	}
+	if m.tocOpen() && m.navTab == navTabHistory && len(m.hist) > 0 {
+		// The HISTORY panel is showing: the walk enters
+		// it, on the current stop (v2.9.3 — Left no
+		// longer flips panels; Tab does).
+		m.tocSavedSel = m.selIdx
+		m.selIdx = -1
+		m.navFocus = navFocusHistory
+		m.tocSel = len(m.hist) - 1 - m.histIdx
+		m.clampNavOffset()
+		m.refreshContent()
+		return
+	}
 	m.navTab = navTabContents
 	m.navFocus = navFocusContents
 	m.tocSavedSel = m.selIdx
@@ -540,7 +551,7 @@ func (m *pagerModel) tocHandleAt(x, y int) bool {
 	}
 	h := m.panelHeight()
 	pw := m.tocPanelWidth()
-	return pw >= 5 && x == pw-2 && y == h/2 && y != 0 && y != h-1
+	return pw >= 5 && x == pw-2 && y == h/2 && y > 2 && y != h-1
 }
 
 // dismissTocPanel collapses the panel as a non-navigating
@@ -562,7 +573,7 @@ func (m *pagerModel) dismissTocPanel() {
 func (m *pagerModel) tocEntryAtRow(y int) int {
 	erow := y
 	if m.tocPanelWidth() >= 5 {
-		erow = y - 3 // top border, title row, empty row (v2.4.6)
+		erow = y - 3 // the three box-tab rows (v2.9.3)
 	}
 	if erow < 0 || erow >= m.tocVisibleRows() {
 		return -1
@@ -587,9 +598,9 @@ func (m *pagerModel) tocPressAt(x, y int) bool {
 		switch {
 		case m.tocHandleAt(x, y):
 			m.tocPress = tocPressHandle
-		case m.tocPanelWidth() >= 5 && y == 1 && x > 0 && x < m.tocPanelWidth()-1:
-			// The title row (v2.1.0): claimed, a no-op.
-			m.tocPress = tocPressTitle
+		case m.tocPanelWidth() >= 5 && y <= 1 && m.navTabAtX(x, m.tocPanelWidth()) >= 0:
+			// A box tab (v2.9.3): claimed; release switches.
+			m.tocPress = tocPressTab
 		case m.tocPanelWidth() >= 5 && (x == 0 || x == m.tocPanelWidth()-1):
 			// The box's border columns are empty area even
 			// on an entry's row (v1.9.2); the entry's row
@@ -659,8 +670,8 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 	case tocPressDismiss:
 		m.collapseTocPanel()
 		return nil, true
-	case tocPressTitle:
-		// The tab row (design B30): a click switches tab.
+	case tocPressTab:
+		// A box tab (design B30): a click switches panel.
 		if tab := m.navTabAtX(x, m.tocPanelWidth()); tab >= 0 {
 			m.tocSavedSel = m.selIdx
 			m.selIdx = -1
@@ -694,8 +705,9 @@ const (
 	tocCurrentHoverOn = "\x1b[1m\x1b[4m"
 	tocStyleOff       = "\x1b[0m"
 	tocHandleStyleOn  = "\x1b[1m"
-	// The title is bold in the default terminal colour
-	// (v2.4.5; white bold before), centred in its row.
+	// The showing tab's label is bold in the default
+	// terminal colour (v2.4.5 title style, now the
+	// active box tab's, v2.9.3).
 	tocTitleStyleOn = "\x1b[1m"
 )
 
@@ -787,21 +799,14 @@ func (m pagerModel) tocBoxRow(row, h, pw int) string {
 	}
 	inner := max(0, pw-2)
 	switch {
-	case row == 0:
-		return "\x1b[0m┌" + strings.Repeat("─", inner) + "┐\x1b[0m"
+	case row <= 2 && row < h-1:
+		// The HISTORY/TOC box tabs attached to the
+		// panel's top edge (v2.9.3): tab tops, labels,
+		// and the junction row that is the panel's top
+		// border. Entries start at row 3, as before.
+		return "\x1b[0m" + m.navTabBoxRow(row, pw) + "\x1b[0m"
 	case row == h-1:
 		return "\x1b[0m└" + strings.Repeat("─", inner) + "┘\x1b[0m"
-	case row == 1:
-		// The "TABLE OF CONTENTS" title (v2.1.0, uppercase
-		// v2.4.6) sits in
-		// the top padding row, centred and bold in the
-		// default terminal colour (v2.4.5), truncated plainly at the box's edge;
-		// entries scroll under it. The handle cell keeps
-		// its place on the middle row.
-		return "\x1b[0m│ " + m.navTabsText(max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
-	case row == 2 && row < h-2:
-		// The empty row under the title (v2.4.6).
-		return "\x1b[0m│" + strings.Repeat(" ", inner-1) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	case row == h-2:
 		return "\x1b[0m│" + strings.Repeat(" ", inner-1) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	default:
@@ -851,25 +856,6 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 			return strings.Repeat(" ", indent) + mark + tocHoverStyleOn + text + tocStyleOff + strings.Repeat(" ", pad)
 		}
 		return plain
-	}
-}
-
-// tocTitle is the panel's title (v2.1.0).
-const tocTitle = "TABLE OF CONTENTS"
-
-// tocTitleText renders the title bold in the default
-// terminal colour (v2.4.5), centred
-// at the given width and truncated plainly when it does not
-// fit; the centring padding is unstyled.
-func tocTitleText(w int) string {
-	plain := tocTitle
-	if width := runewidth.StringWidth(plain); width > w {
-		plain = cellSlice(plain, 0, w)
-		return tocTitleStyleOn + plain + tocStyleOff
-	} else {
-		left := (w - width) / 2
-		return strings.Repeat(" ", left) + tocTitleStyleOn + plain + tocStyleOff +
-			strings.Repeat(" ", w-width-left)
 	}
 }
 

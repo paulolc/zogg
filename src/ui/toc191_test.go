@@ -252,17 +252,17 @@ func TestToc191OverlayBoxAndPadding(t *testing.T) {
 	}
 	view := strings.Split(m.View(), "\n")
 	h := m.viewport.Height()
-	if got := plainOf(view[0]); !strings.HasPrefix(got, "< BACK ( ESC )─") || !strings.Contains(got, "┐") {
-		t.Errorf("overlay line 0 = %q, want the box's top border", got)
+	if got := plainOf(view[0]); !strings.HasPrefix(got, "< PREVIOUS ( ESC )") {
+		t.Errorf("overlay line 0 = %q, want PREVIOUS over the tab tops", got)
 	}
 	if got := plainOf(view[h-1]); !strings.HasPrefix(got, "└─") || !strings.Contains(got, "┘") {
 		t.Errorf("overlay line %d = %q, want the box's bottom border", h-1, got)
 	}
-	if got := plainOf(view[1]); !strings.Contains(got, "HISTORY | CONTENTS") {
-		t.Errorf("overlay line 1 = %q, want the title row inside the box", got)
+	if got := plainOf(view[1]); !strings.HasPrefix(got, "│ HISTORY │ TOC │") {
+		t.Errorf("overlay line 1 = %q, want the box-tab labels", got)
 	}
-	if got := plainOf(view[2]); strings.Trim(got[:50], "│ ") != "" {
-		t.Errorf("overlay line 2 = %q, want the empty row under the title (v2.4.6)", got)
+	if got := plainOf(view[2]); !strings.HasPrefix(got, "├─────────┘     └") || !strings.Contains(got, "┐") {
+		t.Errorf("overlay line 2 = %q, want the tab junction / panel top border (v2.9.3)", got)
 	}
 	// The first entry sits two cells in: border + padding.
 	if got := plainOf(view[3]); !strings.HasPrefix(got, "│   Title") {

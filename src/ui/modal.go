@@ -18,9 +18,10 @@ import (
 // the dialog width, the default/focused button in reverse
 // video, shortcut letters underlined in the labels; no help
 // text in any dialog; Esc closes. The exit confirmation is
-// the same in both modes — EXIT/STAY, no quit/logoff
-// distinction (v2.4.5, superseding the shell-only logoff
-// confirmation of B17). Search (B15) stays a bottom bar.
+// EXIT/STAY in both modes — no quit/logoff distinction
+// (v2.4.5, superseding the shell-only logoff confirmation
+// of B17) — with RESTART added in shell mode (v2.9.3).
+// Search (B15) stays a bottom bar.
 //
 // The box is composited into the frame string at View time,
 // splicing rows into the painted lines the way the TOC panel
@@ -325,14 +326,23 @@ func spliceCells(line string, start, end int, text string) string {
 }
 
 // The exit dialog's buttons (v2.4.5): EXIT leaves, STAY is
-// the default. The same in shell and normal mode.
-var exitButtons = [2]dialogButton{{"EXIT"}, {"STAY"}}
+// the default. Shell mode gains RESTART between them
+// (v2.9.3): leave with ExitRestart so the wrapper loop
+// runs zogg again — a new binary without dropping the
+// ssh connection. Normal mode has no wrapper, so no
+// RESTART.
+func exitButtonsFor(shell bool) []dialogButton {
+	if shell {
+		return []dialogButton{{"EXIT"}, {"RESTART"}, {"STAY"}}
+	}
+	return []dialogButton{{"EXIT"}, {"STAY"}}
+}
 
 // exitModal renders the exit confirmation (v2.4.5): title
-// EXIT in the top border, body "Exit Zogg?", EXIT/STAY
-// buttons with focused in reverse video (STAY by default).
-func exitModal(width, focused int) []string {
+// EXIT in the top border, body "Exit Zogg?", the buttons
+// with focused in reverse video (STAY by default).
+func exitModal(width, focused int, shell bool) []string {
 	inner := modalInnerWidth(width, 38, "EXIT")
-	return modalBox(inner, "EXIT",
-		[]modalRow{"Exit Zogg?"}, exitButtons, focused)
+	return modalBoxButtons(inner, "EXIT",
+		[]modalRow{"Exit Zogg?"}, exitButtonsFor(shell), focused)
 }

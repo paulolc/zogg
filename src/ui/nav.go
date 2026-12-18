@@ -10,20 +10,24 @@ import (
 	runewidth "github.com/mattn/go-runewidth"
 )
 
-// Navbar history tab and BACK button (design B30, v2.9.0,
-// grill Dec 17, 2026): the TOC panel gains tabs —
-// HISTORY | CONTENTS across its top, walkable links,
-// click or [ ] switches, `h` opens history. History
-// entries are newest first, the current stop marked,
-// forward stops dimmed; labels are document titles
-// (fallback path/URL basename), anchor stops
-// `title › heading`. Enter/click jumps, restoring
-// scroll/selection/folds. A BACK button stands at the
-// top-left edge on the breadcrumb line, walkable, left
-// of the tabs. Walk order left-to-right: BACK <->
-// HISTORY (up/down navigates history) <-> CONTENTS
-// (up/down navigates TOC) <-> document body. Shell and
-// ephemeral modes show the session history.
+// Navbar history tab and PREVIOUS button (design B30,
+// v2.9.0, grill Dec 17, 2026; reworked v2.9.3): the
+// panel carries HISTORY and TOC tabs — left-aligned
+// square-corner box tabs attached to the panel's top
+// edge, the showing tab open into the panel. The tabs
+// themselves are not walkable (v2.9.3): `h` opens the
+// history panel, Tab toggles between the HISTORY and
+// TOC panels ([ ] kept as an alias), and a click on a
+// tab switches. History entries are newest first, the
+// current stop marked, forward stops dimmed; labels are
+// document titles (fallback path/URL basename), anchor
+// stops `title › heading`. Enter/click jumps, restoring
+// scroll/selection/folds. A PREVIOUS button stands at
+// the top-left edge on the breadcrumb line, walkable.
+// Walk order left-to-right: PREVIOUS <-> panel entries
+// (up/down navigates the showing panel) <-> document
+// body. Shell and ephemeral modes show the session
+// history.
 
 type navTabKind int
 
@@ -99,7 +103,7 @@ func (m *pagerModel) openHistoryTab() {
 	m.refreshContent()
 }
 
-// switchNavTab switches tabs ([ ] and tab clicks),
+// switchNavTab switches tabs (Tab, [ ], tab clicks),
 // landing the walk on the tab's current entry.
 func (m *pagerModel) switchNavTab(tab navTabKind) {
 	m.navTab = tab
@@ -123,6 +127,26 @@ func (m *pagerModel) switchNavTab(tab navTabKind) {
 	m.refreshContent()
 }
 
+// toggleNavTab switches between the HISTORY and TOC
+// panels (Tab, and the [ ] alias; v2.9.3): the panel
+// opens on the other tab with the walk on its current
+// entry. A tab with no entries is not toggled to.
+func (m *pagerModel) toggleNavTab() {
+	if m.navTab == navTabHistory {
+		if len(m.toc) == 0 {
+			return
+		}
+		m.tocSavedSel = m.selIdx
+		m.selIdx = -1
+		m.switchNavTab(navTabContents)
+		return
+	}
+	if len(m.hist) == 0 {
+		return
+	}
+	m.openHistoryTab()
+}
+
 func (m *pagerModel) clampNavOffset() {
 	rows := m.tocVisibleRows()
 	if maxOff := max(0, m.navEntryCount()-rows); m.tocOffset > maxOff {
@@ -141,7 +165,7 @@ func (m *pagerModel) clampNavOffset() {
 }
 
 // moveNavSelection moves the walk while it stands in the
-// navbar (BACK / HISTORY / CONTENTS), honouring the
+// navbar (PREVIOUS / panel entries), honouring the
 // left-to-right order. Always consumes.
 func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 	switch dir {
@@ -166,21 +190,28 @@ func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 			m.syncTocPanel()
 		}
 	case dirLeft:
-		switch m.navFocus {
-		case navFocusContents:
-			m.switchNavTab(navTabHistory)
-		case navFocusHistory:
-			if m.backAvailable() {
-				m.navFocus = navFocusBack
-			}
+		// The tabs are not walk stops (v2.9.3): Left
+		// from either panel's entries goes to
+		// PREVIOUS; Tab switches panels.
+		if m.navFocus != navFocusBack && m.backAvailable() {
+			m.navFocus = navFocusBack
 		}
 	case dirRight:
 		switch m.navFocus {
 		case navFocusBack:
-			m.switchNavTab(navTabHistory)
-		case navFocusHistory:
-			m.switchNavTab(navTabContents)
-		case navFocusContents:
+			// Right returns to the showing panel's
+			// entries.
+			if m.navTab == navTabHistory {
+				m.navFocus = navFocusHistory
+			} else {
+				m.navFocus = navFocusContents
+			}
+			if !m.tocOpen() {
+				m.tocOverride = tocOvrOpen
+			}
+			m.clampNavOffset()
+			m.refreshContent()
+		case navFocusHistory, navFocusContents:
 			m.leaveTocPanel()
 		}
 	}
@@ -244,54 +275,82 @@ func (m *pagerModel) historyJump(idx int) (tea.Cmd, bool) {
 	return m.openFileCmd(e.path, e.note), true
 }
 
-// navTabsText renders the HISTORY | CONTENTS tab row at
-// width w; the showing/focused tab is inverse, the other
-// underlined — both walkable links.
-func (m pagerModel) navTabsText(w int) string {
-	tab := func(label string, kind navTabKind) string {
-		focused := (kind == navTabHistory && m.navFocus == navFocusHistory) ||
-			(kind == navTabContents && m.navFocus == navFocusContents)
-		switch {
-		case focused:
-			return revVideoOn + label + revVideoOff
-		case m.navTab == kind:
-			return tocTitleStyleOn + label + tocStyleOff
-		default:
-			return "\x1b[4m" + label + "\x1b[24m"
+// The box tabs (v2.9.3): HISTORY and TOC as left-aligned
+// square-corner boxes sharing a wall, attached to the
+// panel's top edge — the showing tab's bottom is open
+// into the panel, the other tab's bottom is the panel's
+// top border. Three rows: tab tops, tab labels, and the
+// junction row that is the panel's top border. Entries
+// start below it, where they always did.
+//
+//	┌─────────┬─────┐
+//	│ HISTORY │ TOC │
+//	│         └─────┴──────┐   HISTORY showing
+//	├─────────┘     └──────┐   TOC showing
+const (
+	navTabHistoryWidth = 11 // "│ HISTORY │"
+	navTabTOCWidth     = 7  // "│ TOC │" sharing HISTORY's right wall: 6 new cells
+	navTabsWidth       = navTabHistoryWidth + navTabTOCWidth - 1
+)
+
+// navTabBoxRow renders one of the three tab rows (0 tops,
+// 1 labels, 2 junction/panel top border) at panel width
+// pw, exactly pw cells. The showing tab's label is bold;
+// the other is plain. Neither is underlined or inverse:
+// the tabs are not walk stops (v2.9.3), only clickable.
+// A panel narrower than the tabs clips them at its edge.
+func (m pagerModel) navTabBoxRow(row, pw int) string {
+	label := func(text string, kind navTabKind) string {
+		if m.navTab == kind {
+			return tocTitleStyleOn + text + tocStyleOff
 		}
+		return text
 	}
-	text := tab("HISTORY", navTabHistory) + " | " + tab("CONTENTS", navTabContents)
-	plain := "HISTORY | CONTENTS"
-	if runewidth.StringWidth(plain) > w {
-		// Narrow panel: showing tab only.
+	var plain string
+	var styled string
+	switch row {
+	case 0:
+		plain = "┌" + strings.Repeat("─", navTabHistoryWidth-2) +
+			"┬" + strings.Repeat("─", navTabTOCWidth-2) + "┐"
+		styled = plain
+	case 1:
+		plain = "│ HISTORY │ TOC │"
+		styled = "│ " + label("HISTORY", navTabHistory) +
+			" │ " + label("TOC", navTabContents) + " │"
+	default:
 		if m.navTab == navTabHistory {
-			text, plain = tab("HISTORY", navTabHistory), "HISTORY"
+			plain = "│" + strings.Repeat(" ", navTabHistoryWidth-2) +
+				"└" + strings.Repeat("─", navTabTOCWidth-2) + "┴"
 		} else {
-			text, plain = tab("CONTENTS", navTabContents), "CONTENTS"
+			plain = "├" + strings.Repeat("─", navTabHistoryWidth-2) +
+				"┘" + strings.Repeat(" ", navTabTOCWidth-2) + "└"
 		}
+		styled = plain
 	}
-	pad := w - runewidth.StringWidth(plain)
-	if pad < 0 {
-		pad = 0
+	if pw <= navTabsWidth {
+		// Clip at the panel edge; the label row's styling
+		// survives cellSlice's plain mapping only if we
+		// slice the plain form, so narrow panels show
+		// plain labels.
+		return cellSlice(plain, 0, pw) +
+			strings.Repeat(" ", max(pw-runewidth.StringWidth(plain), 0))
 	}
-	left := pad / 2
-	return strings.Repeat(" ", left) + text + strings.Repeat(" ", pad-left)
+	if row == 2 {
+		// The junction row continues as the panel's top
+		// border to its right corner.
+		return styled + strings.Repeat("─", pw-navTabsWidth-1) + "┐"
+	}
+	return styled + strings.Repeat(" ", pw-navTabsWidth)
 }
 
-// navTabAtX maps a panel x cell on the tab row to a tab,
-// or -1. Tab row layout mirrors navTabsText centring.
+// navTabAtX maps a panel x cell on a tab row to a tab,
+// or -1: HISTORY owns its box including the shared wall,
+// TOC the cells after it.
 func (m *pagerModel) navTabAtX(x, pw int) int {
-	w := max(pw-4, 0)
-	plain := "HISTORY | CONTENTS"
-	if runewidth.StringWidth(plain) > w {
-		return int(m.navTab)
-	}
-	left := (w - runewidth.StringWidth(plain)) / 2
-	rel := x - 2 - left // border + padding
 	switch {
-	case rel >= 0 && rel < len("HISTORY"):
+	case x >= 0 && x < navTabHistoryWidth:
 		return int(navTabHistory)
-	case rel >= len("HISTORY | ") && rel < len(plain):
+	case x >= navTabHistoryWidth && x < navTabsWidth:
 		return int(navTabContents)
 	}
 	return -1
@@ -328,23 +387,25 @@ func (m pagerModel) historyEntryText(erow, w int) string {
 }
 
 // backAvailable reports whether a previous history stop
-// exists; without one the BACK button is hidden (v2.9.2).
+// exists; without one the PREVIOUS button is hidden
+// (v2.9.2).
 func (m pagerModel) backAvailable() bool { return m.histIdx > 0 }
 
-// backButtonText is the BACK button on the breadcrumb
-// line (v2.9.2): "< BACK" reverse video normally,
-// un-reversed while the walk stands on it, never
-// underlined; " ( ESC )" is plain text outside the
-// button, not part of the walk/selection.
+// backButtonText is the PREVIOUS button on the
+// breadcrumb line (BACK until v2.9.3 renamed it):
+// "< PREVIOUS" reverse video normally, un-reversed
+// while the walk stands on it, never underlined;
+// " ( ESC )" is plain text outside the button, not part
+// of the walk/selection.
 func (m pagerModel) backButtonText() string {
 	if m.navFocus == navFocusBack {
-		return "< BACK ( ESC )"
+		return "< PREVIOUS ( ESC )"
 	}
-	return revVideoOn + "< BACK" + revVideoOff + " ( ESC )"
+	return revVideoOn + "< PREVIOUS" + revVideoOff + " ( ESC )"
 }
 
-const backButtonWidth = 14     // "< BACK ( ESC )" footprint
-const backButtonClickWidth = 6 // "< BACK" only
+const backButtonWidth = 18      // "< PREVIOUS ( ESC )" footprint
+const backButtonClickWidth = 10 // "< PREVIOUS" only
 
 // navEntryText dispatches entry rendering by tab.
 func (m pagerModel) navEntryText(erow, w int) string {

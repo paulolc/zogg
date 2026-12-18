@@ -63,6 +63,8 @@ var (
 	sidenotesMode    string
 	searchTemplates  map[string]string
 	shellMode        bool
+	shellDeepLink    string // validated -c target (v2.9.3)
+	processExitCode  int    // RESTART's code, from the TUI (v2.9.3)
 	shellRootFlag    string
 	shellRoot        string
 	shellWeb         bool
@@ -287,7 +289,9 @@ func execute(cmd *cobra.Command, args []string) error {
 	// PTY and no arguments; the session is the browser over
 	// the confined root, whatever was passed.
 	if shellMode {
-		return runTUI("", "")
+		// A validated deep link (v2.9.3) opens instead of
+		// the shell start/root; empty is the plain login.
+		return runTUI(shellDeepLink, "")
 	}
 	// if stdin is a pipe then use stdin for input. note that you can also
 	// explicitly use a - to read from stdin.
@@ -374,6 +378,19 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 	// strips frontmatter itself. The print path below renders
 	// the stripped form, as before.
 	raw := string(b)
+	if utils.IsHTMLFile(src.URL) {
+		// A local HTML file prints through the same
+		// conversion route as the pager (v2.9.3).
+		converted, err := ui.LoadLocalDocumentBody(ui.Config{
+			HTMLConverter:        htmlConverter,
+			HTMLConverterTimeout: htmlConvTimeout,
+		}, src.URL)
+		if err != nil {
+			return err
+		}
+		raw = converted
+		b = []byte(converted)
+	}
 	b = utils.RemoveFrontmatter(b)
 
 	// render
@@ -384,7 +401,7 @@ func executeCLI(cmd *cobra.Command, src *source, w io.Writer) error {
 		baseURL = u.String() + "/"
 	}
 
-	isCode := !utils.IsMarkdownFile(src.URL)
+	isCode := !utils.IsMarkdownFile(src.URL) && !utils.IsHTMLFile(src.URL)
 
 	// initialize glamour
 	r, err := glamour.NewTermRenderer(
@@ -522,10 +539,11 @@ func runTUI(path string, content string) error {
 				cfg.HTMLConverter = "native"
 			}
 		}
-		if content == "" && shellStart != "" {
+		if path == "" && content == "" && shellStart != "" {
 			// A configured start document wins over resume;
 			// without one, newModel resumes or falls back to
-			// the root browser.
+			// the root browser. A deep link (path set,
+			// v2.9.3) wins over both.
 			cfg.Path = cfg.ShellStartPath()
 		}
 	}
@@ -543,40 +561,102 @@ func runTUI(path string, content string) error {
 	if loc := ui.FinalLocation(finalModel); loc != "" {
 		fmt.Println(loc)
 	}
+	// RESTART in the shell-mode exit dialog (v2.9.3):
+	// main leaves with this code and the wrapper loop
+	// runs zogg again.
+	processExitCode = ui.ExitCode(finalModel)
 
 	return nil
 }
 
-// shellInvocation reports whether this process was invoked
-// as a login shell (argv0 "-zogg", as sshd execs a login
-// shell) or with --shell (ForceCommand / authorized_keys),
-// and whether it was asked to run a command (-c), which is
-// always refused (design B17): sshd runs commands for a
-// login-shell account as "<shell path> -c <command>" with
-// argv0 set to the shell path, not "-zogg", so the refusal
-// must not depend on shell-mode detection. The normal CLI
-// has no -c flag, so no legitimate invocation carries one.
-func shellInvocation() (shell, command bool) {
-	if strings.HasPrefix(filepath.Base(os.Args[0]), "-") {
+// parseShellInvocation reports whether this process was
+// invoked as a login shell (argv0 "-zogg", as sshd execs a
+// login shell) or with --shell (ForceCommand /
+// authorized_keys), and extracts a -c command request if
+// one is present. sshd runs commands for a login-shell
+// account as "<shell path> -c <command>" with argv0 set to
+// the shell path, not "-zogg", so command handling must
+// not depend on shell-mode detection. The normal CLI has
+// no -c flag, so no legitimate invocation carries one
+// except an ssh command request — which main validates as
+// a deep link (v2.9.3) or refuses browse-only. The -c
+// pair is stripped from the returned args so cobra never
+// sees it; a --shell-root value is captured for the
+// validation, which runs before flag parsing.
+func parseShellInvocation(args []string) (shell bool, command string, hasCommand bool, rest []string, rootFlag string) {
+	if len(args) == 0 {
+		return false, "", false, args, ""
+	}
+	if strings.HasPrefix(filepath.Base(args[0]), "-") {
 		shell = true
 	}
-	for _, arg := range os.Args[1:] {
-		if arg == "--shell" {
+	rest = []string{args[0]}
+	for i := 1; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--shell":
 			shell = true
-		}
-		if arg == "-c" {
-			command = true
+			rest = append(rest, arg)
+		case arg == "-c":
+			hasCommand = true
+			command = ""
+			if i+1 < len(args) {
+				command = args[i+1]
+				i++
+			}
+			// Any further words are part of the command
+			// request sshd would have quoted as one
+			// string; joining them makes the deep-link
+			// validation refuse the multi-word form.
+			for i+1 < len(args) {
+				command += " " + args[i+1]
+				i++
+			}
+		case arg == "--shell-root" && i+1 < len(args):
+			rootFlag = args[i+1]
+			rest = append(rest, arg, args[i+1])
+			i++
+		case strings.HasPrefix(arg, "--shell-root="):
+			rootFlag = strings.TrimPrefix(arg, "--shell-root=")
+			rest = append(rest, arg)
+		default:
+			rest = append(rest, arg)
 		}
 	}
-	return shell, command
+	return shell, command, hasCommand, rest, rootFlag
 }
 
 func main() {
-	if shell, command := shellInvocation(); command {
-		fmt.Fprintln(os.Stderr, "zogg: this account is browse-only; command execution is not available")
-		os.Exit(1)
+	shell, command, hasCommand, rest, rootFlag := parseShellInvocation(os.Args)
+	if rootFlag != "" {
+		shellRootFlag = rootFlag
+	}
+	if hasCommand {
+		// An ssh command request (v2.9.3): accepted only
+		// as a deep link — a single http(s) URL (subject
+		// to shell_web) or a path inside the served
+		// root — with shell mode forced. Everything
+		// else keeps the browse-only refusal (design
+		// B17): scp, rsync and shell commands included.
+		root := shellRootFlag
+		if root == "" {
+			root = viper.GetString("shell_root")
+		}
+		target, reason := ui.DeepLinkTarget(ui.Config{
+			ShellMode: true,
+			ShellRoot: root,
+			ShellWeb:  viper.GetBool("shell_web"),
+		}, command)
+		if reason != "" {
+			fmt.Fprintln(os.Stderr, "zogg: "+reason)
+			os.Exit(1)
+		}
+		shellMode = true
+		shellDeepLink = target
+		os.Args = rest
 	} else if shell {
 		shellMode = true
+		os.Args = rest
 	}
 	closer, err := setupLog()
 	if err != nil {
@@ -588,6 +668,9 @@ func main() {
 		os.Exit(1)
 	}
 	_ = closer()
+	if processExitCode != 0 {
+		os.Exit(processExitCode)
+	}
 }
 
 func init() {
@@ -616,7 +699,7 @@ func init() {
 	rootCmd.Flags().BoolVarP(&showLineNumbers, "line-numbers", "l", false, "show line numbers (TUI-mode only)")
 	rootCmd.Flags().BoolVarP(&preserveNewLines, "preserve-new-lines", "n", false, "preserve newlines in the output")
 	rootCmd.Flags().BoolVarP(&mouse, "mouse", "m", true, "mouse support (TUI-mode only)")
-	rootCmd.Flags().BoolVar(&shellMode, "shell", false, "login-shell mode: browse-only over a confined root (for sshd)")
+	rootCmd.Flags().BoolVar(&shellMode, "shell", false, "login-shell mode: browse-only over a confined root (for sshd; -c takes a single URL or in-root path deep link)")
 	rootCmd.Flags().StringVar(&shellRootFlag, "shell-root", "", "confinement root for login-shell mode (default: home directory)")
 	_ = rootCmd.Flags().MarkHidden("mouse")
 

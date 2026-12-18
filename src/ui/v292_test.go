@@ -9,32 +9,32 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// v2.9.2: BACK reverse normally, un-reversed selected,
+// v2.9.2: PREVIOUS (BACK until v2.9.3) reverse normally, un-reversed selected,
 // hidden with no previous page, ( ESC ) plain outside.
 func TestBackButtonRefinement(t *testing.T) {
 	m := renderCrumbPager(t, "# Title\n\n## Alpha\n\nText.\n", 160, 40)
 	m.hist = []histEntry{{path: "/tmp/a.md"}}
 	m.histIdx = 0
-	if strings.Contains(plainOf(m.View()), "< BACK") {
-		t.Error("BACK shown with no previous page")
+	if strings.Contains(plainOf(m.View()), "< PREVIOUS") {
+		t.Error("PREVIOUS shown with no previous page")
 	}
 	m.hist = append(m.hist, histEntry{path: m.renderedPath})
 	m.histIdx = 1
-	if !strings.Contains(m.View(), revVideoOn+"< BACK"+revVideoOff+" ( ESC )") {
-		t.Error("BACK not reverse with plain ( ESC ) outside")
+	if !strings.Contains(m.View(), revVideoOn+"< PREVIOUS"+revVideoOff+" ( ESC )") {
+		t.Error("PREVIOUS not reverse with plain ( ESC ) outside")
 	}
 	m.navFocus = navFocusBack
-	if strings.Contains(m.View(), revVideoOn+"< BACK") {
-		t.Error("BACK still reverse while selected")
+	if strings.Contains(m.View(), revVideoOn+"< PREVIOUS") {
+		t.Error("PREVIOUS still reverse while selected")
 	}
-	// Click on ( ESC ) does not press BACK; on < BACK does.
-	m.crumbPressAt(10)
+	// Click on ( ESC ) does not press PREVIOUS; on < PREVIOUS does.
+	m.crumbPressAt(12)
 	if m.crumbPressIdx == -2 {
 		t.Error("( ESC ) counted as button")
 	}
 	m.crumbPressAt(2)
 	if m.crumbPressIdx != -2 {
-		t.Error("< BACK press not claimed")
+		t.Error("< PREVIOUS press not claimed")
 	}
 }
 

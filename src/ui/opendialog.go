@@ -443,8 +443,8 @@ func (m *model) submitOpenDialog() tea.Cmd {
 		return reject("no such file: %s", input)
 	case info.IsDir():
 		return reject("%s is a directory — enter a file path", input)
-	case !utils.IsMarkdownFile(target):
-		return reject("not a Markdown file: %s", input)
+	case !utils.IsMarkdownFile(target) && !isHTMLPath(target):
+		return reject("not a Markdown or HTML file: %s", input)
 	}
 	fromStash := st.fromStash
 	m.openDlg = nil
@@ -482,7 +482,10 @@ func looksLikeHost(input string) bool {
 		return false
 	}
 	if lower := strings.ToLower(host); strings.HasSuffix(lower, ".md") ||
-		strings.HasSuffix(lower, ".markdown") {
+		strings.HasSuffix(lower, ".markdown") ||
+		strings.HasSuffix(lower, ".html") ||
+		strings.HasSuffix(lower, ".htm") ||
+		strings.HasSuffix(lower, ".xhtml") {
 		return false
 	}
 	labels := strings.Split(host, ".")

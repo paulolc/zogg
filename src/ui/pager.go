@@ -1193,7 +1193,8 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 			return m.showStatusMessage(pagerStatusMessage{"Cannot open " + link.dest, true}), true
 		}
 		info, err := os.Stat(target)
-		if err != nil || info.IsDir() || !utils.IsMarkdownFile(target) {
+		if err != nil || info.IsDir() ||
+			(!utils.IsMarkdownFile(target) && !isHTMLPath(target)) {
 			return m.showStatusMessage(pagerStatusMessage{"Cannot open " + link.dest, true}), true
 		}
 		if frag != "" {
@@ -1564,20 +1565,25 @@ func (m *pagerModel) selectFirstLinkAt(yoff int) {
 	}
 }
 
-// openFileCmd loads a local markdown file for the pager.
+// openFileCmd loads a local document for the pager:
+// Markdown as-is, HTML through the conversion route
+// (v2.9.3). A load failure reports like a failed web load
+// — status message, no navigation, a dead history stop
+// dropped — so a conversion refusal is never silent.
 func (m *pagerModel) openFileCmd(path, note string) tea.Cmd {
 	if !m.common.cfg.servedPath(path) {
 		// Confinement (design B17): history restores and
 		// follows alike stop at the root boundary.
 		return m.showStatusMessage(pagerStatusMessage{"Cannot open " + path, true})
 	}
+	cfg := m.common.cfg
 	md := markdown{localPath: path, Note: note}
 	return func() tea.Msg {
-		data, err := os.ReadFile(path)
+		body, err := loadLocalDocumentBody(cfg, path)
 		if err != nil {
-			return errMsg{err: err}
+			return webLoadFailedMsg{url: path, err: err}
 		}
-		md.Body = string(data)
+		md.Body = body
 		if info, err := os.Stat(path); err == nil {
 			md.Modtime = info.ModTime()
 		}
@@ -1787,7 +1793,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			if m.remoteBase != "" {
 				return m, m.openRemoteCmd(m.currentDocument.localPath, true)
 			}
-			return m, loadLocalMarkdown(&m.currentDocument)
+			return m, loadLocalMarkdown(m.common.cfg, &m.currentDocument)
 
 		case "?":
 			m.toggleHelp()
@@ -1803,13 +1809,11 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			m.openHistoryTab()
 			return m, nil
 
-		case "[", "]":
-			// Switch navbar tabs (design B30).
-			if m.navTab == navTabHistory {
-				m.switchNavTab(navTabContents)
-			} else {
-				m.switchNavTab(navTabHistory)
-			}
+		case "tab", "shift+tab", "[", "]":
+			// Toggle between the HISTORY and TOC
+			// panels (v2.9.3; [ ] kept as an alias).
+			// The tabs are not walk stops.
+			m.toggleNavTab()
 			return m, nil
 
 		case "t":
@@ -2145,13 +2149,13 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.remoteBase != "" {
 			return m, m.openRemoteCmd(m.currentDocument.localPath, true)
 		}
-		return m, loadLocalMarkdown(&m.currentDocument)
+		return m, loadLocalMarkdown(m.common.cfg, &m.currentDocument)
 
 	// We've finished editing the document, potentially making changes. Let's
 	// retrieve the latest version of the document so that we display
 	// up-to-date contents.
 	case editorFinishedMsg:
-		return m, loadLocalMarkdown(&m.currentDocument)
+		return m, loadLocalMarkdown(m.common.cfg, &m.currentDocument)
 
 	// We've received terminal dimensions, either for the first time or
 	// after a resize
@@ -2236,7 +2240,7 @@ func (m pagerModel) View() string {
 			x := max(m.margin, backButtonWidth+1)
 			bar = replaceCells(bar, x, x+len(msg), msg)
 		}
-		// BACK button top-left on the breadcrumb line
+		// PREVIOUS button top-left on the breadcrumb line
 		// (design B30), above the navbar tabs; hidden
 		// with no previous page (v2.9.2).
 		if m.backAvailable() {
@@ -2260,7 +2264,7 @@ func (m pagerModel) View() string {
 
 	content := b.String()
 	if !m.breadcrumbVisible() && !m.sourceView && m.backAvailable() && m.tocOpen() {
-		// No breadcrumb line: BACK stands at the
+		// No breadcrumb line: PREVIOUS stands at the
 		// top-left edge over the first row (design B30).
 		lines := strings.Split(content, "\n")
 		if len(lines) > 0 {
@@ -2421,7 +2425,7 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		// (design B15).
 		note = m.searchNote()
 	} else if m.navFocus == navFocusBack {
-		note = "BACK"
+		note = "PREVIOUS"
 	} else if m.navFocus == navFocusHistory && m.tocSel >= 0 && m.tocSel < len(m.hist) {
 		note = fmt.Sprintf("%d/%d  %s", m.tocSel+1, len(m.hist),
 			m.historyLabel(m.hist[m.histEntryAt(m.tocSel)]))
@@ -2505,8 +2509,8 @@ func (m pagerModel) helpView() (s string) {
 	s += "esc      previous page       " + "shift+→ forward" + "   " + "q       exit" + "\n"
 	s += "mouse    wheel scrolls       " + "click   follow link" + "\n"
 	s += "drag     select text         " + "y       copy selection" + "\n"
-	s += "t        toc panel           " + "h       history tab" + "\n"
-	s += "[ ]      navbar tabs         " + "shift+wheel pan sideways" + "\n"
+	s += "t        toc panel           " + "h       history panel" + "\n"
+	s += "tab      history/toc panels  " + "shift+wheel pan sideways" + "\n"
 	s += "v        view source         " + "esc      cancel loading" + "\n"
 	s += "s        save as             " + "tab      toggle save form" + "\n"
 	s += "/        search              " + "S       site search" + "\n"
@@ -2599,7 +2603,10 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	// A remote document is always Markdown — fetched Markdown, or
 	// a converter's output — whatever its URL's extension says
 	// (design B3).
-	isCode := m.remoteBase == "" && !utils.IsMarkdownFile(m.currentDocument.Note)
+	// A local HTML document's body is converted Markdown
+	// (v2.9.3), never code, whatever its extension says.
+	isCode := m.remoteBase == "" && !utils.IsMarkdownFile(m.currentDocument.Note) &&
+		!isHTMLPath(m.currentDocument.Note)
 
 	// <details> regions become ordinary Markdown — summary
 	// paragraph plus body — so the body renders as Markdown
