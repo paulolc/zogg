@@ -8,6 +8,49 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.10.0 — 2026-12-18
+
+- **B38 — Notepad sidebar:** `m` opens a right-hand notes
+  panel with a real multi-line editor (type where the box
+  is, shortcuts mute while typing, paste, click to place
+  cursor, wrap); `Esc` returns focus to the body, `m` again
+  or the collapsed `<` edge tab collapses it; width and
+  collapsed state remembered, drag border resizes; the
+  panel takes the right margin first, then the text column
+  shrinks/reflows, overlay only below a minimum width.
+  One continuous note per document/URL, autosaved
+  (saved/saving mark and note filename in the header, file
+  created on first character typed), stored centrally under
+  `~/.local/share/zogg/notes/` (`notes_dir` override) in a
+  mirrored layout — `web/<scheme>/<host>/<path>.md`,
+  `file/<absolute path>.md` — with reversible
+  percent-encoding (no collisions), query suffix as in the
+  web cache, frontmatter provenance (title, canonical
+  source — final URL exactly, query kept, fragment
+  stripped — created/updated, source hash, first/last
+  seen, hash history) and a snapshot of the source
+  Markdown as displayed, taken on note creation, citation
+  capture and changed source. Changed source flags panel
+  and index, no fork; moved file / redirected URL offers
+  reattach by content hash; deleted source keeps its note.
+  `m` with a body selection captures it as a blockquote
+  citation under the current heading breadcrumb. `M` opens
+  the generated `index.md`, newest-updated first,
+  source-missing marked. Pinned sidenotes fall back to
+  tooltips while the panel is open. Generic right-sidebar
+  container for a future B29 tab; only NOTES, no tab chrome.
+- **`shell_anonymous` config (default false):** anonymous
+  shell access is optional and off by default; set true
+  only in a shared account's config (with sshd none-auth)
+  to declare it anonymous — notes are then disabled. A
+  shell account without it is personalized: own home, own
+  notes, notes enabled.
+- **BACK/FORWARD placement correction:** the buttons stand
+  on their own row at the top-left edge, above the navbar,
+  not on the breadcrumb bar; pair left-aligned, one blank
+  cell between, only the FORWARD text right-aligned inside
+  its button; the buttons themselves never move right.
+
 ## v2.9.10 — 2026-12-18
 
 - **BACK/FORWARD alignment correction:** the pair is
