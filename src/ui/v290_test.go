@@ -26,7 +26,7 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 		t.Fatalf("h: tab=%v focus=%v", m.navTab, m.navFocus)
 	}
 	view := plainOf(m.View())
-	for _, want := range []string{"│ HISTORY │ TOC │", "Forward Doc", "Title › alpha", "First Doc", "PREVIOUS"} {
+	for _, want := range []string{"│ HISTORY │ TOC │", "Forward Doc", "Title › alpha", "First Doc", "< BACK", "FORWARD >"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("history view missing %q", want)
 		}
@@ -34,19 +34,24 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 	if strings.Index(view, "Forward Doc") > strings.Index(view, "First Doc") {
 		t.Error("history not newest first")
 	}
-	// Walk order (v2.9.3, tabs not walkable): HISTORY
-	// entries -Left-> PREVIOUS -Right-> HISTORY entries
-	// -Right-> body; Tab toggles to the TOC panel.
+	// Walk order (v2.9.8): HISTORY entries -Left->
+	// FORWARD -Left-> BACK -Right-> FORWARD -Right->
+	// HISTORY entries -Right-> body.
+	m.moveLink(dirLeft)
+	if m.navFocus != navFocusForward {
+		t.Fatalf("left from history: focus=%v, want FORWARD", m.navFocus)
+	}
 	m.moveLink(dirLeft)
 	if m.navFocus != navFocusBack {
-		t.Fatalf("left from history: focus=%v, want PREVIOUS", m.navFocus)
+		t.Fatalf("left from FORWARD: focus=%v, want BACK", m.navFocus)
 	}
-	if strings.Contains(m.View(), revVideoOn+"< PREVIOUS") {
-		t.Error("PREVIOUS inverse while walk stands on it (v2.9.2: un-reversed selected)")
+	if !strings.Contains(m.View(), "\x1b[1;7m< \x1b[4mB") {
+		t.Error("selected BACK not bold reverse (v2.9.8)")
 	}
 	m.moveLink(dirRight)
+	m.moveLink(dirRight)
 	if m.navFocus != navFocusHistory || m.navTab != navTabHistory {
-		t.Fatalf("right from PREVIOUS: focus=%v tab=%v", m.navFocus, m.navTab)
+		t.Fatalf("right from buttons: focus=%v tab=%v", m.navFocus, m.navTab)
 	}
 	m.moveLink(dirRight)
 	if m.navFocus != navFocusBody {

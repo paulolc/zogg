@@ -6,6 +6,7 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	runewidth "github.com/mattn/go-runewidth"
 	"golang.org/x/net/html"
 )
 
@@ -246,6 +247,46 @@ func (f *siteSearchForm) searchURL(query string) string {
 	q.Set(f.Param, query)
 	u.RawQuery = q.Encode()
 	return u.String()
+}
+
+// siteSearchPanelLines renders the in-page site-search
+// panel (v2.9.8): display chrome at the top of the page,
+// above the top header, inside the text body, scrolling
+// with the page — a pill search box showing the host (or
+// the last query) and the `S` message, replacing the
+// breadcrumb message. Display only: the box is a walk
+// stop that opens the `S` dialog, not an inline input.
+// GET forms only; POST-only keeps the dialog's unsupported
+// note and no panel. Returns the lines and the box stop's
+// line/columns within them, or nil.
+func (m pagerModel) siteSearchPanelLines(textWidth int) ([]string, int, int, int) {
+	f := m.siteSearch
+	if f == nil || f.Post || f.None || textWidth < 24 {
+		return nil, -1, 0, 0
+	}
+	indent := strings.Repeat(" ", m.margin)
+	inner := textWidth - 2 // between the panel borders
+	pillW := inner - 2
+	text := f.Host
+	if q := m.siteQueries[f.Host]; q != "" {
+		text = q
+	}
+	text = cellSlice(text, 0, pillW-4)
+	text += strings.Repeat(" ", max(pillW-4-runewidth.StringWidth(text), 0))
+	msg := "Press 'S' to search this site at any time."
+	msg = cellSlice(msg, 0, inner-2)
+	msg += strings.Repeat(" ", max(inner-2-runewidth.StringWidth(msg), 0))
+	title := "─ Site search "
+	lines := []string{
+		indent + "╭" + title + strings.Repeat("─", max(inner-runewidth.StringWidth(title), 0)) + "╮",
+		indent + "│ ╭" + strings.Repeat("─", pillW-2) + "╮ │",
+		indent + "│ │ " + revVideoOn + text + revVideoOff + " │ │",
+		indent + "│ ╰" + strings.Repeat("─", pillW-2) + "╯ │",
+		indent + "│ " + msg + " │",
+		indent + "╰" + strings.Repeat("─", inner) + "╯",
+		"",
+	}
+	return lines, 2, m.margin + 2, m.margin + 2 + pillW
 }
 
 // openSiteSearch opens the `S` dialog when the current

@@ -622,14 +622,13 @@ func TestViewSourceEscAndCodeDocument(t *testing.T) {
 	if cmd != nil {
 		t.Errorf("Esc leaving source view returned %T, want no navigation", cmd())
 	}
-	// A second Esc is history Previous: at the oldest stop,
-	// the listing.
+	// A second Esc opens the exit dialog (v2.9.8).
 	_, cmd = m.update(kEsc)
 	if cmd == nil {
 		t.Fatal("second Esc returned no command")
 	}
-	if _, isExit := cmd().(exitPagerMsg); !isExit {
-		t.Errorf("second Esc produced %T, want exitPagerMsg", cmd())
+	if _, isExit := cmd().(exitDialogMsg); !isExit {
+		t.Errorf("second Esc produced %T, want exitDialogMsg", cmd())
 	}
 
 	// A code document already shows its source: v is a no-op.

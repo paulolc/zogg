@@ -107,9 +107,10 @@ func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
 	// list-heavy page (v2.9.0: a Rosetta Code category
 	// rendered its intro alone, the subcategory and page
 	// lists — the page's substance — dropped): extracted
-	// text and links both under a fifth of the page's,
+	// text and links both under a third of the page's,
 	// with many links on the page, falls back to the
-	// full page minus its chrome.
+	// full page minus its chrome (thresholds generalised
+	// v2.9.8: news.ycombinator.com came up empty).
 	md := ""
 	extractedText := len(strings.TrimSpace(stripTags(articleHTML)))
 	listHeavy := false
@@ -117,12 +118,22 @@ func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
 		fullText := len(strings.TrimSpace(stripTags(string(pageHTML))))
 		fullLinks := strings.Count(string(pageHTML), "<a ")
 		extractedLinks := strings.Count(articleHTML, "<a ")
-		listHeavy = fullLinks >= 50 &&
-			extractedText*5 < fullText &&
-			extractedLinks*5 < fullLinks
+		listHeavy = fullLinks >= 20 &&
+			extractedText*3 < fullText &&
+			extractedLinks*3 < fullLinks
 	}
 	if extractedText >= 200 && !listHeavy {
 		if out, err := convert(articleHTML); err == nil {
+			md = out
+		}
+	}
+	// Whatever the extraction kept, if the converted
+	// result renders only a sliver of a substantial page
+	// (a table the converter dropped, say), drop
+	// readability and render the full page (v2.9.8).
+	if md != "" && conversionTooLittle(md, pageHTML) {
+		if out, err := convert(stripPageChrome(string(pageHTML))); err == nil &&
+			wordCount(out) > wordCount(md) {
 			md = out
 		}
 	}
@@ -472,6 +483,34 @@ func fillImageAlt(s string) string {
 		return s
 	}
 	return buf.String()
+}
+
+func wordCount(s string) int { return len(strings.Fields(s)) }
+
+// conversionTooLittle reports whether converted Markdown
+// renders only a sliver — under a quarter of the words —
+// of a substantial page (v2.9.8). A title alone from a
+// page of hundreds of words is the shape it catches
+// (news.ycombinator.com empty); an article extraction
+// that keeps its substance stays.
+func conversionTooLittle(md string, pageHTML []byte) bool {
+	pageWords := wordCount(stripTags(string(pageHTML)))
+	return pageWords >= 200 && wordCount(md)*4 < pageWords
+}
+
+// fallbackTooLittleConversion re-renders a page natively
+// when an external converter's output is a sliver of it
+// (v2.9.8), keeping the external output unless the native
+// full render carries more of the page.
+func fallbackTooLittleConversion(md, pageURL string, pageHTML []byte) string {
+	if !conversionTooLittle(md, pageHTML) {
+		return md
+	}
+	if out, err := convertHTMLNative(pageURL, pageHTML); err == nil &&
+		wordCount(out) > wordCount(md) {
+		return out
+	}
+	return md
 }
 
 // stripTags is a rough text-length probe for the readability

@@ -262,8 +262,8 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 	// Box tabs attached to the panel top, TOC showing:
 	// tops, labels, junction with TOC open into the panel.
 	lines := strings.Split(plainOf(m.View()), "\n")
-	if !strings.HasPrefix(lines[0], "< PREVIOUS (ESC)") {
-		t.Errorf("line 0 = %q, want PREVIOUS", lines[0])
+	if !strings.HasPrefix(lines[0], "< BACK") {
+		t.Errorf("line 0 = %q, want BACK", lines[0])
 	}
 	if !strings.HasPrefix(lines[1], "│ HISTORY │ TOC │") {
 		t.Errorf("line 1 = %q, want box-tab labels", lines[1])
@@ -316,13 +316,13 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 }
 
 func TestPreviousRename(t *testing.T) {
-	var m pagerModel
-	out := plainOf(m.backButtonText())
-	if out != "< PREVIOUS (ESC)" || strings.Contains(out, "BACK") {
-		t.Errorf("button = %q, want < PREVIOUS ( ESC )", out)
+	m := pagerModel{hist: []histEntry{{}, {}, {}}, histIdx: 1}
+	out := plainOf(m.navButtonsText())
+	if out != "< BACK     FORWARD >  " {
+		t.Errorf("buttons = %q, want equal-size BACK/FORWARD", out)
 	}
-	if backButtonWidth != len(out) || backButtonClickWidth != len("< PREVIOUS ") {
-		t.Errorf("widths %d/%d, want %d/%d", backButtonWidth,
-			backButtonClickWidth, len(out), len("< PREVIOUS "))
+	if m.navButtonsWidth() != len(out) {
+		t.Errorf("width %d, want %d", m.navButtonsWidth(), len(out))
 	}
+
 }

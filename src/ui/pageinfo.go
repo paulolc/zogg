@@ -204,7 +204,7 @@ func (m model) pagerPageInfo() *pageInfoState {
 	}
 	internal, external := 0, 0
 	for _, l := range links {
-		if l.kind == kindFold {
+		if l.kind == kindFold || l.kind == kindSiteSearch {
 			continue
 		}
 		if isExternalDest(l.dest, m.pager.remoteBase) {

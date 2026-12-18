@@ -233,6 +233,15 @@ func (m *pagerModel) applyFolds() {
 		}
 	}
 
+	// The in-page site-search panel (v2.9.8) stands above
+	// the document's first line as chrome: it scrolls with
+	// the page, and canonical mapping (anchors, TOC,
+	// search, folds, source) shifts past it untouched.
+	panelLines, panelStopLine, panelCStart, panelCEnd := m.siteSearchPanelLines(textWidth)
+	for _, pl := range panelLines {
+		emit(pl, -1, dispChrome, srcRange{-1, -1})
+	}
+
 	for i, line := range canonLines {
 		if hidden[i] {
 			continue
@@ -375,6 +384,18 @@ func (m *pagerModel) applyFolds() {
 			col:  col,
 		})
 	}
+	if panelStopLine >= 0 && m.siteSearch != nil {
+		links = append(links, docLink{
+			text: "Site search",
+			dest: m.siteSearch.Host,
+			kind: kindSiteSearch,
+			frags: []spanFrag{{
+				line: panelStopLine, cstart: panelCStart, cend: panelCEnd,
+			}},
+			line: panelStopLine,
+			col:  panelCStart,
+		})
+	}
 	sort.SliceStable(links, func(i, j int) bool {
 		if links[i].line != links[j].line {
 			return links[i].line < links[j].line
@@ -472,6 +493,10 @@ const (
 	dispCanon dispLineKind = iota
 	dispSep
 	dispBlank
+	// dispChrome is display-only chrome (the in-page
+	// site-search panel, v2.9.8): no canonical line, no
+	// source range, excluded from copy.
+	dispChrome
 )
 
 func setIndicatorCol(m map[int]int, line, col int) map[int]int {

@@ -43,7 +43,7 @@ func convertLocalHTML(cfg Config, path string, data []byte) (string, error) {
 		}
 		// As on the web route (v2.7.6): restore fragment
 		// links/targets an external converter stripped.
-		return restoreFragmentLinks(md, data, path), nil
+		return fallbackTooLittleConversion(restoreFragmentLinks(md, data, path), path, data), nil
 	}
 }
 

@@ -306,6 +306,44 @@ func (m *model) unloadDocument() []tea.Cmd {
 	return batch
 }
 
+// armHistoryAppend loads the saved history stack for an
+// explicit document start (v2.9.8): history is kept across
+// sessions and the loaded document appends to it, whatever
+// the resume switch says — resume only controls bare-start
+// reopening. Memory persistence reads nothing. Saved stops
+// outside the shell root are dropped, confinement as ever.
+func armHistoryAppend(m *model, cfg Config) {
+	if cfg.StateFile == "" || cfg.sessionPersistence() == "memory" {
+		return
+	}
+	sess := loadSession(cfg.StateFile)
+	if sess == nil {
+		return
+	}
+	if cfg.ShellMode {
+		kept := sess.Stops[:0]
+		newIndex := -1
+		for i, stop := range sess.Stops {
+			if !isRemoteURL(stop.Path) && !cfg.servedPath(stop.Path) {
+				continue
+			}
+			if i <= sess.Index {
+				newIndex = len(kept)
+			}
+			kept = append(kept, stop)
+		}
+		if len(kept) == 0 {
+			return
+		}
+		if newIndex < 0 {
+			newIndex = 0
+		}
+		sess.Stops, sess.Index = kept, newIndex
+	}
+	m.pager.pendingSession = sess
+	m.pager.pendingAppend = true
+}
+
 func newModel(cfg Config, content string) tea.Model {
 	common := commonModel{
 		cfg:            cfg,
@@ -347,6 +385,7 @@ func newModel(cfg Config, content string) tea.Model {
 		}
 		m.pager.currentDocument = markdown{localPath: pathPart, Note: pathPart}
 		m.pager.pendingRemoteResume = pathPart
+		armHistoryAppend(&m, cfg)
 		return m
 	}
 
@@ -446,6 +485,7 @@ func newModel(cfg Config, content string) tea.Model {
 				Body:      string(utils.RemoveFrontmatter(data)),
 				Modtime:   idxInfo.ModTime(),
 			}
+			armHistoryAppend(&m, cfg)
 			return m
 		}
 		m.state = stateShowStash
@@ -464,6 +504,7 @@ func newModel(cfg Config, content string) tea.Model {
 			return m
 		}
 		m.pager.currentDocument.Body = string(utils.RemoveFrontmatter([]byte(content)))
+		armHistoryAppend(&m, cfg)
 	}
 
 	return m
@@ -662,10 +703,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	nm, ok := next.(model)
 	if !ok {
 		return next, cmd
-	}
-	if nm.pager.siteSearchMsgArmed && len(nm.pager.crumbChain()) > 0 {
-		// Breadcrumbs populated: message gone until reload.
-		nm.pager.siteSearchMsgArmed = false
 	}
 	if len(nm.sixelPainted) > 0 ||
 		(nm.state == stateShowDocument &&
@@ -975,6 +1012,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case contentRenderedMsg:
 		m.state = stateShowDocument
+
+	case exitDialogMsg:
+		// Esc in the pager (v2.9.8) opens the exit dialog;
+		// Esc in the dialog closes it (exitDialogKey).
+		m.openExitDialog()
+		return m, nil
 
 	case exitPagerMsg:
 		// The pager's history is exhausted; return to the listing.

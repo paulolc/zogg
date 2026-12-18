@@ -251,6 +251,7 @@ func (m *pagerModel) cancelCurrentLoad() (tea.Cmd, bool) {
 		// saved session on disk is untouched (the stack was
 		// never adopted), so the next start retries it.
 		m.pendingSession = nil
+		m.pendingAppend = false
 		m.pendingRemoteResume = ""
 		return func() tea.Msg { return exitPagerMsg{} }, true
 	case m.pendingRemoteResume != "":

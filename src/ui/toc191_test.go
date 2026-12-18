@@ -252,8 +252,8 @@ func TestToc191OverlayBoxAndPadding(t *testing.T) {
 	}
 	view := strings.Split(m.View(), "\n")
 	h := m.viewport.Height()
-	if got := plainOf(view[0]); !strings.HasPrefix(got, "< PREVIOUS (ESC)") {
-		t.Errorf("overlay line 0 = %q, want PREVIOUS over the tab tops", got)
+	if got := plainOf(view[0]); !strings.HasPrefix(got, "< BACK") {
+		t.Errorf("overlay line 0 = %q, want BACK over the tab tops", got)
 	}
 	if got := plainOf(view[h-1]); !strings.HasPrefix(got, "└─") || !strings.Contains(got, "┘") {
 		t.Errorf("overlay line %d = %q, want the box's bottom border", h-1, got)
@@ -388,19 +388,18 @@ func TestToc191FollowDoesNotRestore(t *testing.T) {
 	}
 }
 
-func TestToc191MarginEscInPanelIsHistoryPrevious(t *testing.T) {
+func TestToc191MarginEscInPanelOpensExit(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
 	m, _ = m.update(kLeft) // into the panel, margin mode
 	if m.tocSel < 0 {
 		t.Fatal("left did not enter the panel")
 	}
-	// Esc in margin mode keeps its B6 meaning — history
-	// Previous, here the oldest stop: back to the listing.
+	// Esc in margin mode opens the exit dialog (v2.9.8).
 	_, cmd := m.update(kEsc)
 	if cmd == nil {
 		t.Fatal("Esc in the margin-mode panel produced no command")
 	}
-	if _, ok := cmd().(exitPagerMsg); !ok {
-		t.Errorf("Esc in the margin-mode panel produced %T, want exitPagerMsg (history Previous)", cmd())
+	if _, ok := cmd().(exitDialogMsg); !ok {
+		t.Errorf("Esc in the margin-mode panel produced %T, want exitDialogMsg", cmd())
 	}
 }

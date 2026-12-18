@@ -274,8 +274,8 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 		t.Errorf("panel height = %d, want 22 (unaffected by the blank row)", got)
 	}
 	bar := plainOf(strings.Split(m.View(), "\n")[0])
-	if strings.TrimSpace(bar) != "< PREVIOUS (ESC)" {
-		t.Errorf("bar before first heading = %q, want PREVIOUS only (v2.9.3)", bar)
+	if strings.TrimSpace(bar) != "< BACK" {
+		t.Errorf("bar before first heading = %q, want BACK only (v2.9.8)", bar)
 	}
 	// Scroll into the deep section: nearest first.
 	deep := -1
@@ -307,7 +307,7 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	offset := m.margin + m.toc[deep].indent
 	// The indent eats into the width, so the highest
 	// ancestor middle-cuts to fit the screen edge.
-	want := "< PREVIOUS (ESC)" + strings.Repeat(" ", offset-16) +
+	want := "< BACK" + strings.Repeat(" ", offset-6) +
 		"Biographical Nomenclature > Overview and Identity > Complete Gui...o Augustine"
 	if !strings.HasPrefix(bar, want) {
 		t.Errorf("bar = %q, want prefix %q", bar, want)
@@ -408,10 +408,10 @@ func TestBreadcrumbClickJumps(t *testing.T) {
 		t.Errorf("after breadcrumb click YOffset = %d, want parent heading line %d",
 			m.viewport.YOffset(), parent.line)
 	}
-	// The jump is a history stop: Esc returns.
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	// The jump is a history stop: `b` returns (v2.9.8).
+	m, _ = m.update(tea.KeyPressMsg{Code: 'b', Text: "b"})
 	if m.viewport.YOffset() != m.toc[deep].line+1 {
-		t.Errorf("Esc after breadcrumb jump: YOffset = %d, want %d",
+		t.Errorf("b after breadcrumb jump: YOffset = %d, want %d",
 			m.viewport.YOffset(), m.toc[deep].line+1)
 	}
 	// A press released off the segment does not jump.

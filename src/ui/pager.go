@@ -64,8 +64,12 @@ type (
 )
 
 // exitPagerMsg asks the top-level model to return to the file listing.
-// The pager emits it when history-back is pressed at the oldest entry.
 type exitPagerMsg struct{}
+
+// exitDialogMsg asks the top-level model to open the exit
+// dialog (v2.9.8: Esc in the pager, after the load-cancel,
+// search and source-view precedences).
+type exitDialogMsg struct{}
 
 // openDocMsg carries a document the pager opened by following a link.
 type openDocMsg struct {
@@ -155,8 +159,12 @@ type pagerModel struct {
 	pendingRestore    *histEntry
 
 	// A saved session to adopt on the first render after a resume
-	// start (design B11).
+	// start (design B11). With pendingAppend (v2.9.8) the start
+	// named a document explicitly: the saved stack loads and the
+	// loaded document appends after the saved index instead of
+	// the stack being replaced.
 	pendingSession *sessionState
+	pendingAppend  bool
 
 	// Remote documents (design B3): remoteBase is the base URL
 	// of the current document — its final URL after redirects —
@@ -301,13 +309,6 @@ type pagerModel struct {
 	siteSearch    *siteSearchForm
 	siteSearchDlg *siteSearchDialog
 	siteQueries   map[string]string
-	// siteSearchMsgArmed (v2.9.2): after load, while the
-	// breadcrumb line is unpopulated, it shows the site
-	// search message; once breadcrumbs populate it
-	// disappears and returns only on reload.
-	// siteSearchMsgPending marks an explicit reload.
-	siteSearchMsgArmed   bool
-	siteSearchMsgPending bool
 
 	watcher *fsnotify.Watcher
 }
@@ -445,8 +446,6 @@ func (m *pagerModel) unload() {
 	m.savedView = nil
 	m.saveAs = nil
 	m.siteSearchDlg = nil
-	m.siteSearchMsgArmed = false
-	m.siteSearchMsgPending = false
 	m.refreshValid = false
 	m.cleanLines = nil
 	m.search = nil // leaving clears it; the string is kept (B15)
@@ -478,29 +477,56 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 
 	if m.pendingSession != nil && (m.pendingRestore != nil ||
 		m.pendingSession.Index >= len(m.pendingSession.Stops) ||
-		m.pendingSession.Stops[m.pendingSession.Index].Path != path) {
+		(!m.pendingAppend && m.pendingSession.Stops[m.pendingSession.Index].Path != path)) {
 		// A session that cannot be adopted by this render (a
 		// history restore is already in flight, or it names a
 		// different document) is dropped, not retried on every
 		// render.
 		m.pendingSession = nil
+		m.pendingAppend = false
 	}
 	if m.pendingSession != nil {
 		// Resume start (design B11): adopt the saved history stack
 		// wholesale, and restore the current stop through the usual
-		// restore path below.
+		// restore path below. An explicit document/URL start
+		// (v2.9.8) adopts the stack up to the saved index —
+		// forward stops truncate, as on in-session navigation —
+		// and appends the loaded document, unless it is the saved
+		// current stop, which is restored without a duplicate; a
+		// fragment on it appends its own anchor stop.
 		sess := m.pendingSession
+		appendStart := m.pendingAppend
 		m.pendingSession = nil
+		m.pendingAppend = false
+		stops := sess.Stops
+		if appendStart {
+			stops = stops[:sess.Index+1]
+		}
 		m.hist = m.hist[:0]
-		for _, stop := range sess.Stops {
+		for _, stop := range stops {
 			m.hist = append(m.hist, histEntry{
 				path: stop.Path, note: stop.Note, yoff: stop.Yoff, sel: stop.Sel, hoff: stop.Hoff, anchor: stop.Anchor, anchorSlug: stop.AnchorSlug, folds: stop.Folds,
 			})
 		}
 		m.histIdx = sess.Index
-		m.trimHistory()
-		cur := m.hist[m.histIdx]
-		m.pendingRestore = &cur
+		switch {
+		case !appendStart:
+			m.trimHistory()
+			cur := m.hist[m.histIdx]
+			m.pendingRestore = &cur
+		case sameDocPath(m.hist[m.histIdx].path, path) && m.pendingAnchor == "":
+			// Reopening the saved current document: no
+			// duplicate stop; its saved position restores.
+			m.hist[m.histIdx].path = path
+			m.hist[m.histIdx].note = note
+			m.trimHistory()
+			cur := m.hist[m.histIdx]
+			m.pendingRestore = &cur
+		default:
+			m.hist = append(m.hist, histEntry{path: path, note: note, title: documentTitle(m.currentDocument)})
+			m.histIdx++
+			m.trimHistory()
+		}
 	} else if m.pendingRestore == nil && !(path == "" && m.renderedPath == "") {
 		switch {
 		case m.histIdx < 0:
@@ -693,13 +719,6 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 		// listing) starts at the top; reloads of the same document keep
 		// their scroll offset.
 		m.viewport.SetYOffset(0)
-	}
-
-	// Site search message (v2.9.2): armed on load and on
-	// explicit reload, only while breadcrumbs unpopulated.
-	if navigated || firstRender || m.siteSearchMsgPending {
-		m.siteSearchMsgArmed = m.siteSearch != nil && len(m.crumbChain()) == 0
-		m.siteSearchMsgPending = false
 	}
 
 	// The view is settled: anchor the table-of-contents panel to
@@ -1131,6 +1150,9 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 		return nil, false
 	}
 	link := m.links[m.selIdx]
+	if link.kind == kindSiteSearch {
+		return m.openSiteSearch(), true
+	}
 	if link.kind == kindNote {
 		return m.followNote(link)
 	}
@@ -1326,6 +1348,14 @@ func (m *pagerModel) handleWebLoadFailure(msg webLoadFailedMsg) tea.Cmd {
 	// as still pending. The resume branch below re-arms it
 	// when it loads the next stop.
 	m.pendingRemoteResume = ""
+	if m.pendingAppend && m.renderedPath == "" {
+		// An explicit start that failed to load (v2.9.8):
+		// the saved stack was never adopted or written, so
+		// it survives untouched on disk.
+		m.pendingSession = nil
+		m.pendingAppend = false
+		return m.showStatusMessage(pagerStatusMessage{"Cannot load " + msg.url + ": " + msg.err.Error(), true})
+	}
 	if m.pendingSession != nil && m.renderedPath == "" {
 		if cmd, ok := m.dropFailedResumeStop(msg.url); ok {
 			return cmd
@@ -1389,6 +1419,22 @@ func (m *pagerModel) dropFailedResumeStop(failedURL string) (tea.Cmd, bool) {
 		return m.openRemoteCmd(cur.Path, false), true
 	}
 	return m.openFileCmd(cur.Path, cur.Note), true
+}
+
+// sameDocPath reports whether two document identities name
+// the same document: URLs exactly, local paths by absolute
+// cleaned form, so an explicit relative start matches the
+// saved stop it reopens (v2.9.8).
+func sameDocPath(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if isRemoteURL(a) || isRemoteURL(b) {
+		return false
+	}
+	aa, errA := filepath.Abs(a)
+	bb, errB := filepath.Abs(b)
+	return errA == nil && errB == nil && aa == bb
 }
 
 func splitFragment(dest string) (string, string) {
@@ -1701,11 +1747,10 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				}
 				// In overlay mode Esc first collapses the
 				// table-of-contents panel (design B1) —
-				// dismiss-first, the standing pattern, before
-				// it can mean history Previous. When the walk
-				// is in the panel, the dismissal also restores
-				// the text selection remembered at entry
-				// (v1.9.1).
+				// dismiss-first, the standing pattern. When
+				// the walk is in the panel, the dismissal
+				// also restores the text selection
+				// remembered at entry (v1.9.1).
 				if m.tocOverlay() {
 					inPanel := m.navFocus != navFocusBody
 					m.collapseTocPanel()
@@ -1714,15 +1759,26 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 					}
 					return m, nil
 				}
-				// Esc is history Previous (design B6): one stop
-				// back, and back to the file listing at the oldest
-				// stop — the pager's status bar reads
-				// "ESC - Previous".
+				// Esc is the exit key (v2.9.8): it opens
+				// the exit dialog, and Esc in the dialog
+				// closes it. History back is `b` / the
+				// BACK button now.
+				return m, func() tea.Msg { return exitDialogMsg{} }
+			}
+		case "b":
+			if m.backAvailable() {
 				if cmd, ok := m.historyMove(-1); ok {
 					return m, cmd
 				}
-				return m, nil
 			}
+			return m, nil
+		case "f":
+			if m.forwardAvailable() {
+				if cmd, ok := m.historyMove(1); ok {
+					return m, cmd
+				}
+			}
+			return m, nil
 		case "home", "g":
 			m.viewport.GotoTop()
 		case "end", "G":
@@ -1776,7 +1832,6 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 
 		case "r", "f5", "ctrl+r":
-			m.siteSearchMsgPending = true
 			// Reloading a remote document re-fetches and
 			// re-converts it, bypassing the cache (design B3).
 			if m.remoteBase != "" {
@@ -2134,7 +2189,6 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// watcher never arms for a remote document, so this is the
 	// local path in practice; the branch is defensive.
 	case reloadMsg:
-		m.siteSearchMsgPending = true
 		if m.remoteBase != "" {
 			return m, m.openRemoteCmd(m.currentDocument.localPath, true)
 		}
@@ -2222,18 +2276,11 @@ func (m pagerModel) View() string {
 	// took; the chain starts at the text column's left edge.
 	if m.breadcrumbVisible() {
 		bar, _ := m.breadcrumbView()
-		if m.siteSearchMsgArmed && len(m.crumbChain()) == 0 {
-			// Site search message in the unpopulated
-			// breadcrumb line (v2.9.2).
-			msg := "Site search is available. Press 'S' to enter search term(s)."
-			x := max(m.margin, backButtonWidth+1)
-			bar = replaceCells(bar, x, x+len(msg), msg)
-		}
-		// PREVIOUS button top-left on the breadcrumb line
-		// (design B30), above the navbar tabs; hidden
-		// with no previous page (v2.9.2).
-		if m.backAvailable() {
-			bar = replaceCells(bar, 0, backButtonWidth, m.backButtonText())
+		// BACK/FORWARD buttons top-left on the breadcrumb
+		// line (v2.9.8), above the navbar tabs; each hidden
+		// with no stop behind it.
+		if w := m.navButtonsWidth(); w > 0 {
+			bar = replaceCells(bar, 0, w, m.navButtonsText())
 		}
 		fmt.Fprint(&b, bar+"\n")
 	}
@@ -2252,12 +2299,12 @@ func (m pagerModel) View() string {
 	}
 
 	content := b.String()
-	if !m.breadcrumbVisible() && !m.sourceView && m.backAvailable() && m.tocOpen() {
-		// No breadcrumb line: PREVIOUS stands at the
+	if !m.breadcrumbVisible() && !m.sourceView && m.navButtonsWidth() > 0 && m.tocOpen() {
+		// No breadcrumb line: the buttons stand at the
 		// top-left edge over the first row (design B30).
 		lines := strings.Split(content, "\n")
 		if len(lines) > 0 {
-			lines[0] = replaceCells(lines[0], 0, backButtonWidth, m.backButtonText())
+			lines[0] = replaceCells(lines[0], 0, m.navButtonsWidth(), m.navButtonsText())
 			content = strings.Join(lines, "\n")
 		}
 	}
@@ -2299,6 +2346,9 @@ func (m pagerModel) linkNote(logo, histHint, scrollPercent, helpNote string) str
 	}
 	if link.kind == kindImage && link.imageIdx < len(m.canonImages) {
 		dest = m.canonImages[link.imageIdx].src
+	}
+	if link.kind == kindSiteSearch {
+		dest = "enter/S: site search  " + link.dest
 	}
 	avail := m.common.width -
 		ansi.PrintableRuneWidth(logo) -
@@ -2394,7 +2444,7 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 
 	// zogg: history-navigation hint, left-anchored after the logo
 	// (design F1).
-	histHintText := " ESC - Previous "
+	histHintText := " b - Back  f - Forward "
 	if m.siteSearch != nil {
 		histHintText += "S - Site search "
 	}
@@ -2414,7 +2464,9 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		// (design B15).
 		note = m.searchNote()
 	} else if m.navFocus == navFocusBack {
-		note = "PREVIOUS"
+		note = "BACK"
+	} else if m.navFocus == navFocusForward {
+		note = "FORWARD"
 	} else if m.navFocus == navFocusHistory && m.tocSel >= 0 && m.tocSel < len(m.hist) {
 		note = fmt.Sprintf("%d/%d  %s", m.tocSel+1, len(m.hist),
 			m.historyLabel(m.hist[m.histEntryAt(m.tocSel)]))
@@ -2477,15 +2529,15 @@ func (m pagerModel) helpView() (s string) {
 		"c       copy contents",
 		"e       edit this document",
 		"r/F5    reload this document",
-		"esc     previous page (history)",
+		"esc/q   exit",
 		"q       exit",
 	}
 
 	s += "\n"
 	s += "k/↑      up                  " + col1[0] + "\n"
 	s += "j/↓      down                " + col1[1] + "\n"
-	s += "b/pgup   page up             " + col1[2] + "\n"
-	s += "f/pgdn   page down           " + col1[3] + "\n"
+	s += "pgup     page up             " + col1[2] + "\n"
+	s += "pgdn     page down           " + col1[3] + "\n"
 	s += "u        ½ page up           " + col1[4] + "\n"
 	s += "d        ½ page down         "
 
@@ -2495,7 +2547,7 @@ func (m pagerModel) helpView() (s string) {
 
 	s += "\n"
 	s += "↑↓←→    move between links   " + "enter   follow link" + "\n"
-	s += "esc      previous page       " + "shift+→ forward" + "   " + "q       exit" + "\n"
+	s += "b        back                " + "f       forward" + "   " + "esc/q   exit" + "\n"
 	s += "mouse    wheel scrolls       " + "click   follow link" + "\n"
 	s += "drag     select text         " + "y       copy selection" + "\n"
 	s += "t        toc panel           " + "h       history panel" + "\n"

@@ -3122,3 +3122,45 @@ PREVIOUS gains one reverse-video cell right of the
 word ("< PREVIOUS " reverse, un-reversed while the
 walk stands on it); the key hint beside it is now
 "(ESC)", dimmed, outside the button.
+
+## v2.9.8 — history across sessions, search panel, BACK/FORWARD
+
+The Dec 18, 2026 queue. An explicit file/URL start (or a
+directory's index/README root) no longer destroys the
+saved history: the stack loads, forward stops truncate
+after the saved index, and the loaded document appends —
+no duplicate when it is the saved current stop (its
+position restores; a fragment appends an anchor stop).
+Persistence is independent of the resume switch;
+`session_persistence: memory` still reads and writes
+nothing; piped input adds no stop and does not clobber;
+a failed explicit load leaves the saved stack untouched
+on disk.
+
+Site search gains an in-page panel: non-collapsible
+chrome at the top of the page, above the top header,
+inside the text body, scrolling with the page. It holds
+a display-only pill search box (host, or the last query)
+— a walk stop; Enter/click opens the `S` dialog — and
+the message that `S` searches at any time on the page,
+replacing the breadcrumb message. Panel lines are
+chrome: excluded from source view, copy, `/` search,
+folds, TOC/breadcrumb and page-info counts. GET forms
+only.
+
+Readability fallback generalised: extraction keeping
+under a third of a link-rich page's text and links, or
+any conversion (native or external) rendering under a
+quarter of a substantial page's words, drops to the
+full-page render — news.ycombinator.com came up empty
+(title alone) and now renders its stories.
+
+PREVIOUS becomes `< BACK` with a `FORWARD >` beside it:
+equal size, first letters underlined, reverse video
+dimmed when unselected and bold when the walk stands on
+the button, each hidden with no stop behind it. Keys
+`b`/`f`; `(ESC)` is gone — Esc is the exit key, opening
+the exit dialog, and Esc in the dialog closes it. Esc
+precedence for load-cancel, search input/active search,
+source view, status dismissal and overlay-panel
+collapse is unchanged.

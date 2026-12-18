@@ -43,6 +43,7 @@ const (
 	navFocusContents
 	navFocusHistory
 	navFocusBack
+	navFocusForward
 )
 
 // navAvailable reports whether the navbar can show at
@@ -172,7 +173,7 @@ func (m *pagerModel) clampNavOffset() {
 func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 	switch dir {
 	case dirDown, dirUp:
-		if m.navFocus == navFocusBack {
+		if m.navFocus == navFocusBack || m.navFocus == navFocusForward {
 			return true
 		}
 		delta := 1
@@ -193,14 +194,31 @@ func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 		}
 	case dirLeft:
 		// The tabs are not walk stops (v2.9.3): Left
-		// from either panel's entries goes to
-		// PREVIOUS; Tab switches panels.
-		if m.navFocus != navFocusBack && m.backAvailable() {
-			m.navFocus = navFocusBack
+		// from either panel's entries goes to the
+		// FORWARD/BACK buttons (v2.9.8); Tab switches
+		// panels.
+		switch m.navFocus {
+		case navFocusForward:
+			if m.backAvailable() {
+				m.navFocus = navFocusBack
+			}
+		case navFocusBack:
+		default:
+			if m.forwardAvailable() {
+				m.navFocus = navFocusForward
+			} else if m.backAvailable() {
+				m.navFocus = navFocusBack
+			}
 		}
 	case dirRight:
 		switch m.navFocus {
 		case navFocusBack:
+			if m.forwardAvailable() {
+				m.navFocus = navFocusForward
+				return true
+			}
+			fallthrough
+		case navFocusForward:
 			// Right returns to the showing panel's
 			// entries.
 			if m.navTab == navTabHistory {
@@ -225,6 +243,8 @@ func (m *pagerModel) followNavSelection() (tea.Cmd, bool) {
 	switch m.navFocus {
 	case navFocusBack:
 		return m.historyMove(-1)
+	case navFocusForward:
+		return m.historyMove(1)
 	case navFocusHistory:
 		idx := m.histEntryAt(m.tocSel)
 		if idx < 0 || idx >= len(m.hist) || idx == m.histIdx {
@@ -397,28 +417,77 @@ func (m pagerModel) historyEntryText(erow, w int) string {
 	}
 }
 
-// backAvailable reports whether a previous history stop
-// exists; without one the PREVIOUS button is hidden
-// (v2.9.2).
+// backAvailable / forwardAvailable report whether a
+// previous/next history stop exists; without one its
+// button is hidden (v2.9.2, v2.9.8).
 func (m pagerModel) backAvailable() bool { return m.histIdx > 0 }
-
-// backButtonText is the PREVIOUS button on the
-// breadcrumb line (BACK until v2.9.3 renamed it):
-// "< PREVIOUS " reverse video normally — one reverse
-// cell right of the word (v2.9.7) — un-reversed while
-// the walk stands on it, never underlined; "(ESC)" is
-// dim text outside the button, not part of the
-// walk/selection (v2.9.7; "( ESC )" plain before).
-func (m pagerModel) backButtonText() string {
-	esc := "\x1b[2m(ESC)\x1b[22m"
-	if m.navFocus == navFocusBack {
-		return "< PREVIOUS " + esc
-	}
-	return revVideoOn + "< PREVIOUS " + revVideoOff + esc
+func (m pagerModel) forwardAvailable() bool {
+	return m.histIdx >= 0 && m.histIdx < len(m.hist)-1
 }
 
-const backButtonWidth = 16      // "< PREVIOUS (ESC)" footprint
-const backButtonClickWidth = 11 // "< PREVIOUS " only
+// navButtonWidth is the equal footprint of the BACK and
+// FORWARD buttons (v2.9.8).
+const navButtonWidth = 11
+
+// navButtonsWidth is the shown buttons' total footprint.
+func (m pagerModel) navButtonsWidth() int {
+	w := 0
+	if m.backAvailable() {
+		w += navButtonWidth
+	}
+	if m.forwardAvailable() {
+		w += navButtonWidth
+	}
+	return w
+}
+
+// navButtonsText renders `< BACK` and `FORWARD >` at the
+// top-left of the breadcrumb line (v2.9.8, replacing
+// PREVIOUS and its `(ESC)` hint): equal size, first
+// letters — the `b`/`f` keys — underlined, reverse video
+// dimmed (faint) when not selected and bold reverse when
+// the walk stands on the button. A button with no stop
+// behind it is hidden; shown buttons pack left.
+func (m pagerModel) navButtonsText() string {
+	button := func(label string, focus navFocusKind) string {
+		// Underline the first letter of the word, after
+		// any leading "< ".
+		i := strings.IndexAny(label, "BF")
+		under := label[:i] + "\x1b[4m" + label[i:i+1] + "\x1b[24m" + label[i+1:]
+		under += strings.Repeat(" ", navButtonWidth-len(label))
+		if m.navFocus == focus {
+			return "\x1b[1;7m" + under + "\x1b[22;27m"
+		}
+		return "\x1b[2;7m" + under + "\x1b[22;27m"
+	}
+	out := ""
+	if m.backAvailable() {
+		out += button("< BACK", navFocusBack)
+	}
+	if m.forwardAvailable() {
+		out += button("FORWARD >", navFocusForward)
+	}
+	return out
+}
+
+// navButtonAtX maps a breadcrumb-line x cell to a button
+// press index: -2 BACK, -3 FORWARD, -1 neither.
+func (m pagerModel) navButtonAtX(x int) int {
+	if x < 0 {
+		return -1
+	}
+	slot := x / navButtonWidth
+	if m.backAvailable() {
+		if slot == 0 {
+			return -2
+		}
+		slot--
+	}
+	if m.forwardAvailable() && slot == 0 {
+		return -3
+	}
+	return -1
+}
 
 // navEntryText dispatches entry rendering by tab.
 func (m pagerModel) navEntryText(erow, w int) string {

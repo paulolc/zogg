@@ -46,6 +46,10 @@ const (
 	kindNote
 	// kindImage is an image placeholder stop (design B28).
 	kindImage
+	// kindSiteSearch is the in-page site-search panel's
+	// search box stop (v2.9.8): Enter/click opens the
+	// `S` dialog.
+	kindSiteSearch
 )
 
 func classifyDest(dest string) linkKind {

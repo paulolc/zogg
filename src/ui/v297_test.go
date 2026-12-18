@@ -124,21 +124,18 @@ func TestSourceSelectionOverlay(t *testing.T) {
 }
 
 func TestPreviousEscStyling297(t *testing.T) {
-	var m pagerModel
-	out := m.backButtonText()
-	want := revVideoOn + "< PREVIOUS " + revVideoOff + "\x1b[2m(ESC)\x1b[22m"
-	if out != want {
-		t.Errorf("button = %q, want %q", out, want)
+	m := pagerModel{hist: []histEntry{{}, {}}, histIdx: 1}
+	out := m.navButtonsText()
+	if !strings.Contains(out, "\x1b[2;7m< \x1b[4mB\x1b[24mACK") {
+		t.Errorf("unselected BACK not dimmed reverse: %q", out)
 	}
 	m.navFocus = navFocusBack
-	out = m.backButtonText()
-	if strings.Contains(out, revVideoOn) {
-		t.Errorf("selected PREVIOUS still reverse: %q", out)
+	out = m.navButtonsText()
+	if !strings.Contains(out, "\x1b[1;7m< \x1b[4mB") {
+		t.Errorf("selected BACK not bold reverse: %q", out)
 	}
-	if !strings.Contains(out, "< PREVIOUS "+"\x1b[2m(ESC)\x1b[22m") {
-		t.Errorf("selected button = %q", out)
+	if strings.Contains(out, "(ESC)") {
+		t.Errorf("(ESC) remains: %q", out)
 	}
-	if backButtonWidth != 16 || backButtonClickWidth != 11 {
-		t.Errorf("widths %d/%d, want 16/11", backButtonWidth, backButtonClickWidth)
-	}
+
 }

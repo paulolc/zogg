@@ -9,32 +9,33 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// v2.9.2: PREVIOUS (BACK until v2.9.3) reverse normally, un-reversed selected,
-// hidden with no previous page, ( ESC ) plain outside.
+// BACK/FORWARD (v2.9.8): hidden with no stop behind
+// them, dimmed reverse unselected, bold reverse selected.
 func TestBackButtonRefinement(t *testing.T) {
 	m := renderCrumbPager(t, "# Title\n\n## Alpha\n\nText.\n", 160, 40)
 	m.hist = []histEntry{{path: "/tmp/a.md"}}
 	m.histIdx = 0
-	if strings.Contains(plainOf(m.View()), "< PREVIOUS") {
-		t.Error("PREVIOUS shown with no previous page")
+	if strings.Contains(plainOf(m.View()), "< BACK") ||
+		strings.Contains(plainOf(m.View()), "FORWARD >") {
+		t.Error("button shown with no stop behind it")
 	}
-	m.hist = append(m.hist, histEntry{path: m.renderedPath})
+	m.hist = append(m.hist, histEntry{path: m.renderedPath}, histEntry{path: "/tmp/c.md"})
 	m.histIdx = 1
-	if !strings.Contains(m.View(), revVideoOn+"< PREVIOUS "+revVideoOff+"\x1b[2m(ESC)\x1b[22m") {
-		t.Error("PREVIOUS not reverse with plain ( ESC ) outside")
+	if !strings.Contains(m.View(), "\x1b[2;7m< \x1b[4mB") ||
+		!strings.Contains(m.View(), "\x1b[2;7m\x1b[4mF") {
+		t.Error("buttons not dimmed reverse unselected")
 	}
 	m.navFocus = navFocusBack
-	if strings.Contains(m.View(), revVideoOn+"< PREVIOUS") {
-		t.Error("PREVIOUS still reverse while selected")
-	}
-	// Click on ( ESC ) does not press PREVIOUS; on < PREVIOUS does.
-	m.crumbPressAt(12)
-	if m.crumbPressIdx == -2 {
-		t.Error("( ESC ) counted as button")
+	if !strings.Contains(m.View(), "\x1b[1;7m< \x1b[4mB") {
+		t.Error("selected BACK not bold reverse")
 	}
 	m.crumbPressAt(2)
 	if m.crumbPressIdx != -2 {
-		t.Error("< PREVIOUS press not claimed")
+		t.Error("< BACK press not claimed")
+	}
+	m.crumbPressAt(navButtonWidth + 2)
+	if m.crumbPressIdx != -3 {
+		t.Error("FORWARD > press not claimed")
 	}
 }
 
@@ -108,45 +109,16 @@ func TestZoomFrameAndHoleHeal(t *testing.T) {
 	}
 }
 
-// v2.9.2: site search message in unpopulated breadcrumb
-// line after load; gone once breadcrumbs populate; back
-// only on reload.
+// Site-search message lives in the in-page panel
+// (v2.9.8), not the breadcrumb line.
 func TestSiteSearchBreadcrumbMessage(t *testing.T) {
-	body := "# Title\n\n" + strings.Repeat("para\n\n", 30) + "## Alpha\n\n" + strings.Repeat("more\n\n", 30)
-	m := renderCrumbPager(t, body, 160, 40)
+	m := renderCrumbPager(t, "# Title\n\nText.\n", 160, 40)
 	m.siteSearch = &siteSearchForm{Host: "example.com"}
-	m.siteSearchMsgArmed = true
-	msg := "Site search is available. Press 'S' to enter search term(s)."
-	if !strings.Contains(plainOf(m.View()), msg) {
-		t.Fatalf("message missing at top:\n%s", plainOf(m.View()))
+	m.applyFolds()
+	if !strings.Contains(plainOf(m.cleanContent), "Press 'S' to search this site") {
+		t.Fatalf("panel message missing:\n%s", plainOf(m.cleanContent))
 	}
-	// Scroll so breadcrumbs populate; root latch clears it.
-	root := newModel(m.common.cfg, "").(model)
-	root.common = m.common
-	root.state = stateShowDocument
-	root.pager = m
-	root.pager.viewport.SetYOffset(len(root.pager.cleanLines) - 5)
-	if len(root.pager.crumbChain()) == 0 {
-		t.Fatal("fixture: breadcrumbs not populated at bottom")
-	}
-	next, _ := root.Update(tea.KeyPressMsg{Code: 'j'})
-	root = next.(model)
-	if root.pager.siteSearchMsgArmed {
-		t.Error("message still armed after breadcrumbs populated")
-	}
-	root.pager.viewport.SetYOffset(0)
-	if strings.Contains(plainOf(root.pager.View()), msg) {
-		t.Error("message returned without reload")
-	}
-	// Reload re-arms (pending consumed on render).
-	root.pager.currentDocument.searchForm = root.pager.siteSearch
-	root.pager.siteSearchMsgPending = true
-	root.pager.onContentRendered(contentRenderedMsg{
-		content: root.pager.canonContent, links: root.pager.canonLinks,
-		anchors: root.pager.canonAnchors, headings: root.pager.canonToc,
-		margin: root.pager.margin, width: root.pager.viewport.Width(),
-	})
-	if !root.pager.siteSearchMsgArmed {
-		t.Error("reload did not re-arm message")
+	if strings.Contains(plainOf(m.View()), "Site search is available") {
+		t.Error("breadcrumb message remains")
 	}
 }

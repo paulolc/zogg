@@ -19,8 +19,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
 
 - Opens a file, a directory (file listing), a URL, or piped Markdown.
   With no argument it resumes the previous session, history included;
-  a start directory's `index.md` (else `README.md`) loads as the
-  history root. `r`, F5 or Ctrl+R reloads the document. Local
+  an explicit file/URL argument (or a start directory's `index.md`,
+  else `README.md`) appends to the saved history instead of
+  replacing it. `r`, F5 or Ctrl+R reloads the document. Local
   `.html`/`.htm`/`.xhtml` files — in the listing, the Open dialog, a
   followed link, or as the argument — open through the same HTML
   conversion route as web pages; view source always shows the
@@ -43,15 +44,19 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   is underlined; collapsed, the panel is a vertical line with
   a `>` handle — entries
   newest first with the current stop marked) and a walkable
-  PREVIOUS button at the top-left on the breadcrumb line — walk
-  order PREVIOUS <-> panel entries <-> document body; selecting
+  `< BACK` / `FORWARD >` buttons at the top-left on the breadcrumb
+  line (equal size, dimmed reverse video unselected, `b`/`f` keys,
+  hidden with no stop behind them) — walk order BACK <-> FORWARD
+  <-> panel entries <-> document body; Esc opens the exit dialog
+  (Esc there closes it); selecting
   a TOC section focuses the body in that section. A breadcrumb bar at the top shows the heading
   chain governing the visible text, nearest heading first
   (`breadcrumb: false` disables it). Esc in the file listing
   returns to the last open document.
-- Site search: when a page has a search form, `S` opens a dialog
-  that submits to the site's own search (query remembered per
-  site); the Open dialog accepts search templates (`w: term`
+- Site search: when a page has a GET search form, a panel at the
+  top of the page (scrolling with it) shows a search box, and `S`
+  anywhere on the page opens a dialog that submits to the site's
+  own search (query remembered per site); the Open dialog accepts search templates (`w: term`
   Wikipedia, `r: term` Rosetta Code, configurable via
   `search_templates`).
 - Horizontal panning (`less -S` style) for wide tables, code and

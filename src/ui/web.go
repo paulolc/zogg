@@ -147,6 +147,7 @@ func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, raw
 				// (mdream minimal does; v2.7.6): restore
 				// both from the fetched HTML.
 				converted = restoreFragmentLinks(converted, data, finalURL)
+				converted = fallbackTooLittleConversion(converted, finalURL, data)
 			}
 		}
 		if err != nil {

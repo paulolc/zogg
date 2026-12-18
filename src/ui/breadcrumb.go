@@ -349,8 +349,8 @@ func (m *pagerModel) crumbHoverAt(x int) {
 // — whether or not it landed on a segment.
 func (m *pagerModel) crumbPressAt(x int) {
 	m.crumbPress = true
-	if x < backButtonClickWidth && m.backAvailable() {
-		m.crumbPressIdx = -2 // PREVIOUS button (design B30)
+	if idx := m.navButtonAtX(x); idx < 0 && idx != -1 {
+		m.crumbPressIdx = idx // BACK/FORWARD button (v2.9.8)
 		return
 	}
 	m.crumbPressIdx = m.crumbSegmentAt(x)
@@ -369,8 +369,11 @@ func (m *pagerModel) crumbReleaseAt(x int) (tea.Cmd, bool) {
 	idx := m.crumbPressIdx
 	m.crumbPress = false
 	m.crumbPressIdx = -1
-	if idx == -2 && x < backButtonClickWidth {
-		return m.historyMove(-1)
+	if idx < -1 && m.navButtonAtX(x) == idx {
+		if idx == -2 {
+			return m.historyMove(-1)
+		}
+		return m.historyMove(1)
 	}
 	if idx >= 0 && m.crumbSegmentAt(x) == idx {
 		m.tocSel = -1 // the walk is in the text now (design B1)

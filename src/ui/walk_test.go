@@ -235,8 +235,8 @@ func TestPagerStatusBarShowsHistoryHint(t *testing.T) {
 	f := makeCorpus(t)
 	m := renderPager(t, f, 80, 24)
 	plain := buildPlainMap(m.View()).plain
-	if !strings.Contains(plain, "ESC - Previous") {
-		t.Errorf("status bar lacks the ESC - Previous hint; view plain:\n%s", plain)
+	if !strings.Contains(plain, "b - Back") {
+		t.Errorf("status bar lacks the b - Back hint; view plain:\n%s", plain)
 	}
 	if strings.Contains(plain, "⇧←/⇧→ history") {
 		t.Errorf("status bar still shows the old shift-arrow history hint; view plain:\n%s", plain)

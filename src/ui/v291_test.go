@@ -18,22 +18,20 @@ func TestZoomFillsScreen(t *testing.T) {
 	}
 }
 
-// v2.9.1 queue: PREVIOUS reverse video (BACK until v2.9.3), not underlined,
-// labelled with its key.
+// BACK/FORWARD buttons (v2.9.8): equal size, first
+// letters underlined, dimmed reverse unselected.
 func TestBackButtonStyling(t *testing.T) {
-	var m pagerModel
-	out := m.backButtonText()
-	if !strings.Contains(out, revVideoOn+"< PREVIOUS "+revVideoOff+"\x1b[2m(ESC)\x1b[22m") {
-		t.Errorf("label missing: %q", out)
+	m := pagerModel{hist: []histEntry{{}, {}, {}}, histIdx: 1}
+	out := m.navButtonsText()
+	if !strings.Contains(out, "\x1b[2;7m< \x1b[4mB\x1b[24mACK") ||
+		!strings.Contains(out, "\x1b[2;7m\x1b[4mF\x1b[24mORWARD >") {
+		t.Errorf("buttons missing/dim/underline: %q", out)
 	}
-	if strings.Contains(out, "\x1b[4m") {
-		t.Errorf("PREVIOUS underlined: %q", out)
+	if m.navButtonsWidth() != 2*navButtonWidth {
+		t.Errorf("width = %d", m.navButtonsWidth())
 	}
-	if !strings.Contains(out, revVideoOn) {
-		t.Errorf("PREVIOUS not reverse video: %q", out)
-	}
-	if backButtonWidth != len("< PREVIOUS (ESC)") {
-		t.Errorf("width = %d", backButtonWidth)
+	if strings.Contains(out, "(ESC)") || strings.Contains(out, "PREVIOUS") {
+		t.Errorf("old label remains: %q", out)
 	}
 }
 

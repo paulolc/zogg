@@ -146,8 +146,8 @@ func TestTocWideMarginOpenByDefault(t *testing.T) {
 	m.hist = append([]histEntry{{path: "/tmp/prev.md"}}, m.hist...)
 	m.histIdx = 1
 	view := strings.Split(m.View(), "\n")
-	if first := plainOf(view[0]); !strings.HasPrefix(first, "< PREVIOUS (ESC)") {
-		t.Errorf("view line 0 = %q, want PREVIOUS over the tab tops", first)
+	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK") {
+		t.Errorf("view line 0 = %q, want BACK over the tab tops", first)
 	}
 	if got := plainOf(view[3]); !strings.HasPrefix(got, "│   Title") {
 		t.Errorf("view line 3 = %q, want the Title entry inside the box", got)
@@ -389,10 +389,10 @@ func TestTocWalkEnterMoveFollow(t *testing.T) {
 		t.Errorf("follow stop = %+v, want an anchor stop at the heading line", stop)
 	}
 
-	// Esc returns from the anchor stop.
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	// `b` returns from the anchor stop (v2.9.8).
+	m, _ = m.update(tea.KeyPressMsg{Code: 'b', Text: "b"})
 	if got := m.viewport.YOffset(); got != 0 {
-		t.Errorf("after Esc, top line = %d, want 0 (back from the anchor stop)", got)
+		t.Errorf("after b, top line = %d, want 0 (back from the anchor stop)", got)
 	}
 }
 
@@ -621,8 +621,8 @@ func TestTocPanLeavesPanelFixed(t *testing.T) {
 	m.histIdx = 1
 	m.refreshContent()
 	view := strings.Split(m.View(), "\n")
-	if first := plainOf(view[0]); !strings.HasPrefix(first, "< PREVIOUS (ESC)") {
-		t.Errorf("panned view line 0 = %q, want PREVIOUS at column 0, panel fixed", first)
+	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK") {
+		t.Errorf("panned view line 0 = %q, want BACK at column 0, panel fixed", first)
 	}
 	if entry := plainOf(view[3]); !strings.HasPrefix(entry, "│   Title") {
 		t.Errorf("panned view line 3 = %q, want the panel's Title entry at column 0", entry)

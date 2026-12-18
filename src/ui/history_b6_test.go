@@ -222,7 +222,7 @@ func TestHistoryCapIsConfigurable(t *testing.T) {
 	}
 }
 
-func TestEscIsHistoryPrevious(t *testing.T) {
+func TestBackKeyAndEscExit(t *testing.T) {
 	f := makeCorpus(t)
 	m := renderPager(t, f, 80, 24)
 	m = followDest(t, m, "other.md")
@@ -230,23 +230,27 @@ func TestEscIsHistoryPrevious(t *testing.T) {
 		t.Fatalf("current doc = %q", m.currentDocument.localPath)
 	}
 
-	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
 	var cmd tea.Cmd
-	m, cmd = m.update(esc)
+	m, cmd = m.update(tea.KeyPressMsg{Code: 'b', Text: "b"})
 	if cmd == nil {
-		t.Fatal("Esc in the second document should go back")
+		t.Fatal("b in the second document should go back")
 	}
 	m = driveFollow(t, m, cmd)
 	if filepath.Base(m.currentDocument.localPath) != "bible-books.md" {
-		t.Fatalf("after Esc, doc = %q, want bible-books.md", m.currentDocument.localPath)
+		t.Fatalf("after b, doc = %q, want bible-books.md", m.currentDocument.localPath)
 	}
-
-	// Esc at the oldest stop leaves the pager for the listing.
-	m, cmd = m.update(esc)
+	// f goes forward again.
+	m, cmd = m.update(tea.KeyPressMsg{Code: 'f', Text: "f"})
+	m = driveFollow(t, m, cmd)
+	if filepath.Base(m.currentDocument.localPath) != "other.md" {
+		t.Fatalf("after f, doc = %q, want other.md", m.currentDocument.localPath)
+	}
+	// Esc opens the exit dialog (v2.9.8).
+	m, cmd = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if cmd == nil {
-		t.Fatal("Esc at the oldest stop should emit the exit command")
+		t.Fatal("Esc should emit the exit-dialog command")
 	}
-	if _, isExit := cmd().(exitPagerMsg); !isExit {
-		t.Fatalf("expected exitPagerMsg, got %T", cmd())
+	if _, isExit := cmd().(exitDialogMsg); !isExit {
+		t.Fatalf("expected exitDialogMsg, got %T", cmd())
 	}
 }
