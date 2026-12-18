@@ -8,6 +8,20 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.9.4 — 2026-12-18
+
+- **Source view always Markdown:** view source shows the
+  Markdown source, never the document source — a local
+  HTML/XHTML file shows its converted Markdown (reconverted
+  fresh, edits included), as a web page always did.
+- **Site search dialog input:** pill frame, horizontally
+  scrollable like the Open dialog; the input text area is
+  reverse video in both dialogs.
+- **Navbar entry section:** entering the navbar from the
+  body lands the walk on the section where the cursor was
+  (a header's fold icon lands on that header's TOC entry),
+  not the viewport top's section.
+
 ## v2.9.3 — 2026-12-18
 
 - **Open local HTML/XHTML files:** `.html`/`.htm`/`.xhtml`
