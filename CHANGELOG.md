@@ -8,6 +8,20 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.9.7 — 2026-12-18
+
+- **TOC selection focus:** selecting a TOC section
+  (Enter or click) moves the focus to the document body
+  in that section, cursor on its first visible stop.
+- **Selection performance:** text selection paints as a
+  View overlay over the visible rows instead of
+  restyling the whole document per drag motion —
+  ~182 ms to ~2.2 ms a motion on Gutenberg pg1497
+  (24,259 lines). Copy-on-release likewise builds plain
+  text per needed line.
+- **PREVIOUS/(ESC) styling:** one reverse-video cell
+  right of PREVIOUS; the key hint is `(ESC)`, dimmed.
+
 ## v2.9.6 — 2026-12-18
 
 - **Navbar tab styling:** the unselected HISTORY/TOC tab
