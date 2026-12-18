@@ -20,11 +20,12 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 18, 2026 items, TOC selection
-  focusing the body in that section, snappy text
-  selection on long documents, and PREVIOUS/(ESC)
-  styling, were delivered in v2.9.7 on Paulo's
-  explicit notice the same day.)
+- (empty — the Dec 18, 2026 items, history across
+  sessions, the in-page site-search panel, the
+  readability empty-page fallback, and BACK/FORWARD
+  buttons with `b`/`f` and Esc as the exit key, were
+  delivered in v2.9.8 on Paulo's explicit notice the
+  same day.)
 
 ## Contents
 
@@ -52,6 +53,8 @@ Still to be implemented:
   own history and bookmarks.
 - **B36 — Search history entries.**
 - **B37 — Bookmarks:** folders and search.
+- **B38 — Notepad sidebar:** right collapsible sidebar
+  for notes while studying.
 - **Also noted:** one-line undescribed items carried from the
   mdh plan (link-catalog diagnostics, `--root` confinement,
   broken-link styling, `--ascii`, `mdh.style`, `mdhed`).
@@ -366,6 +369,12 @@ building. Search history entries (Paulo, Dec 18, 2026).
 Status: registered Dec 18, 2026, undesigned; grill before
 building. Bookmarks with folders and search (Paulo,
 Dec 18, 2026).
+
+### B38 — Notepad sidebar
+
+Status: registered Dec 18, 2026, undesigned; grill before
+building. Notepad on a right collapsible sidebar for
+taking notes while studying books (Paulo, Dec 18, 2026).
 
 ### B7 — Form widgets
 

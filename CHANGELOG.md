@@ -8,6 +8,34 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.9.8 — 2026-12-18
+
+- **History across sessions:** an explicit file/URL start
+  (or a directory index/README root) loads the saved
+  history stack and appends the loaded document after the
+  saved index, truncating forward stops; reopening the
+  saved current document adds no duplicate, a fragment
+  appends an anchor stop, a failed load leaves the saved
+  stack untouched, and piped input neither adds a stop
+  nor clobbers. Independent of the resume switch;
+  memory persistence still reads/writes nothing.
+- **In-page site-search panel:** a non-collapsible panel
+  at the top of the page, inside the text body, scrolling
+  with the page — display-only pill search box (host or
+  last query, walkable/clickable into the `S` dialog) and
+  the `S` message, replacing the breadcrumb message.
+  Chrome only: excluded from source, copy, search, folds,
+  TOC and page-info. GET forms only.
+- **Readability empty fallback:** extraction or any
+  conversion rendering only a sliver of a substantial
+  page drops to the full-page render (Hacker News came
+  up empty; its stories now render).
+- **BACK/FORWARD buttons:** `< BACK` and `FORWARD >`,
+  equal size, first letters underlined, dimmed reverse
+  video unselected, hidden with no stop behind them;
+  `b`/`f` shortcuts. `(ESC)` removed: Esc opens the exit
+  dialog and closes it there.
+
 ## v2.9.7 — 2026-12-18
 
 - **TOC selection focus:** selecting a TOC section
