@@ -20,12 +20,12 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 18, 2026 items, history across
-  sessions, the in-page site-search panel, the
-  readability empty-page fallback, and BACK/FORWARD
-  buttons with `b`/`f` and Esc as the exit key, were
-  delivered in v2.9.8 on Paulo's explicit notice the
-  same day.)
+- (empty — the Dec 18, 2026 items, BACK/FORWARD
+  spacing with FORWARD right-aligned, site-search panel
+  inline typing, the ragged code-block background
+  (tabs), horizontal-pan chrome, and PgUp/PgDn in the
+  navbar, were delivered in v2.9.9 on Paulo's explicit
+  notice the same day.)
 
 ## Contents
 

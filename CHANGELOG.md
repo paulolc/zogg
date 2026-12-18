@@ -8,6 +8,37 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.9.9 — 2026-12-18
+
+- **BACK/FORWARD spacing:** the pair stands at the right
+  end of the breadcrumb line, one blank cell between the
+  buttons, `FORWARD >` right-aligned to the text
+  column's right edge; equal size, dimmed reverse
+  unselected, hidden with no stop behind them, slots
+  stable when one hides. Click and walk geometry follow;
+  the breadcrumb chain compresses left of the buttons.
+- **Site-search panel typing:** Enter or click focuses
+  the in-page search box — shortcuts mute, letters type
+  into the box, Enter submits, Esc leaves focus
+  (discarding the draft). `S` still opens the dialog
+  from anywhere; the panel stays chrome, excluded from
+  search, copy and source.
+- **Code-block background straight edge:** tabs in code
+  expand to 8-cell stops before wrap/padding/background
+  fill. They were counted as zero cells by every width
+  computation while the terminal expanded them to the
+  next 8-column stop, so tabbed lines (Rosetta Code)
+  painted wider than measured and the background's
+  right edge came out ragged, worse when panned.
+- **Horizontal pan chrome:** no corner frame while
+  panned (`hoff > 0`); left edge markers paint at the
+  visible left edge of the text area — right of the
+  navbar, where they used to hide — on lines actually
+  clipped there, mirroring the right markers.
+- **PgUp/PgDn in the navbar:** while walking the navbar
+  they page its entries by one panel-full, not the body;
+  in the body they page the body as before.
+
 ## v2.9.8 — 2026-12-18
 
 - **History across sessions:** an explicit file/URL start
