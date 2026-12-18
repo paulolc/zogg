@@ -8,6 +8,14 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.9.6 — 2026-12-18
+
+- **Navbar tab styling:** the unselected HISTORY/TOC tab
+  is dim; each tab's first letter — the focus key, H or
+  T — is underlined.
+- **Collapsed navbar:** no vertical box; only a vertical
+  line with the `>` handle beside it.
+
 ## v2.9.5 — 2026-12-18
 
 - **Code block background corner:** the bottom-left cell
