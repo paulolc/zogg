@@ -239,59 +239,91 @@ func textExtent(pl string) (first, last int, ok bool) {
 	return first, last, first >= 0
 }
 
-// selectionFragStyles returns reverse-video fragments covering the
-// selected range of the raw content, for the combined styling pass
-// in refreshContent. pm maps the content's plain text. Each line's
-// fragment is confined to the line's text (v1.3.1): the range is
-// intersected with the text extent, so the margins are never
-// painted, and an all-space line gets no fragment.
-func (m *pagerModel) selectionFragStyles(pm plainMap) []fragStyle {
+// selectionCells returns the cell range [c0, c1) the
+// selection paints on one plain line, confined to the
+// line's text (v1.3.1): the range is intersected with
+// the text extent, so the margins are never painted, and
+// an all-space line gets no range.
+func selectionCells(pl string, start, end textPoint, line int) (int, int, bool) {
+	first, last, ok := textExtent(pl)
+	if !ok {
+		return 0, 0, false
+	}
+	c0, c1 := first, last+1
+	if line == start.line && start.col > c0 {
+		c0 = start.col
+	}
+	if line == end.line && end.col+1 < c1 {
+		c1 = end.col + 1 // the cell under the pointer is included
+	}
+	return c0, c1, c0 < c1
+}
+
+// plainLineAt is the plain text of one display line:
+// rendered lines from cleanLines, source lines from the
+// wrap map — per line, never a whole-document plain map
+// (v2.9.7).
+func (m pagerModel) plainLineAt(line int) (string, bool) {
+	if m.sourceView {
+		if line < 0 || line >= len(m.sourceViewWrap) {
+			return "", false
+		}
+		seg := m.sourceViewWrap[line]
+		if seg.src < 0 || seg.src >= len(m.sourceViewLines) {
+			return "", false
+		}
+		return cellSlice(m.sourceViewLines[seg.src], seg.start, seg.end), true
+	}
+	if line < 0 || line >= len(m.cleanLines) {
+		return "", false
+	}
+	return buildPlainMap(m.cleanLines[line]).plain, true
+}
+
+// paintTextSelection overlays the text selection's
+// reverse video on the painted viewport rows (v2.9.7),
+// as paintSelection does for the link walk: a drag
+// motion then restyles nothing — before, every motion
+// event restyled, re-panned and re-wrapped the whole
+// document (~180 ms a motion on Gutenberg pg1497).
+// Only visible rows paint; the panel's occlusion and
+// the pan window clip as they do for the link overlay.
+func (m pagerModel) paintTextSelection(content string) string {
 	if !m.tsel.active {
-		return nil
+		return content
 	}
 	start, end := m.tsel.ordered()
-	plainLines := strings.Split(pm.plain, "\n")
-	// Plain byte offset of each line's start.
-	lineStart := make([]int, len(plainLines))
-	off := 0
-	for i, ln := range plainLines {
-		lineStart[i] = off
-		off += len(ln) + 1
-	}
-	var styled []fragStyle
-	for line := start.line; line <= end.line && line < len(plainLines); line++ {
-		pl := plainLines[line]
-		first, last, ok := textExtent(pl)
+	top := m.viewport.YOffset()
+	bottom := top + m.viewport.Height()
+	rowBase := m.breadcrumbHeight() + m.crumbBlankHeight()
+	lines := strings.Split(content, "\n")
+	for line := max(start.line, top); line <= end.line && line < bottom; line++ {
+		row := rowBase + line - top
+		if row < 0 || row >= len(lines) {
+			continue
+		}
+		pl, ok := m.plainLineAt(line)
 		if !ok {
 			continue
 		}
-		c0, c1 := first, last+1
-		if line == start.line && start.col > c0 {
-			c0 = start.col
-		}
-		if line == end.line && end.col+1 < c1 {
-			c1 = end.col + 1 // the cell under the pointer is included
-		}
-		if c0 >= c1 {
+		c0, c1, ok := selectionCells(pl, start, end, line)
+		if !ok {
 			continue
 		}
-		b0 := lineStart[line] + cellOffset(pl, c0)
-		b1 := lineStart[line] + cellOffset(pl, c1)
-		if b1 <= b0 {
+		x0, x1 := c0-m.hoff, c1-m.hoff
+		if !m.sourceView {
+			x0 = max(x0, m.tocOcclusion())
+		}
+		x0 = max(x0, 0)
+		x1 = min(x1, m.viewport.Width())
+		if x0 >= x1 {
 			continue
 		}
-		styled = append(styled, fragStyle{
-			frag: spanFrag{
-				line:   line,
-				start:  pm.rawOfPlain[b0],
-				end:    pm.rawOfPlain[b1],
-				cstart: c0,
-				cend:   c1,
-			},
-			on: revVideoOn, off: revVideoOff,
-		})
+		text := cellSlice(pl, x0+m.hoff, x1+m.hoff)
+		lines[row] = replaceCells(lines[row], x0, x1,
+			revVideoOn+text+revVideoOff)
 	}
-	return styled
+	return strings.Join(lines, "\n")
 }
 
 // selectedText returns the selected plain text: one line per
@@ -371,15 +403,27 @@ func (m *pagerModel) selectedTextExpanded() string {
 		return ""
 	}
 	start, end := m.tsel.ordered()
-	dispPlain := strings.Split(buildPlainMap(m.cleanContent).plain, "\n")
-	canonPlain := strings.Split(buildPlainMap(m.canonContent).plain, "\n")
+	// Plain text per needed line only (v2.9.7): building
+	// plain maps of the whole display and canonical
+	// documents made copy-on-release cost like a drag
+	// motion used to on a book-size document.
+	dispPlainAt := func(dl int) string {
+		pl, _ := m.plainLineAt(dl)
+		return pl
+	}
+	canonPlainAt := func(ln int) string {
+		if ln < 0 || ln >= len(m.canonLines) {
+			return ""
+		}
+		return buildPlainMap(m.canonLines[ln]).plain
+	}
 	type copyLine struct {
 		text     string
 		selStart int // selection start column; -1 = left edge
 		endCol   int // selection end column inclusive; -1 = line end
 	}
 	var lines []copyLine
-	for dl := start.line; dl <= end.line && dl < len(dispPlain); dl++ {
+	for dl := start.line; dl <= end.line && dl < len(m.cleanLines); dl++ {
 		if dl < len(m.dispKind) && m.dispKind[dl] != dispCanon {
 			continue // box borders and fold separators
 		}
@@ -387,9 +431,9 @@ func (m *pagerModel) selectedTextExpanded() string {
 		if dl < len(m.dispToCanon) {
 			canon = m.dispToCanon[dl]
 		}
-		text := dispPlain[dl]
-		if canon >= 0 && canon < len(canonPlain) {
-			text = canonPlain[canon]
+		text := dispPlainAt(dl)
+		if canon >= 0 && canon < len(m.canonLines) {
+			text = canonPlainAt(canon)
 		}
 		cl := copyLine{text: text, selStart: -1, endCol: -1}
 		if dl == start.line {
@@ -405,13 +449,13 @@ func (m *pagerModel) selectedTextExpanded() string {
 				if f.headLine == canon && m.folded(f) {
 					last := f.headEnd
 					for ln := f.headEnd + 1; ln <= f.end; ln++ {
-						if strings.TrimSpace(canonPlain[ln]) != "" {
+						if strings.TrimSpace(canonPlainAt(ln)) != "" {
 							last = ln
 						}
 					}
 					for ln := f.headEnd + 1; ln <= last; ln++ {
 						lines = append(lines, copyLine{
-							text: canonPlain[ln], selStart: -1, endCol: -1})
+							text: canonPlainAt(ln), selStart: -1, endCol: -1})
 					}
 				}
 			}

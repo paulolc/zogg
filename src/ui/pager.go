@@ -249,6 +249,7 @@ type pagerModel struct {
 	// above are the display derivation applyFolds builds
 	// from them under the current fold state.
 	canonContent string
+	canonLines   []string // canonContent split once at install (v2.9.7)
 	canonLinks   []docLink
 	canonAnchors map[string]int
 	canonToc     []tocEntry
@@ -414,6 +415,7 @@ func (m *pagerModel) unload() {
 	m.tsel = textSel{}
 	m.cleanContent = ""
 	m.canonContent = ""
+	m.canonLines = nil
 	m.canonLinks = nil
 	m.canonAnchors = nil
 	m.canonToc = nil
@@ -537,6 +539,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 		}
 	}
 	m.canonContent = msg.content
+	m.canonLines = strings.Split(msg.content, "\n")
 	m.canonLinks = msg.links
 	m.canonAnchors = msg.anchors
 	m.canonToc = msg.headings
@@ -734,9 +737,6 @@ type refreshInputs struct {
 	searchQ    string
 	searchCur  int
 	searchOcc  int
-	tselActive bool
-	tselStart  textPoint
-	tselEnd    textPoint
 }
 
 func (m *pagerModel) refreshInputs() refreshInputs {
@@ -753,10 +753,6 @@ func (m *pagerModel) refreshInputs() refreshInputs {
 		in.searchQ = m.search.query
 		in.searchCur = m.search.cur
 		in.searchOcc = len(m.search.occ)
-	}
-	if m.tsel.active {
-		in.tselActive = true
-		in.tselStart, in.tselEnd = m.tsel.ordered()
 	}
 	return in
 }
@@ -777,17 +773,13 @@ func (m *pagerModel) refreshContent() {
 		// View source (design B19): verbatim lines wrapped
 		// to the text width (v2.4.8) through the same pan
 		// transform. No link styling — links describe the
-		// rendering. Search highlights (design B15) and the
-		// text selection (v2.4.7) do apply: they describe
-		// the text as shown, selection painting over search
-		// as in the rendered view.
+		// rendering. Search highlights (design B15) apply;
+		// the text selection paints as a View overlay
+		// (v2.9.7), over search as before.
 		s := m.sourceContent
 		var styled []fragStyle
 		if m.search != nil {
 			styled = append(styled, m.searchFragStyles(buildPlainMap(s))...)
-		}
-		if m.tsel.active {
-			styled = append(styled, m.selectionFragStyles(buildPlainMap(s))...)
 		}
 		if len(styled) > 0 {
 			s = applyFragStyles(s, styled)
@@ -805,13 +797,10 @@ func (m *pagerModel) refreshContent() {
 		styled = append(styled, linkFragStyles(m.links, -1, m.linkUnderline)...)
 	}
 	// Search occurrences (design B15) paint under the text
-	// selection, which is appended after them and wins
-	// visually where they overlap.
+	// selection overlay (v2.9.7), which wins visually
+	// where they overlap.
 	if m.search != nil {
 		styled = append(styled, m.searchFragStyles(buildPlainMap(m.cleanContent))...)
-	}
-	if m.tsel.active {
-		styled = append(styled, m.selectionFragStyles(buildPlainMap(m.cleanContent))...)
 	}
 	if len(styled) > 0 {
 		s = applyFragStyles(s, styled)
@@ -2272,7 +2261,7 @@ func (m pagerModel) View() string {
 			content = strings.Join(lines, "\n")
 		}
 	}
-	content = m.paintNoteOverlays(m.paintSelection(content))
+	content = m.paintNoteOverlays(m.paintTextSelection(m.paintSelection(content)))
 	if m.overlayImage >= 0 &&
 		m.overlayImage < len(m.canonImages) {
 		// Image frame overlaying the text (v2.8.3; zoom

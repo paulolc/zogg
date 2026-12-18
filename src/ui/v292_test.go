@@ -20,7 +20,7 @@ func TestBackButtonRefinement(t *testing.T) {
 	}
 	m.hist = append(m.hist, histEntry{path: m.renderedPath})
 	m.histIdx = 1
-	if !strings.Contains(m.View(), revVideoOn+"< PREVIOUS"+revVideoOff+" ( ESC )") {
+	if !strings.Contains(m.View(), revVideoOn+"< PREVIOUS "+revVideoOff+"\x1b[2m(ESC)\x1b[22m") {
 		t.Error("PREVIOUS not reverse with plain ( ESC ) outside")
 	}
 	m.navFocus = navFocusBack

@@ -146,7 +146,7 @@ func TestTocWideMarginOpenByDefault(t *testing.T) {
 	m.hist = append([]histEntry{{path: "/tmp/prev.md"}}, m.hist...)
 	m.histIdx = 1
 	view := strings.Split(m.View(), "\n")
-	if first := plainOf(view[0]); !strings.HasPrefix(first, "< PREVIOUS ( ESC )") {
+	if first := plainOf(view[0]); !strings.HasPrefix(first, "< PREVIOUS (ESC)") {
 		t.Errorf("view line 0 = %q, want PREVIOUS over the tab tops", first)
 	}
 	if got := plainOf(view[3]); !strings.HasPrefix(got, "│   Title") {
@@ -621,7 +621,7 @@ func TestTocPanLeavesPanelFixed(t *testing.T) {
 	m.histIdx = 1
 	m.refreshContent()
 	view := strings.Split(m.View(), "\n")
-	if first := plainOf(view[0]); !strings.HasPrefix(first, "< PREVIOUS ( ESC )") {
+	if first := plainOf(view[0]); !strings.HasPrefix(first, "< PREVIOUS (ESC)") {
 		t.Errorf("panned view line 0 = %q, want PREVIOUS at column 0, panel fixed", first)
 	}
 	if entry := plainOf(view[3]); !strings.HasPrefix(entry, "│   Title") {

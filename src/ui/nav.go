@@ -404,19 +404,21 @@ func (m pagerModel) backAvailable() bool { return m.histIdx > 0 }
 
 // backButtonText is the PREVIOUS button on the
 // breadcrumb line (BACK until v2.9.3 renamed it):
-// "< PREVIOUS" reverse video normally, un-reversed
-// while the walk stands on it, never underlined;
-// " ( ESC )" is plain text outside the button, not part
-// of the walk/selection.
+// "< PREVIOUS " reverse video normally — one reverse
+// cell right of the word (v2.9.7) — un-reversed while
+// the walk stands on it, never underlined; "(ESC)" is
+// dim text outside the button, not part of the
+// walk/selection (v2.9.7; "( ESC )" plain before).
 func (m pagerModel) backButtonText() string {
+	esc := "\x1b[2m(ESC)\x1b[22m"
 	if m.navFocus == navFocusBack {
-		return "< PREVIOUS ( ESC )"
+		return "< PREVIOUS " + esc
 	}
-	return revVideoOn + "< PREVIOUS" + revVideoOff + " ( ESC )"
+	return revVideoOn + "< PREVIOUS " + revVideoOff + esc
 }
 
-const backButtonWidth = 18      // "< PREVIOUS ( ESC )" footprint
-const backButtonClickWidth = 10 // "< PREVIOUS" only
+const backButtonWidth = 16      // "< PREVIOUS (ESC)" footprint
+const backButtonClickWidth = 11 // "< PREVIOUS " only
 
 // navEntryText dispatches entry rendering by tab.
 func (m pagerModel) navEntryText(erow, w int) string {

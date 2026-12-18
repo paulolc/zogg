@@ -20,11 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 18, 2026 items, dim unselected
-  navbar tabs with the focus-key letter underlined, and
-  the collapsed navbar as a vertical line plus `>` with
-  no box, were delivered in v2.9.6 on Paulo's explicit
-  notice the same day.)
+- (empty — the Dec 18, 2026 items, TOC selection
+  focusing the body in that section, snappy text
+  selection on long documents, and PREVIOUS/(ESC)
+  styling, were delivered in v2.9.7 on Paulo's
+  explicit notice the same day.)
 
 ## Contents
 
@@ -47,6 +47,11 @@ Still to be implemented:
   another tab in the TOC navbar.
 - **B34 — Joplin TUI client:** zogg as a terminal client
   for Joplin.
+- **B35 — Savepoint/restore:** resume where I left, with
+  a message to future self; study sessions carry their
+  own history and bookmarks.
+- **B36 — Search history entries.**
+- **B37 — Bookmarks:** folders and search.
 - **Also noted:** one-line undescribed items carried from the
   mdh plan (link-catalog diagnostics, `--root` confinement,
   broken-link styling, `--ascii`, `mdh.style`, `mdhed`).
@@ -226,6 +231,60 @@ Open: anchor identity for local files, marker/tooltip UX
 (sidenote machinery), create/edit/delete keys, sync
 direction and conflict handling.
 
+Mechanics draft (Dec 18, 2026 brainstorm):
+
+- An annotation is a note attached to a contiguous citation
+  (text-quote selector with prefix/suffix context).
+- A document can carry multiple annotation layers; each layer
+  holds multiple annotations. Layers are shown independently
+  or cumulatively, each highlighted in a different text colour.
+- A layer corresponds to a document note containing all the
+  layer's annotations. Open: stored note vs generated view of
+  the layer (drift risk if both are stored).
+- All annotations are logged and indexed globally, queryable
+  across documents. Subject/study notes aggregate annotations
+  across sources; the document is an attribute of each
+  annotation.
+- Annotations address a specific document version, frozen in
+  time. First annotation on a document saves a copy of it
+  under version control; later document changes are added to
+  that version control. Open: full VCS vs captured copy +
+  content hash + quote re-anchoring, with remap confirmed
+  only when ambiguous; orphan flagging when re-anchoring fails.
+- Two implicit modes, same interface: study annotations on
+  external/frozen sources (accumulate, no resolution state),
+  and review annotations on a versioned document (reviewers
+  annotate version N, author responds in thread, incorporates
+  or rejects, issues N+1; annotations stay anchored to N).
+  Review adds an optional per-annotation state: open,
+  responded, incorporated, rejected. Annotating one's own
+  living notes is not a design target.
+- Annotation text is small (400 chars as guidance), and may
+  link to other Markdown documents or web pages.
+- Fields: title, summary, body, references, discussion/
+  commentary thread; history is metadata. Open: title
+  mandatory vs optional/derived; summary/body/references as
+  separate fields vs one body with links; discussion and
+  commentary as one thread.
+- AI assistant, when available: calling it opens a full
+  chatbot panel on the right side of the body, starting a
+  session seeded with the annotation and context. The session
+  is logged independently, associated with the annotation,
+  and resumable later. The assistant can consult the document
+  for context and set all annotation fields, for the user to
+  accept or edit; it assists with explaining, translating,
+  defining and analysing the citation. Whatever context is
+  needed is sent; the user is warned once, no per-message
+  consent (AI assistance presupposes trust in the provider).
+- Store: local first, W3C Web Annotation format, optional
+  hypothes.is sync (Paulo's choice Dec 17, 2026). Self-hosted
+  Hypothesis `h` rejected as heavy; no federated annotation
+  protocol exists.
+- Still open: anchor identity for local files, marker/tooltip
+  UX (sidenote machinery), create/edit/delete keys, sync
+  direction and conflict handling, layer-note representation,
+  version-freeze mechanism, field set.
+
 ### B30 — Navbar browse history tab
 
 Status: implemented in v2.9.0 (Dec 17, 2026); reworked
@@ -286,6 +345,27 @@ building. zogg as a TUI client for Joplin (Paulo, Dec 17,
 backend (sync folder direct, Joplin Server, WebDAV/
 Dropbox sync target), read-only vs edit (B31), resources
 /images, conflict handling, shell mode.
+
+### B35 — Savepoint/restore
+
+Status: registered Dec 18, 2026, undesigned; grill before
+building. Resume where I left (Paulo, Dec 18, 2026):
+creating a savepoint asks for a message to your future
+self, who will not remember what this was about — what
+are you trying to accomplish, and in what state are you.
+A savepoint / study session has its own history and
+bookmarks associated.
+
+### B36 — Search history entries
+
+Status: registered Dec 18, 2026, undesigned; grill before
+building. Search history entries (Paulo, Dec 18, 2026).
+
+### B37 — Bookmarks
+
+Status: registered Dec 18, 2026, undesigned; grill before
+building. Bookmarks with folders and search (Paulo,
+Dec 18, 2026).
 
 ### B7 — Form widgets
 

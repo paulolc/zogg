@@ -18,6 +18,7 @@ func selectionPager(t *testing.T) pagerModel {
 		"\n" +
 		"  alpha beta gamma\n" +
 		"  delta epsilon zeta\n"
+	m.cleanLines = strings.Split(m.cleanContent, "\n")
 	m.refreshContent()
 	return m
 }
@@ -129,6 +130,7 @@ func TestTextSelectionConfinedToText(t *testing.T) {
 		"    body text two\n" +
 		"        │ quoted line\n" +
 		"    body text three\n"
+	m.cleanLines = strings.Split(m.cleanContent, "\n")
 	m.refreshContent()
 
 	// Drag from the far left margin of line 0 to the end of line 3.
@@ -139,18 +141,25 @@ func TestTextSelectionConfinedToText(t *testing.T) {
 		t.Fatal("drag produced no selection")
 	}
 
-	// Highlight: no fragment covers a margin cell. Line 0's text
-	// starts at cell 4; line 2's at cell 8.
-	frags := m.selectionFragStyles(buildPlainMap(m.cleanContent))
-	wantFrags := [][2]int{{4, 16}, {4, 16}, {8, 20}, {4, 18}}
-	if len(frags) != len(wantFrags) {
-		t.Fatalf("got %d fragments, want %d", len(frags), len(wantFrags))
-	}
-	for i, f := range frags {
-		if [2]int{f.frag.cstart, f.frag.cend - 1} != wantFrags[i] {
-			t.Errorf("frag %d covers cells %d..%d, want %d..%d",
-				i, f.frag.cstart, f.frag.cend-1, wantFrags[i][0], wantFrags[i][1])
+	// Highlight: no painted range covers a margin cell.
+	// Line 0's text starts at cell 4; line 2's at cell 8.
+	// (v2.9.7: the selection paints as a View overlay;
+	// selectionCells is its per-line geometry.)
+	start, end := m.tsel.ordered()
+	wantCells := [][2]int{{4, 16}, {4, 16}, {8, 20}, {4, 18}}
+	for line, want := range wantCells {
+		pl, ok := m.plainLineAt(line)
+		if !ok {
+			t.Fatalf("no plain line %d", line)
 		}
+		c0, c1, ok := selectionCells(pl, start, end, line)
+		if !ok || [2]int{c0, c1 - 1} != want {
+			t.Errorf("line %d covers cells %d..%d (ok=%v), want %d..%d",
+				line, c0, c1-1, ok, want[0], want[1])
+		}
+	}
+	if view := m.View(); !strings.Contains(view, revVideoOn+"body text one"+revVideoOff) {
+		t.Errorf("overlay did not paint selection: %q", view)
 	}
 
 	// Copy: the shared 4-cell margin is gone; the quote line keeps

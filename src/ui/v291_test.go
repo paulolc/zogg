@@ -23,7 +23,7 @@ func TestZoomFillsScreen(t *testing.T) {
 func TestBackButtonStyling(t *testing.T) {
 	var m pagerModel
 	out := m.backButtonText()
-	if !strings.Contains(out, revVideoOn+"< PREVIOUS"+revVideoOff+" ( ESC )") {
+	if !strings.Contains(out, revVideoOn+"< PREVIOUS "+revVideoOff+"\x1b[2m(ESC)\x1b[22m") {
 		t.Errorf("label missing: %q", out)
 	}
 	if strings.Contains(out, "\x1b[4m") {
@@ -32,7 +32,7 @@ func TestBackButtonStyling(t *testing.T) {
 	if !strings.Contains(out, revVideoOn) {
 		t.Errorf("PREVIOUS not reverse video: %q", out)
 	}
-	if backButtonWidth != len("< PREVIOUS ( ESC )") {
+	if backButtonWidth != len("< PREVIOUS (ESC)") {
 		t.Errorf("width = %d", backButtonWidth)
 	}
 }

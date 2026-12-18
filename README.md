@@ -44,7 +44,8 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   a `>` handle — entries
   newest first with the current stop marked) and a walkable
   PREVIOUS button at the top-left on the breadcrumb line — walk
-  order PREVIOUS <-> panel entries <-> document body. A breadcrumb bar at the top shows the heading
+  order PREVIOUS <-> panel entries <-> document body; selecting
+  a TOC section focuses the body in that section. A breadcrumb bar at the top shows the heading
   chain governing the visible text, nearest heading first
   (`breadcrumb: false` disables it). Esc in the file listing
   returns to the last open document.

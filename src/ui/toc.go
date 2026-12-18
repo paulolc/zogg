@@ -567,6 +567,10 @@ func (m *pagerModel) enterTocPanel() {
 // to its heading's line, by line rather than slug, so duplicate
 // headings land on their own instance (design B6 stop
 // semantics). Following in overlay mode collapses the panel.
+// Selecting a section moves the focus to the document body in
+// that section (v2.9.7): the walk leaves the navbar and the
+// cursor lands on the section's first visible stop, as on an
+// anchor arrival.
 func (m *pagerModel) followTocEntry(idx int) (tea.Cmd, bool) {
 	if idx < 0 || idx >= len(m.toc) {
 		return nil, false
@@ -578,7 +582,15 @@ func (m *pagerModel) followTocEntry(idx int) (tea.Cmd, bool) {
 		m.tocOverride = tocOvrClosed
 	}
 	m.tocSel = -1
-	return m.jumpToLine(line, m.slugForLine(line))
+	m.tocSavedSel = -1
+	m.navFocus = navFocusBody
+	m.selIdx = -1
+	cmd, ok := m.jumpToLine(line, m.slugForLine(line))
+	// jumpToLine is a no-op when the heading already tops
+	// the page; the body focus and cursor land either way.
+	m.selectFirstLinkAt(line)
+	m.refreshContent()
+	return cmd, ok
 }
 
 // tocHandleAt reports whether screen cell (x, y) is the open

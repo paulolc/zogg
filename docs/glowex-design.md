@@ -3098,3 +3098,27 @@ vertical line down the left edge, with the bold `>`
 beside it on the middle row. The 3-cell footprint,
 separation column and click area are unchanged, so
 layout and mouse behaviour do not move.
+
+## v2.9.7 — TOC focus, selection overlay, PREVIOUS/(ESC)
+
+The Dec 18, 2026 queue. Selecting a TOC section
+(Enter or click) moves the focus to the document body
+in that section: the walk leaves the navbar, and the
+cursor lands on the section's first visible stop, as
+on an anchor arrival — including when the heading
+already tops the page and the jump itself is a no-op.
+
+Text selection was sluggish on book-size documents
+(Gutenberg pg1497: 24,259 lines, 12.9 MB rendered):
+every drag motion restyled, re-panned and re-wrapped
+the whole document, ~182 ms a motion. The selection
+now paints as a View overlay over the visible rows
+only, like the link-walk selection since v2.9.0, and
+is no longer a refresh input; copy-on-release builds
+plain text per needed line instead of whole-document
+plain maps. Drag motion + frame: ~2.2 ms on pg1497.
+
+PREVIOUS gains one reverse-video cell right of the
+word ("< PREVIOUS " reverse, un-reversed while the
+walk stands on it); the key hint beside it is now
+"(ESC)", dimmed, outside the button.

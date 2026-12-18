@@ -252,7 +252,7 @@ func TestToc191OverlayBoxAndPadding(t *testing.T) {
 	}
 	view := strings.Split(m.View(), "\n")
 	h := m.viewport.Height()
-	if got := plainOf(view[0]); !strings.HasPrefix(got, "< PREVIOUS ( ESC )") {
+	if got := plainOf(view[0]); !strings.HasPrefix(got, "< PREVIOUS (ESC)") {
 		t.Errorf("overlay line 0 = %q, want PREVIOUS over the tab tops", got)
 	}
 	if got := plainOf(view[h-1]); !strings.HasPrefix(got, "└─") || !strings.Contains(got, "┘") {
