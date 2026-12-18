@@ -8,6 +8,39 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.11.0 — 2026-12-18
+
+- **B40 — Notes editor keybindings:** the notes editor
+  gains a shared selection + undo/redo core (typing
+  coalesces into word-sized undo steps) under two
+  binding sets, selected by `notes_editor_keys`:
+  `msedit` (default — Shift-selection, Ctrl+A/X/C/V,
+  Ctrl+Z/Y, Ctrl+F/H find/replace in the note, Ctrl+G
+  go to line, Esc to body focus) and `vim` (normal /
+  insert / visual subset: `hjkl w b e 0 $ gg G`,
+  `d`/`c`/`y` operators with motions incl. `dd`/`yy`,
+  `x`, `p`, `u`/`Ctrl+R`, `i a A o O`, `/` search with
+  `n`/`N`; Esc layers insert → normal → body focus;
+  opening starts in normal mode over existing content,
+  insert on an empty note). Ctrl+C/X act on the
+  selection only. The panel header becomes a status
+  line at the bottom of the editor box: NOTES, note
+  filename, saved/saving, source-changed flag, Vim mode.
+- **Notes panel collapsed when no note exists:** an
+  unnoted document never presents an empty editor,
+  whatever open state was remembered; creating a note
+  requires explicitly uncollapsing (`m`, edge tab, or
+  citation capture). A noted document applies the
+  remembered state.
+- **Note storage as directory:** the mirrored path for
+  a noted document is now a directory and the note
+  file inside it is named by page title — e.g.
+  `web/https/www.gutenberg.org/cache/epub/1497/pg1497-images.html/The Republic.md`
+  — with snapshots beside it in the same directory.
+  Title sanitised, filename stable after creation. No
+  migration from the v2.10.0 layout; old-layout files
+  are ignored, never deleted.
+
 ## v2.10.0 — 2026-12-18
 
 - **B38 — Notepad sidebar:** `m` opens a right-hand notes
