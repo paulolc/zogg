@@ -262,15 +262,19 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 	// Box tabs attached to the panel top, TOC showing:
 	// tops, labels, junction with TOC open into the panel.
 	lines := strings.Split(plainOf(m.View()), "\n")
-	if !strings.HasPrefix(lines[0], "┌─────────┬─────┐") ||
-		!strings.Contains(lines[0], "< BACK") {
-		t.Errorf("line 0 = %q, want tab tops with BACK at its rect (v2.9.9)", lines[0])
+	// Row 0: BACK/FORWARD at the top-left edge (v2.10.0);
+	// the box tabs sit below it and the breadcrumb.
+	if !strings.HasPrefix(lines[0], "< BACK") {
+		t.Errorf("line 0 = %q, want BACK at the top-left edge", lines[0])
 	}
-	if !strings.HasPrefix(lines[1], "│ HISTORY │ TOC │") {
-		t.Errorf("line 1 = %q, want box-tab labels", lines[1])
+	if !strings.HasPrefix(lines[1], "┌─────────┬─────┐") {
+		t.Errorf("line 1 = %q, want tab tops below the buttons row", lines[2])
 	}
-	if !strings.HasPrefix(lines[2], "├─────────┘     └") {
-		t.Errorf("line 2 = %q, want junction, TOC open", lines[2])
+	if !strings.HasPrefix(lines[2], "│ HISTORY │ TOC │") {
+		t.Errorf("line 2 = %q, want box-tab labels", lines[3])
+	}
+	if !strings.HasPrefix(lines[3], "├─────────┘     └") {
+		t.Errorf("line 3 = %q, want junction, TOC open", lines[4])
 	}
 	// h opens history; the junction flips.
 	m, _ = m.update(key('h'))
@@ -278,8 +282,8 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 		t.Fatalf("h: tab=%v focus=%v", m.navTab, m.navFocus)
 	}
 	lines = strings.Split(plainOf(m.View()), "\n")
-	if !strings.HasPrefix(lines[2], "│         └─────┴") {
-		t.Errorf("history line 2 = %q, want junction, HISTORY open", lines[2])
+	if !strings.HasPrefix(lines[3], "│         └─────┴") {
+		t.Errorf("history line 3 = %q, want junction, HISTORY open", lines[4])
 	}
 	// The tabs are not walk stops: never inverse, and
 	// Left/Right move entries <-> PREVIOUS/body, never

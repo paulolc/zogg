@@ -60,6 +60,12 @@ type sessionState struct {
 	// Folds is the persisted fold state per document
 	// (design B2, persist_folds), keyed by document path.
 	Folds map[string]map[string]bool `json:"folds,omitempty"`
+	// NotesWidth / NotesCollapsed are the notes panel's
+	// remembered geometry (design B38). Collapsed is a
+	// pointer so "never set" (collapsed, the first-run
+	// state) differs from an explicit open.
+	NotesWidth     int   `json:"notesWidth,omitempty"`
+	NotesCollapsed *bool `json:"notesCollapsed,omitempty"`
 }
 
 const sessionVersion = 1
@@ -128,8 +134,11 @@ func (m *pagerModel) saveSession() {
 		return
 	}
 	m.captureCurrentEntry()
+	collapsed := !m.notes.sidebar.open
 	s := sessionState{Version: sessionVersion, Index: m.histIdx,
-		OpenHistory: m.common.openHistory}
+		OpenHistory:    m.common.openHistory,
+		NotesWidth:     m.notes.sidebar.width,
+		NotesCollapsed: &collapsed}
 	// Persisted folds (design B2): carry the loaded map and
 	// refresh the current document's entry when enabled.
 	if m.common.cfg.PersistFolds {
@@ -241,4 +250,30 @@ func loadPersistedFolds(cfg Config) map[string]map[string]bool {
 		return nil
 	}
 	return s.Folds
+}
+
+// loadNotesPanelState reads the notes panel's remembered
+// width/collapsed state (design B38) from the session
+// state file. Memory persistence (design B21) reads
+// nothing: the panel starts collapsed at default width.
+func loadNotesPanelState(cfg Config) (width int, collapsed bool) {
+	width, collapsed = notesDefaultWidth, true
+	if cfg.sessionPersistence() == "memory" || cfg.StateFile == "" {
+		return width, collapsed
+	}
+	data, err := os.ReadFile(cfg.StateFile)
+	if err != nil {
+		return width, collapsed
+	}
+	var s sessionState
+	if err := json.Unmarshal(data, &s); err != nil {
+		return width, collapsed
+	}
+	if s.NotesWidth > 0 {
+		width = s.NotesWidth
+	}
+	if s.NotesCollapsed != nil {
+		collapsed = *s.NotesCollapsed
+	}
+	return width, collapsed
 }

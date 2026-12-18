@@ -30,15 +30,15 @@ func TestBackButtonRefinement(t *testing.T) {
 		t.Error("selected BACK not bold reverse")
 	}
 	backX, fwdX := m.navButtonRects()
-	m.crumbPressAt(backX + 2)
+	m.navButtonPressAt(backX + 2)
 	if m.crumbPressIdx != -2 {
 		t.Error("< BACK press not claimed")
 	}
-	m.crumbPressAt(fwdX + 2)
+	m.navButtonPressAt(fwdX + 2)
 	if m.crumbPressIdx != -3 {
 		t.Error("FORWARD > press not claimed")
 	}
-	m.crumbPressAt(backX + navButtonWidth) // the blank cell (v2.9.9)
+	m.navButtonPressAt(backX + navButtonWidth) // the blank cell (v2.9.9)
 	if m.crumbPressIdx == -2 || m.crumbPressIdx == -3 {
 		t.Error("blank cell between buttons claimed as a button")
 	}

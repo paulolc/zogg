@@ -180,6 +180,22 @@ type Config struct {
 	// "tooltip" (default), "pinned", or "endnotes".
 	Sidenotes string
 
+	// NotesDir is the root of the centralized notes store
+	// (design B38); empty selects zogg/notes under the
+	// user's data directory (~/.local/share/zogg/notes).
+	NotesDir string
+
+	// ShellAnonymous declares this shell account the
+	// shared anonymous one (design B38): notes are
+	// disabled, since they would be public and homeless.
+	// Default false — a shell account without it is
+	// personalized (own unix user and home, own notes,
+	// notes enabled), the future ssh accounts model.
+	// Anonymous access itself is sshd's none-auth plus
+	// this flag in the shared account's config; neither
+	// is on by default.
+	ShellAnonymous bool
+
 	// SearchTemplates are Open-dialog search templates
 	// (design B32): prefix -> URL with %s for the query,
 	// over the w:/r: defaults.

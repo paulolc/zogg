@@ -20,11 +20,21 @@ func TestNavButtonsRightAligned299(t *testing.T) {
 	m.hist = []histEntry{{path: "/tmp/a.md"}, {path: m.renderedPath}, {path: "/tmp/c.md"}}
 	m.histIdx = 1
 	backX, fwdX := m.navButtonRects()
-	// Pair left-aligned at the text column (v2.9.10
-	// correcting this test's v2.9.9 geometry); one blank
-	// cell between the buttons.
-	if backX != m.margin {
-		t.Errorf("BACK x = %d, want margin %d", backX, m.margin)
+	// Pair at the top-left edge on its own row above the
+	// navbar (v2.10.0 correcting the breadcrumb-line
+	// geometries of v2.9.9/v2.9.10); one blank cell
+	// between the buttons; buttons never move right.
+	if backX != 0 {
+		t.Errorf("BACK x = %d, want top-left edge 0", backX)
+	}
+	if m.navButtonsRowHeight() != 1 {
+		t.Errorf("buttons row height = %d, want 1", m.navButtonsRowHeight())
+	}
+	// The buttons are on frame row 0; the breadcrumb bar
+	// (row 1) carries no buttons.
+	frame := strings.Split(m.View(), "\n")
+	if len(frame) < 2 || strings.Contains(plainOf(frame[1]), "BACK") {
+		t.Errorf("breadcrumb row carries buttons: %q", plainOf(frame[1]))
 	}
 	if backX+navButtonWidth+1 != fwdX {
 		t.Errorf("gap between buttons = %d cells, want 1",

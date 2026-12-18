@@ -295,7 +295,7 @@ func (m pagerModel) paintTextSelection(content string) string {
 	start, end := m.tsel.ordered()
 	top := m.viewport.YOffset()
 	bottom := top + m.viewport.Height()
-	rowBase := m.breadcrumbHeight() + m.crumbBlankHeight()
+	rowBase := m.topChromeHeight()
 	lines := strings.Split(content, "\n")
 	for line := max(start.line, top); line <= end.line && line < bottom; line++ {
 		row := rowBase + line - top

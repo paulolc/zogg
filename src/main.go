@@ -71,6 +71,8 @@ var (
 	shellWeb         bool
 	shellStart       string
 	shellRenderers   bool
+	shellAnonymous   bool
+	notesDir         string
 	showAllFiles     bool
 	showLineNumbers  bool
 	preserveNewLines bool
@@ -231,6 +233,8 @@ func validateOptions(cmd *cobra.Command) error {
 	shellWeb = viper.GetBool("shell_web")
 	shellStart = viper.GetString("shell_start")
 	shellRenderers = viper.GetBool("shell_renderers")
+	shellAnonymous = viper.GetBool("shell_anonymous")
+	notesDir = viper.GetString("notes_dir")
 	mouse = viper.GetBool("mouse")
 	pager = viper.GetBool("pager")
 	tui = viper.GetBool("tui")
@@ -517,6 +521,8 @@ func runTUI(path string, content string) error {
 	cfg.PersistFolds = persistFolds
 	cfg.ShowImages = showImages
 	cfg.Sidenotes = sidenotesMode
+	cfg.NotesDir = notesDir
+	cfg.ShellAnonymous = shellAnonymous
 	cfg.SearchTemplates = searchTemplates
 	cfg.SixelSupported = utils.SixelSupported()
 	cfg.SixelCellW, cfg.SixelCellH = utils.CellSize()
@@ -744,6 +750,7 @@ func init() {
 	viper.SetDefault("sidenotes", "tooltip")
 	viper.SetDefault("shell_web", false)
 	viper.SetDefault("shell_renderers", false)
+	viper.SetDefault("shell_anonymous", false)
 
 	rootCmd.AddCommand(configCmd, manCmd)
 }

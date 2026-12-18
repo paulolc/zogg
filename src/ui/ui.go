@@ -214,6 +214,12 @@ type commonModel struct {
 	// persistedFolds is the per-document fold state loaded
 	// from the state file (design B2, persist_folds).
 	persistedFolds map[string]map[string]bool
+
+	// notesWidth / notesCollapsed are the notes panel's
+	// remembered geometry (design B38), loaded from the
+	// state file for the pager's initial panel state.
+	notesWidth     int
+	notesCollapsed bool
 }
 
 type model struct {
@@ -345,11 +351,14 @@ func armHistoryAppend(m *model, cfg Config) {
 }
 
 func newModel(cfg Config, content string) tea.Model {
+	notesWidth, notesCollapsed := loadNotesPanelState(cfg)
 	common := commonModel{
 		cfg:            cfg,
 		styles:         newStyles(true),
 		openHistory:    loadOpenHistory(cfg),
 		persistedFolds: loadPersistedFolds(cfg),
+		notesWidth:     notesWidth,
+		notesCollapsed: notesCollapsed,
 	}
 
 	m := model{
@@ -746,7 +755,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.openDialogPaste(msg)
 		}
 		if m.state == stateShowDocument &&
-			(m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || (m.pager.search != nil && m.pager.search.editing)) {
+			(m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || m.pager.notesFocused() || (m.pager.search != nil && m.pager.search.editing)) {
 			var cmd tea.Cmd
 			m.pager, cmd = m.pager.update(msg)
 			return m, cmd
@@ -770,7 +779,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// as with Save As.
 			return m, m.openDialogKey(msg)
 		}
-		if m.state == stateShowDocument && (m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || (m.pager.search != nil && m.pager.search.editing)) &&
+		if m.state == stateShowDocument && (m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || m.pager.notesFocused() || m.pager.notes.reattach != nil || (m.pager.search != nil && m.pager.search.editing)) &&
 			msg.String() != "ctrl+c" {
 			// A modal input (Save As B16, search B15)
 			// owns the keyboard: typed q/h must not exit or
@@ -1136,8 +1145,10 @@ func (m *model) openExitDialog() {
 func (m *model) activateExitButton(i int) tea.Cmd {
 	switch exitButtonsFor(m.common.cfg.ShellMode)[i].label {
 	case "EXIT":
+		m.pager.flushNotes()
 		return tea.Quit
 	case "RESTART":
+		m.pager.flushNotes()
 		m.restart = true
 		return tea.Quit
 	default: // STAY

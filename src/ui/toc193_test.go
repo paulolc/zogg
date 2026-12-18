@@ -249,7 +249,9 @@ func TestToc193NarrowPanelHasNoHandle(t *testing.T) {
 	if m.tocHandleAt(m.tocPanelWidth()-2, m.viewport.Height()/2) {
 		t.Error("the unboxed panel reports a handle cell")
 	}
-	if line := strings.Split(m.View(), "\n")[m.viewport.Height()/2]; strings.Contains(plainOf(line), "<") {
+	// Scope to the panel's own cells: the notes strip's
+	// `<` tab at the right edge (v2.10.0) is not a handle.
+	if line := strings.Split(m.View(), "\n")[m.viewport.Height()/2]; strings.Contains(cellSlice(plainOf(line), 0, m.tocPanelWidth()), "<") {
 		t.Errorf("the unboxed panel paints a handle: %q", plainOf(line))
 	}
 }

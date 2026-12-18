@@ -117,7 +117,7 @@ func (m pagerModel) activeNoteIdx() int {
 func (m pagerModel) noteMarkerPos(idx int) (row, col int, ok bool) {
 	for _, l := range m.links {
 		if l.kind == kindNote && l.noteIdx == idx && len(l.frags) > 0 {
-			row = l.frags[0].line - m.viewport.YOffset() + m.breadcrumbHeight() + m.crumbBlankHeight()
+			row = l.frags[0].line - m.viewport.YOffset() + m.topChromeHeight()
 			col = l.frags[0].cstart - m.hoff
 			return row, col, true
 		}
@@ -143,7 +143,10 @@ func (m pagerModel) paintNoteOverlays(content string) string {
 		}
 	}
 	// Pinned notes in the margin, stacked without overlap.
-	if len(m.pinnedNotes) > 0 {
+	// While the notes panel is open it owns the right
+	// margin (design B38): pinned sidenotes fall back to
+	// the tooltip below and return when it collapses.
+	if len(m.pinnedNotes) > 0 && !m.notes.sidebar.open {
 		textCols := int(m.common.cfg.GlamourMaxWidth)
 		rightX := m.margin + textCols + 2
 		var idxs []int
@@ -182,8 +185,10 @@ func (m pagerModel) paintNoteOverlays(content string) string {
 			nextRow[x] = row + len(box) + 1
 		}
 	}
-	// Tooltip for the active, unpinned note.
-	if idx := m.activeNoteIdx(); idx >= 0 && idx < len(m.canonNotes) && !m.pinnedNotes[idx] {
+	// Tooltip for the active note: unpinned, or pinned
+	// but fallen back while the notes panel is open.
+	if idx := m.activeNoteIdx(); idx >= 0 && idx < len(m.canonNotes) &&
+		(!m.pinnedNotes[idx] || m.notes.sidebar.open) {
 		if row, col, ok := m.noteMarkerPos(idx); ok {
 			box := noteTooltipBox(m.canonNotes[idx], idx+1, m.common.width, false)
 			bw := plainWidth(box[0])

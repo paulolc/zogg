@@ -22,9 +22,10 @@ import (
 // current stop marked, forward stops dimmed; labels are
 // document titles (fallback path/URL basename), anchor
 // stops `title › heading`. Enter/click jumps, restoring
-// scroll/selection/folds. BACK/FORWARD buttons stand at
-// the right end of the breadcrumb line (v2.9.9),
-// walkable.
+// scroll/selection/folds. BACK/FORWARD buttons stand on
+// their own row at the top-left edge, above the navbar
+// (v2.10.0, correcting the breadcrumb-line placements of
+// v2.9.9/v2.9.10), walkable.
 // Walk order left-to-right: PREVIOUS <-> panel entries
 // (up/down navigates the showing panel) <-> document
 // body. Shell and ephemeral modes show the session
@@ -488,16 +489,40 @@ func (m pagerModel) textColumnWidth() int {
 	return textWidth
 }
 
-// navButtonRects is the BACK/FORWARD geometry (v2.9.10,
-// correcting v2.9.9): the pair is left-aligned at the
-// text column's left edge, BACK first, one blank cell,
-// then FORWARD. The slots are stable: a hidden button's
-// slot stays empty, so the shown button never moves when
-// the other appears.
+// navButtonRects is the BACK/FORWARD geometry (v2.10.0,
+// correcting v2.9.9/v2.9.10): the pair is left-aligned at
+// the top-left edge of the screen, on its own row above
+// the navbar — never on the breadcrumb bar — BACK first,
+// one blank cell, then FORWARD. Only the text inside
+// FORWARD is right-aligned within its button; the buttons
+// themselves never move right. The slots are stable: a
+// hidden button's slot stays empty, so the shown button
+// never moves when the other appears.
 func (m pagerModel) navButtonRects() (backX, fwdX int) {
-	backX = m.margin
+	backX = 0
 	fwdX = backX + navButtonWidth + 1
 	return backX, fwdX
+}
+
+// navButtonsRowHeight is the row the BACK/FORWARD pair
+// takes at the very top of the frame (v2.10.0): present
+// exactly when a button shows, absent in source view
+// (where the buttons never showed), taken from the text
+// viewport like the breadcrumb bar's row.
+func (m *pagerModel) navButtonsRowHeight() int {
+	if m.sourceView || m.navButtonsWidth() == 0 {
+		return 0
+	}
+	return 1
+}
+
+// topChromeHeight is every frozen row above the text
+// viewport: the BACK/FORWARD row, the breadcrumb bar,
+// and its blank row. Screen rows translate into viewport
+// rows past it.
+func (m *pagerModel) topChromeHeight() int {
+	return m.navButtonsRowHeight() + m.breadcrumbHeight() +
+		m.crumbBlankHeight()
 }
 
 // navButtonsWidth is the shown buttons' total footprint,
@@ -557,9 +582,9 @@ func (m pagerModel) navButtonsText() string {
 	return out
 }
 
-// paintNavButtons splices the shown buttons into a
-// breadcrumb-line (or first-row) string at their rects
-// (v2.9.9), clearing the blank cell between them. The
+// paintNavButtons splices the shown buttons into the
+// top row string at their rects (v2.10.0), clearing the
+// blank cell between them. The
 // line is padded to the buttons' right edge first, so a
 // short line cannot shift them left.
 func (m pagerModel) paintNavButtons(line string) string {
@@ -589,7 +614,7 @@ func (m pagerModel) paintNavButtons(line string) string {
 	return line
 }
 
-// navButtonAtX maps a breadcrumb-line x cell to a button
+// navButtonAtX maps a top-row x cell to a button
 // press index: -2 BACK, -3 FORWARD, -1 neither (the
 // blank cell between them is neither, v2.9.9).
 func (m pagerModel) navButtonAtX(x int) int {

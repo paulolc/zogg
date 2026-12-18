@@ -391,7 +391,7 @@ func (m pagerModel) paintSitePanelEdit(content string) string {
 	if f.line < top || f.line >= top+m.viewport.Height() {
 		return content
 	}
-	row := m.breadcrumbHeight() + m.crumbBlankHeight() + f.line - top
+	row := m.topChromeHeight() + f.line - top
 	// The pill's text area: two cells inside the box stop
 	// on each side (siteSearchPanelLines).
 	x0 := f.cstart + 2 - m.hoff

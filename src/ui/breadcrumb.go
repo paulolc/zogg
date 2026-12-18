@@ -293,18 +293,10 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 	// The nearest segment carries its heading's indentation
 	// relative to the text column (v2.2.0), so it sits where
 	// the heading sat; ancestors follow it.
+	// The BACK/FORWARD pair stands on its own row above
+	// the navbar (v2.10.0), not on this bar: the chain
+	// starts at the text column, unshifted by buttons.
 	offset := m.margin + chain[0].indent
-	// The BACK/FORWARD pair is left-aligned (v2.9.10):
-	// the chain starts after their stable slots, one
-	// blank cell after FORWARD.
-	if m.navButtonsWidth() > 0 {
-		backX, fwdX := m.navButtonRects()
-		end := backX + navButtonWidth
-		if m.forwardAvailable() {
-			end = fwdX + navButtonWidth
-		}
-		offset = max(offset, end+1)
-	}
 	offset = min(max(offset, 0), width)
 	chainWidth := width - offset
 	pieces := layoutBreadcrumb(chain, idxs, chainWidth)
@@ -362,11 +354,16 @@ func (m *pagerModel) crumbHoverAt(x int) {
 // — whether or not it landed on a segment.
 func (m *pagerModel) crumbPressAt(x int) {
 	m.crumbPress = true
-	if idx := m.navButtonAtX(x); idx < 0 && idx != -1 {
-		m.crumbPressIdx = idx // BACK/FORWARD button (v2.9.8)
-		return
-	}
+	m.crumbPressRow = m.navButtonsRowHeight()
 	m.crumbPressIdx = m.crumbSegmentAt(x)
+}
+
+// navButtonPressAt records a left-button press on the
+// BACK/FORWARD row (v2.10.0), claimed the same way.
+func (m *pagerModel) navButtonPressAt(x int) {
+	m.crumbPress = true
+	m.crumbPressRow = 0
+	m.crumbPressIdx = m.navButtonAtX(x)
 }
 
 // crumbReleaseAt completes a press claimed by crumbPressAt: a
@@ -375,13 +372,17 @@ func (m *pagerModel) crumbPressAt(x int) {
 // duplicate headings land on their own instance — the TOC
 // follow's semantics. The second result reports the press was
 // consumed.
-func (m *pagerModel) crumbReleaseAt(x int) (tea.Cmd, bool) {
+func (m *pagerModel) crumbReleaseAt(x, y int) (tea.Cmd, bool) {
 	if !m.crumbPress {
 		return nil, false
 	}
 	idx := m.crumbPressIdx
+	row := m.crumbPressRow
 	m.crumbPress = false
 	m.crumbPressIdx = -1
+	if y != row {
+		return nil, true // released off the pressed row
+	}
 	if idx < -1 && m.navButtonAtX(x) == idx {
 		if idx == -2 {
 			return m.historyMove(-1)

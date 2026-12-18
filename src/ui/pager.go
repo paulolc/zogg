@@ -210,6 +210,7 @@ type pagerModel struct {
 	// on release like a panel press.
 	crumbPress    bool
 	crumbPressIdx int
+	crumbPressRow int // screen row the press landed on (v2.10.0)
 	crumbHover    int // breadcrumb segment under the mouse; -1 when none (v2.2.0)
 
 	// Loading state (v1.10.0; ui/loading.go): the tracker is a
@@ -303,6 +304,9 @@ type pagerModel struct {
 	navTab   navTabKind
 	navFocus navFocusKind
 
+	// Notes sidepanel (design B38; ui/notespanel.go).
+	notes notesPanel
+
 	// Site search (design B32): the detected search form
 	// of the current page, the dialog state, and the
 	// per-site remembered queries.
@@ -336,6 +340,7 @@ func newPagerModel(common *commonModel) pagerModel {
 		hoverNote:     -1,
 		overlayImage:  -1,
 		loadState:     &loadTracker{},
+		notes:         newNotesPanel(common),
 	}
 	m.initWatcher()
 	return m
@@ -348,7 +353,7 @@ func (m *pagerModel) setSize(w, h int) {
 	// (v2.1.1); both come out of the text viewport. The TOC
 	// panel is painted one row taller than the viewport while
 	// the bar shows, so its height is unaffected.
-	m.viewport.SetHeight(h - statusBarHeight - m.breadcrumbHeight() - m.crumbBlankHeight())
+	m.viewport.SetHeight(h - statusBarHeight - m.topChromeHeight())
 
 	if m.showHelp {
 		if pagerHelpHeight == 0 {
@@ -402,6 +407,7 @@ func (m *pagerModel) showStatusMessage(msg pagerStatusMessage) tea.Cmd {
 
 func (m *pagerModel) unload() {
 	log.Debug("unload")
+	m.flushNotes()
 	// Persist the session before the view state is torn down, so
 	// quitting from the file browser still resumes here (B11).
 	m.saveSession()
@@ -469,8 +475,8 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	// loses nothing — installing it was what left direct-loaded
 	// documents stuck with the width-0 rendering (unwrapped first
 	// segment, continuation segments one column wide).
-	if msg.width != m.viewport.Width() {
-		log.Debug("dropping stale render", "renderedWidth", msg.width, "viewportWidth", m.viewport.Width())
+	if msg.width != m.bodyAreaWidth() {
+		log.Debug("dropping stale render", "renderedWidth", msg.width, "viewportWidth", m.bodyAreaWidth())
 		return
 	}
 
@@ -731,6 +737,10 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	// The view is settled: anchor the table-of-contents panel to
 	// it (design B1).
 	m.syncTocPanel()
+	// Fold the document into the notes state (design
+	// B38): load its note, flag a changed source, offer
+	// reattach for a moved/redirected one.
+	m.syncNotesForDocument()
 
 	// The rendered state is settled: persist the session (B11).
 	m.saveSession()
@@ -853,7 +863,7 @@ func (m pagerModel) paintSelection(content string) string {
 	}
 	link := m.links[m.selIdx]
 	top := m.viewport.YOffset()
-	rowBase := m.breadcrumbHeight() + m.crumbBlankHeight()
+	rowBase := m.topChromeHeight()
 	lines := strings.Split(content, "\n")
 	cleanLines := m.cleanLines
 	for _, f := range link.frags {
@@ -1654,6 +1664,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.PasteMsg:
+		if m.notesFocused() {
+			return m, m.notesPaste(msg)
+		}
 		// Bracketed paste into the modal inputs (v2.4.6):
 		// Save As and the search input claim it as they
 		// claim keys; anywhere else it is inert.
@@ -1667,6 +1680,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, m.sitePanelPaste(msg)
 		}
 		return m, nil
+	case notesSaveMsg:
+		if msg.gen == m.notes.saveGen && m.notes.dirty {
+			m.flushNotes()
+		}
+		return m, nil
+
 	case spinnerTickMsg:
 		// The loading spinner's next frame (v1.10.0).
 		return m, m.loads().tick(msg.id)
@@ -1678,6 +1697,16 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		// The reattach offer (design B38) is modal: an
+		// explicit choice, Esc declines.
+		if m.notes.reattach != nil {
+			return m, m.reattachKey(msg)
+		}
+		// The focused notes editor (design B38) mutes
+		// every shortcut: letters type, Esc leaves focus.
+		if m.notesFocused() {
+			return m, m.notesKey(msg)
+		}
 		// The focused site-search panel box (v2.9.9) mutes
 		// every shortcut: letters type, Enter submits,
 		// Esc leaves focus.
@@ -1903,6 +1932,15 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			m.toggleTocPanel()
 			return m, nil
 
+		case "m":
+			// Notes sidepanel (design B38): open+focus,
+			// collapse, or capture the selection.
+			return m, m.toggleNotesPanel()
+
+		case "M":
+			// The notes index as a document (design B38).
+			return m, m.openNotesIndex()
+
 		case "s":
 			if m.common.cfg.ShellMode {
 				// Save As must not write in shell mode
@@ -2088,6 +2126,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// the prune below then clears a selection whose link left the
 	// page.
 	case tea.MouseClickMsg:
+		if m.notes.reattach != nil {
+			if msg.Button == tea.MouseLeft {
+				return m, m.reattachClick(msg.X, msg.Y)
+			}
+			return m, nil
+		}
 		if m.overlayImage >= 0 {
 			// Overlay claims the mouse (v2.8.3): press
 			// recorded, release closes; no selection.
@@ -2113,7 +2157,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// click elsewhere leaves it and is claimed,
 			// following nothing (v2.9.9).
 			if msg.Button == tea.MouseLeft {
-				idx := m.linkAt(msg.X, msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight())
+				idx := m.linkAt(msg.X, msg.Y-m.topChromeHeight())
 				if idx < 0 || m.links[idx].kind != kindSiteSearch {
 					m.sitePanelEdit = nil
 				}
@@ -2124,18 +2168,33 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		// selection there too; a click follows nothing,
 		// as there are no links in the source (B19).
 		if msg.Button == tea.MouseLeft {
-			// The breadcrumb bar's row (design B12) claims
-			// its presses; below it, screen rows translate
-			// into viewport rows past the bar.
-			if m.breadcrumbVisible() && msg.Y == 0 {
+			// The notes sidebar (design B38) claims its
+			// strip, border and editor area.
+			if cmd, ok := m.notesMouseClick(msg.X, msg.Y); ok {
+				return m, cmd
+			}
+			// The BACK/FORWARD row (v2.10.0) and the
+			// breadcrumb bar's row (design B12) claim
+			// their presses; below them, screen rows
+			// translate into viewport rows past the
+			// frozen chrome.
+			if m.navButtonsRowHeight() > 0 && msg.Y == 0 {
+				m.navButtonPressAt(msg.X)
+				return m, nil
+			}
+			if m.breadcrumbVisible() && msg.Y == m.navButtonsRowHeight() {
 				m.crumbPressAt(msg.X)
 				return m, nil
 			}
-			m.pressAt(msg.X, msg.Y-m.breadcrumbHeight(), msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight())
+			m.pressAt(msg.X, msg.Y-m.navButtonsRowHeight()-m.breadcrumbHeight(), msg.Y-m.topChromeHeight())
 			return m, nil
 		}
 
 	case tea.MouseMotionMsg:
+		if m.notes.dragBorder && msg.Button == tea.MouseLeft {
+			m.notesMouseMotion(msg.X, msg.Y)
+			return m, nil
+		}
 		if m.overlayImage >= 0 {
 			return m, nil
 		}
@@ -2151,12 +2210,17 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// A press-less motion is how some terminals
 			// report the press itself (v1.3.0); on the
 			// breadcrumb row it is a breadcrumb press.
-			if m.breadcrumbVisible() && msg.Y == 0 &&
+			if m.navButtonsRowHeight() > 0 && msg.Y == 0 &&
+				!m.tsel.pressSet && m.tocPress == tocPressNone {
+				m.navButtonPressAt(msg.X)
+				return m, nil
+			}
+			if m.breadcrumbVisible() && msg.Y == m.navButtonsRowHeight() &&
 				!m.tsel.pressSet && m.tocPress == tocPressNone {
 				m.crumbPressAt(msg.X)
 				return m, nil
 			}
-			m.dragTo(msg.X, msg.Y-m.breadcrumbHeight(), msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight())
+			m.dragTo(msg.X, msg.Y-m.navButtonsRowHeight()-m.breadcrumbHeight(), msg.Y-m.topChromeHeight())
 			return m, nil
 		}
 		if msg.Button == tea.MouseNone {
@@ -2176,13 +2240,16 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			m.crumbHover = -1
 			m.tocHoverAt(msg.X, msg.Y-m.breadcrumbHeight())
 			m.hoverNote = -1
-			if idx := m.linkAt(msg.X, msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight()); idx >= 0 && m.links[idx].kind == kindNote {
+			if idx := m.linkAt(msg.X, msg.Y-m.topChromeHeight()); idx >= 0 && m.links[idx].kind == kindNote {
 				m.hoverNote = m.links[idx].noteIdx
 			}
 			return m, nil
 		}
 
 	case tea.MouseReleaseMsg:
+		if cmd, ok := m.notesMouseRelease(msg.X, msg.Y); ok {
+			return m, cmd
+		}
 		if m.overlayImage >= 0 {
 			if m.overlayPress {
 				m.closeImageOverlay()
@@ -2194,12 +2261,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil // modal input (designs B16, B15; panel box v2.9.9)
 		}
 		if m.crumbPress {
-			if cmd, ok := m.crumbReleaseAt(msg.X); ok {
+			if cmd, ok := m.crumbReleaseAt(msg.X, msg.Y); ok {
 				return m, cmd
 			}
 			return m, nil
 		}
-		if cmd, ok := m.releaseAt(msg.X, msg.Y-m.breadcrumbHeight(), msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight(), msg.Mod&tea.ModShift != 0); ok {
+		if cmd, ok := m.releaseAt(msg.X, msg.Y-m.navButtonsRowHeight()-m.breadcrumbHeight(), msg.Y-m.topChromeHeight(), msg.Mod&tea.ModShift != 0); ok {
 			return m, cmd
 		}
 
@@ -2214,11 +2281,32 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.sourceView && !m.tsel.dragging {
 			m.clearTextSelection()
 		}
-		// The wheel over the breadcrumb bar (design B12)
-		// does nothing: the bar is frozen, and the text
-		// under it is not what the pointer is on.
-		if m.breadcrumbVisible() && msg.Y == 0 {
+		// The wheel over the BACK/FORWARD row or the
+		// breadcrumb bar does nothing: both are frozen,
+		// and the text under them is not what the
+		// pointer is on.
+		if msg.Y < m.navButtonsRowHeight()+m.breadcrumbHeight() {
 			return m, nil
+		}
+		// The wheel over the open notes panel (design
+		// B38) scrolls the note when it has focus; the
+		// body never moves under the pointer there.
+		if m.notes.sidebar.open && !m.sourceView {
+			if x0, _, w, _ := m.notesPanelRect(); msg.X >= x0 && msg.X < x0+w {
+				if m.notes.sidebar.focused {
+					switch msg.Button {
+					case tea.MouseWheelDown, tea.MouseWheelRight:
+						m.notes.editor.CursorDown()
+						m.notes.editor.CursorDown()
+						m.notes.editor.CursorDown()
+					case tea.MouseWheelUp, tea.MouseWheelLeft:
+						m.notes.editor.CursorUp()
+						m.notes.editor.CursorUp()
+						m.notes.editor.CursorUp()
+					}
+				}
+				return m, nil
+			}
 		}
 		// The wheel over the open table-of-contents panel
 		// scrolls the panel alone (design B1); the text never
@@ -2286,6 +2374,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		// reader toggled it with `t`; the re-render below brings
 		// the fresh margin the rule reads.
 		m.tocResizeFollowsRule()
+		m.notes.syncEditorSize(&m)
 		if m.pendingRemoteResume != "" && m.renderedPath == "" {
 			// A startup or session-restore load is in flight
 			// and no document has rendered yet: rendering the
@@ -2334,15 +2423,19 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 
 func (m pagerModel) View() string {
 	var b strings.Builder
-	// The breadcrumb bar (design B12) is frozen at the top,
+	// The BACK/FORWARD row (v2.10.0) is the frame's first
+	// row: the pair at the top-left edge, above the
+	// navbar, one blank cell between them, each hidden
+	// with no stop behind it.
+	if m.navButtonsRowHeight() > 0 {
+		row := m.paintNavButtons(strings.Repeat(" ", max(m.common.width, 0)))
+		fmt.Fprint(&b, row+"\n")
+	}
+	// The breadcrumb bar (design B12) is frozen below it,
 	// above the blank row and the viewport whose rows they
 	// took; the chain starts at the text column's left edge.
 	if m.breadcrumbVisible() {
 		bar, _ := m.breadcrumbView()
-		// BACK/FORWARD buttons left-aligned on the
-		// breadcrumb line (v2.9.10), one blank cell
-		// between them, each hidden with no stop.
-		bar = m.paintNavButtons(bar)
 		fmt.Fprint(&b, bar+"\n")
 	}
 	// The table-of-contents panel is composited over the
@@ -2360,17 +2453,7 @@ func (m pagerModel) View() string {
 	}
 
 	content := b.String()
-	if !m.breadcrumbVisible() && !m.sourceView && m.navButtonsWidth() > 0 && m.tocOpen() {
-		// No breadcrumb line: the buttons stand over the
-		// first row at their usual rects (design B30,
-		// v2.9.9).
-		lines := strings.Split(content, "\n")
-		if len(lines) > 0 {
-			lines[0] = m.paintNavButtons(lines[0])
-			content = strings.Join(lines, "\n")
-		}
-	}
-	content = m.paintSitePanelEdit(m.paintNoteOverlays(m.paintTextSelection(m.paintSelection(content))))
+	content = m.paintNotesPanel(m.paintSitePanelEdit(m.paintNoteOverlays(m.paintTextSelection(m.paintSelection(content)))))
 	if m.overlayImage >= 0 &&
 		m.overlayImage < len(m.canonImages) {
 		// Image frame overlaying the text (v2.8.3; zoom
@@ -2388,6 +2471,10 @@ func (m pagerModel) View() string {
 	if m.siteSearchDlg != nil {
 		content = overlayModal(content, m.common.width,
 			m.common.height, m.siteSearchModal())
+	}
+	if m.notes.reattach != nil {
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.reattachModal())
 	}
 	return content
 }
@@ -2676,7 +2763,7 @@ func (m *pagerModel) renderCmd(md string, prevDoc *markdown, prevRemoteBase stri
 			log.Error("error rendering with Glamour", "error", err)
 			return errMsg{err: err, loadID: id}
 		}
-		return contentRenderedMsg{content: b.content, links: b.links, anchors: b.anchors, headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, details: b.details, paragraphs: b.paragraphs, notes: b.notes, images: b.images, width: snapshot.viewport.Width(), loadID: id}
+		return contentRenderedMsg{content: b.content, links: b.links, anchors: b.anchors, headings: b.headings, margin: b.margin, srcMap: b.srcMap, srcLines: b.srcLines, details: b.details, paragraphs: b.paragraphs, notes: b.notes, images: b.images, width: snapshot.bodyAreaWidth(), loadID: id}
 	}
 	return tea.Batch(tick, render)
 }
@@ -2753,7 +2840,11 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	// glamour sees the document (design B14).
 	var subst []srcRange
 	markdown, subst = m.substituteMermaidDiagrams(markdown)
-	width := max(0, min(int(m.common.cfg.GlamourMaxWidth), m.viewport.Width())) //nolint:gosec
+	// The notes panel (design B38) takes the right margin
+	// first, then the column shrinks: the render area is
+	// the viewport less the panel's reserved width.
+	area := m.bodyAreaWidth()
+	width := max(0, min(int(m.common.cfg.GlamourMaxWidth), area)) //nolint:gosec
 	if isCode {
 		width = 0
 	}
@@ -2770,7 +2861,13 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	// by panning and link fragments carry their true extents.
 	margin := 0
 	if !isCode {
-		margin = centredIndent(m.viewport.Width(), width, int(m.common.cfg.MaxIndent)) //nolint:gosec
+		// Preserve the full-width left margin while it
+		// fits beside the panel (the panel then lives
+		// purely in the right margin and the text does
+		// not move); eat into it only as needed.
+		fullWidth := max(0, min(int(m.common.cfg.GlamourMaxWidth), m.viewport.Width()))    //nolint:gosec
+		margin = centredIndent(m.viewport.Width(), fullWidth, int(m.common.cfg.MaxIndent)) //nolint:gosec
+		margin = min(margin, max(area-width, 0))
 	}
 
 	styleOpt := utils.GlamourStyle(m.common.cfg.GlamourStyle, isCode)

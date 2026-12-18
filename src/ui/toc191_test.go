@@ -201,8 +201,9 @@ func TestToc191NavbarFollowLandsTitleFirst(t *testing.T) {
 	if got := m.viewport.YOffset(); got != inst.line {
 		t.Fatalf("top line after follow = %d, want the title line %d", got, inst.line)
 	}
-	// The heading is the first line on screen (past the panel).
-	first := plainOf(strings.Split(m.View(), "\n")[0])
+	// The heading is the first text line on screen (past
+	// the buttons row, breadcrumb and panel).
+	first := plainOf(strings.Split(m.View(), "\n")[m.topChromeHeight()])
 	if !strings.Contains(first, "Installation") || strings.Contains(first, "mentioned") {
 		t.Errorf("first screen line = %q, want the Installation title", first)
 	}
@@ -251,23 +252,26 @@ func TestToc191OverlayBoxAndPadding(t *testing.T) {
 		t.Fatal("the panel did not open as an overlay")
 	}
 	view := strings.Split(m.View(), "\n")
-	h := m.viewport.Height()
-	if got := plainOf(view[0]); !strings.HasPrefix(got, "┌─────────< BACK") ||
-		!strings.Contains(got, "< BACK") {
-		t.Errorf("overlay line 0 = %q, want tab tops with BACK at its rect (v2.9.9)", got)
+	// Row 0 is the BACK/FORWARD row (v2.10.0), row 1 the
+	// breadcrumb, the panel box starts at row 2.
+	if got := plainOf(view[0]); !strings.HasPrefix(got, "< BACK") {
+		t.Errorf("overlay line 0 = %q, want BACK at the top-left edge", got)
 	}
-	if got := plainOf(view[h-1]); !strings.HasPrefix(got, "└─") || !strings.Contains(got, "┘") {
-		t.Errorf("overlay line %d = %q, want the box's bottom border", h-1, got)
+	if got := plainOf(view[1]); !strings.HasPrefix(got, "┌─────────┬─────┐") {
+		t.Errorf("overlay line 1 = %q, want tab tops below the buttons row", got)
 	}
-	if got := plainOf(view[1]); !strings.HasPrefix(got, "│ HISTORY │ TOC │") {
-		t.Errorf("overlay line 1 = %q, want the box-tab labels", got)
+	if got := plainOf(view[len(view)-2]); !strings.HasPrefix(got, "└─") || !strings.Contains(got, "┘") {
+		t.Errorf("overlay last panel line = %q, want the box's bottom border", got)
 	}
-	if got := plainOf(view[2]); !strings.HasPrefix(got, "├─────────┘     └") || !strings.Contains(got, "┐") {
-		t.Errorf("overlay line 2 = %q, want the tab junction / panel top border (v2.9.3)", got)
+	if got := plainOf(view[2]); !strings.HasPrefix(got, "│ HISTORY │ TOC │") {
+		t.Errorf("overlay line 2 = %q, want the box-tab labels", got)
+	}
+	if got := plainOf(view[3]); !strings.HasPrefix(got, "├─────────┘     └") || !strings.Contains(got, "┐") {
+		t.Errorf("overlay line 3 = %q, want the tab junction / panel top border (v2.9.3)", got)
 	}
 	// The first entry sits two cells in: border + padding.
-	if got := plainOf(view[3]); !strings.HasPrefix(got, "│   Title") {
-		t.Errorf("overlay line 3 = %q, want the Title entry inside the box", got)
+	if got := plainOf(view[4]); !strings.HasPrefix(got, "│   Title") {
+		t.Errorf("overlay line 4 = %q, want the Title entry inside the box", got)
 	}
 }
 

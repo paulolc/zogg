@@ -20,7 +20,12 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 18, 2026 items, BACK/FORWARD left
+- (Empty. The BACK/FORWARD placement correction —
+  buttons at the top-left edge, above the navbar, not
+  on the breadcrumb bar; only the FORWARD text
+  right-aligned inside its button — rode v2.10.0 with
+  B38, Dec 18, 2026.)
+- (The earlier Dec 18, 2026 items, BACK/FORWARD left
   pair, panel typing inline, stale near-empty cache,
   reverse bleed, `--no-cache`, and layout tables
   borderless, were delivered in v2.9.10 on Paulo's
@@ -52,8 +57,6 @@ Still to be implemented:
   own history and bookmarks.
 - **B36 — Search history entries.**
 - **B37 — Bookmarks:** folders and search.
-- **B38 — Notepad sidebar:** right collapsible sidebar
-  for notes while studying.
 - **B39 — ASCII-art math:** LaTeX to Diagon translator,
   Diagon layout engine, Unicode inline.
 - **Also noted:** one-line undescribed items carried from the
@@ -149,6 +152,9 @@ Already implemented:
   `[`/`]` switch; BACK top-left on the breadcrumb line;
   walk order BACK <-> HISTORY <-> CONTENTS <-> body
   (v2.9.0).
+- **B38 — Notepad sidebar:** right collapsible notes
+  panel (`m`), centralized mirrored store, snapshots,
+  citation capture, index on `M` (v2.10.0).
 - **B32 — Site search:** detected search form, `S`
   dialog, per-site remembered query, Open-dialog
   templates `w:`/`r:` configurable (v2.9.0).
@@ -373,9 +379,106 @@ Dec 18, 2026).
 
 ### B38 — Notepad sidebar
 
-Status: registered Dec 18, 2026, undesigned; grill before
-building. Notepad on a right collapsible sidebar for
-taking notes while studying books (Paulo, Dec 18, 2026).
+Status: **implemented in v2.10.0** (Dec 18, 2026),
+with the BACK/FORWARD placement correction riding the
+same release. Registered and grilled Dec 18, 2026;
+design approved by Paulo with the amendments below;
+explicit notice to build Dec 18, 2026. Notepad on a right collapsible sidebar for
+taking notes while studying books (Paulo, Dec 18, 2026);
+primary use is websites / Gutenberg books, not
+filesystem documents, which are already editable.
+
+Design (grill Dec 18, 2026):
+
+- One continuous note per document/URL, structured by
+  the reader; no note cards, no imposed dated entries.
+- Centralized storage (Paulo's amendment; no sidecar
+  files, nothing next to the web cache, so notes are
+  not spread out and forgotten): one Markdown file per
+  source under `~/.local/share/zogg/notes/`
+  (`notes_dir` config override), in the web cache's
+  wget-style mirrored layout (Paulo, Dec 18, 2026) so
+  the note path itself identifies the source:
+  `web/<host>/<path>.md` for URLs, `file/<absolute
+  path>.md` for files. Two changes from the cache
+  scheme: the root is the data dir, not the cache, and
+  segment encoding is reversible (percent-encoding),
+  not the cache's lossy sanitisation — a cache
+  collision serves a wrong page, a notes collision
+  silently merges two documents' notes. Frontmatter
+  records title, canonical source (final URL without
+  fragment; absolute path for files), created, updated.
+  A generated `index.md` in the notes dir lists notes
+  newest-updated first, linking each note and its
+  source; `M` opens the index as a document. Per-URL
+  identity: a whole-book Gutenberg URL is one note,
+  chapter URLs are separate notes.
+- Identity vs version (settled Dec 18, 2026):
+  the note follows the document identity (URL/path),
+  not a version — version-freezing is B29 annotations'
+  job. Provenance recorded in frontmatter: source
+  content hash, first/last seen, hash history on
+  change; panel/index flag "source changed" when the
+  hash differs. Moved file / redirected URL: orphaned
+  note stays in the index marked source-missing, and
+  a content-hash match on opening an unnoted document
+  offers reattach. Deleted source: note remains,
+  readable and editable, never auto-deleted. Source
+  snapshot (Paulo's ruling): a copy of the source
+  Markdown as displayed is stored with the note when
+  the note is first created, on citation capture, and
+  when a changed source is opened against an existing
+  note, so the version each note was written against
+  stays recoverable. URL identity keeps the final URL
+  exactly, query included, fragment stripped only —
+  no tracking-parameter stripping (Paulo's ruling).
+- Type where the box is: opening the panel focuses a
+  real multi-line editor in it (arrows, Home/End, wrap,
+  click to place cursor, paste); shortcuts mute while
+  typing; no dialog, no external editor.
+- Autosave debounced on edit, no save command,
+  saved/saving mark in the panel header; the note file
+  is created on first character typed.
+- Toggle `m`; collapsed state mirrors the navbar
+  (Paulo's amendment): vertical line at the right edge
+  with a `<` tab, always visible, click or `m` to
+  expand. `Esc` while typing returns focus to the body,
+  panel stays open. Collapsed state and width
+  remembered across sessions.
+- Layout: panel takes the right margin first; too
+  narrow and the text column shrinks/reflows rather
+  than the panel overlaying text; default width 42,
+  drag border to resize; below a minimum terminal
+  width the panel overlays.
+- Focus decides scrolling (wheel, PgUp/PgDn); focused
+  side shows it in its header; body scroll/selection
+  preserved while typing.
+- Citation capture: `m` with a body selection opens
+  the panel and appends the selection as a blockquote
+  under the current heading breadcrumb, cursor after
+  it. Bridge to B29, not B29 itself.
+- Generic right sidebar container: B29's
+  annotation/AI panel later becomes another tab; only
+  NOTES exists in v2.10.0, no visible tab chrome yet.
+- Shell mode: notes disabled in the shared anonymous
+  account. Anonymous mode is optional and off by
+  default (Paulo's amendment): `shell_anonymous`
+  config, default false, set true only in the shared
+  account's config (with sshd none-auth) to declare it
+  anonymous/shared; a shell account without it is
+  personalized (own unix user/home, own notes dir,
+  notes enabled) — the future ssh accounts model.
+  Current deployment sets it true so behaviour is
+  unchanged.
+- Pinned sidenotes (B8) already occupy the right
+  margin the panel takes: while the panel is open,
+  pinned sidenotes fall back to tooltip/endnotes and
+  return when it collapses (recommendation presented
+  Dec 18, 2026, not separately ruled on; implemented
+  as presented, reversible).
+- Open: note opened as a document in its own right
+  beyond the `M` index (panel-only vs full document);
+  BACK/FORWARD queue item riding v2.10.0 vs v2.9.11.
 
 ### B39 — ASCII-art math rendering
 

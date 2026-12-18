@@ -146,12 +146,14 @@ func TestTocWideMarginOpenByDefault(t *testing.T) {
 	m.hist = append([]histEntry{{path: "/tmp/prev.md"}}, m.hist...)
 	m.histIdx = 1
 	view := strings.Split(m.View(), "\n")
-	if first := plainOf(view[0]); !strings.HasPrefix(first, "┌─────────┬─────┐") ||
-		!strings.Contains(first, "< BACK") {
-		t.Errorf("view line 0 = %q, want tab tops with BACK at its rect (v2.9.9)", first)
+	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK") {
+		t.Errorf("view line 0 = %q, want BACK at the top-left edge (v2.10.0)", first)
 	}
-	if got := plainOf(view[3]); !strings.HasPrefix(got, "│   Title") {
-		t.Errorf("view line 3 = %q, want the Title entry inside the box", got)
+	if got := plainOf(view[1]); !strings.HasPrefix(got, "┌─────────┬─────┐") {
+		t.Errorf("view line 1 = %q, want tab tops below the buttons row", got)
+	}
+	if got := plainOf(view[4]); !strings.HasPrefix(got, "│   Title") {
+		t.Errorf("view line 4 = %q, want the Title entry inside the box", got)
 	}
 }
 
@@ -625,11 +627,13 @@ func TestTocPanLeavesPanelFixed(t *testing.T) {
 	m.histIdx = 1
 	m.refreshContent()
 	view := strings.Split(m.View(), "\n")
-	if first := plainOf(view[0]); !strings.HasPrefix(first, "┌─────────┬─────┐") ||
-		!strings.Contains(first, "< BACK") {
-		t.Errorf("panned view line 0 = %q, want panel fixed at column 0, BACK at its rect (v2.9.9)", first)
+	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK") {
+		t.Errorf("panned view line 0 = %q, want BACK at the top-left edge (v2.10.0)", first)
 	}
-	if entry := plainOf(view[3]); !strings.HasPrefix(entry, "│   Title") {
-		t.Errorf("panned view line 3 = %q, want the panel's Title entry at column 0", entry)
+	if got := plainOf(view[1]); !strings.HasPrefix(got, "┌─────────┬─────┐") {
+		t.Errorf("panned view line 1 = %q, want panel fixed at column 0", got)
+	}
+	if entry := plainOf(view[4]); !strings.HasPrefix(entry, "│   Title") {
+		t.Errorf("panned view line 4 = %q, want the panel's Title entry at column 0", entry)
 	}
 }

@@ -74,6 +74,17 @@ shell_root: ""
 shell_start: ""
 shell_web: false
 shell_renderers: false
+# notes sidepanel (m toggles, M opens the notes index): one Markdown
+# note per document/URL, stored centrally in a mirrored tree under
+# notes_dir (empty means ~/.local/share/zogg/notes), with a snapshot
+# of the source version each note was written against
+#notes_dir: ""
+# declare this shell account the shared anonymous one: notes are
+# disabled there (they would be public). Off by default — a shell
+# account without it is personalized (own home, own notes). Anonymous
+# access itself also needs sshd none-auth for the account; neither
+# is enabled by default
+shell_anonymous: false
 `
 
 var configCmd = &cobra.Command{

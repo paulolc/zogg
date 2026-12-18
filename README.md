@@ -44,8 +44,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   is underlined; collapsed, the panel is a vertical line with
   a `>` handle — entries
   newest first with the current stop marked) and a walkable
-  `< BACK` / `FORWARD >` buttons left-aligned on the breadcrumb
-  line, one blank cell between them, FORWARD's text right-aligned
+  `< BACK` / `FORWARD >` buttons on their own row at the
+  top-left edge, above the navbar (not on the breadcrumb bar),
+  one blank cell between them, FORWARD's text right-aligned
   inside its button (equal size, dimmed reverse unselected, `b`/`f`
   keys, hidden with no stop behind them) — walk order BACK <->
   FORWARD <-> panel entries <-> document body, PgUp/PgDn page the
@@ -55,6 +56,25 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   chain governing the visible text, nearest heading first
   (`breadcrumb: false` disables it). Esc in the file listing
   returns to the last open document.
+- Notes sidepanel: `m` opens a right-hand panel with a real
+  multi-line editor (type where the box is, shortcuts mute while
+  typing, paste, click to place cursor, wrap); `Esc` returns
+  focus to the body, `m` again or the collapsed `<` edge tab
+  collapses it (width and collapsed state remembered, drag the
+  border to resize). One continuous note per document/URL,
+  autosaved, stored centrally under `~/.local/share/zogg/notes/`
+  (`notes_dir` overrides) in a mirrored layout —
+  `web/<scheme>/<host>/<path>.md`, `file/<absolute path>.md` —
+  with reversible percent-encoding, frontmatter provenance
+  (title, canonical source, hash history) and a snapshot of the
+  source Markdown as displayed. A changed source flags
+  "source changed" in panel and index; a moved file or
+  redirected URL offers reattach by content hash. `m` with a
+  body selection captures it as a blockquote citation under the
+  current heading breadcrumb. `M` opens the generated
+  `index.md` (newest-updated first, source-missing marked).
+  Pinned sidenotes fall back to tooltips while the panel is
+  open.
 - Site search: when a page has a GET search form, a panel at the
   top of the page (scrolling with it) shows a search box — typing
   with it selected, Enter or click focuses it inline (Enter submits,
@@ -137,7 +157,8 @@ Source lives under `src/`; the glamour fork is vendored in
 Configuration lives in `~/.config/zogg/zogg.yml`; run `zogg config` to
 edit it (created with defaults on first use). Session state is kept
 beside it in `zogg-state.json`; caches live under `~/.cache/zogg/`.
-`session_persistence: memory` keeps the history stack in RAM only —
+Notes live under `~/.local/share/zogg/notes/` unless `notes_dir`
+points elsewhere. `session_persistence: memory` keeps the history stack in RAM only —
 no state file read or written, no resume, discarded at exit; unset
 means `disk` normally and `memory` in login-shell mode (below), and
 an explicit `disk` overrides that shell default.
@@ -203,6 +224,13 @@ ephemeral by default in shell mode (`session_persistence` above):
 concurrent ssh users share the one account, so each session's stack
 lives in RAM and is discarded at exit unless the account config
 explicitly selects `disk`.
+
+Anonymous access is optional and off by default: nothing above
+makes an account anonymous. A shared account is declared with
+`shell_anonymous: true` in its `zogg.yml` (together with sshd
+none-auth, if wanted); notes are then disabled, since every
+visitor would share them. A shell account without it is
+personalized — its own home, its own notes, notes enabled.
 
 ## Licence
 
