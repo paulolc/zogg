@@ -44,9 +44,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   is underlined; collapsed, the panel is a vertical line with
   a `>` handle — entries
   newest first with the current stop marked) and a walkable
-  `< BACK` / `FORWARD >` buttons at the right end of the breadcrumb
-  line, one blank cell between them, FORWARD right-aligned to the
-  text column (equal size, dimmed reverse video unselected, `b`/`f`
+  `< BACK` / `FORWARD >` buttons left-aligned on the breadcrumb
+  line, one blank cell between them, FORWARD's text right-aligned
+  inside its button (equal size, dimmed reverse unselected, `b`/`f`
   keys, hidden with no stop behind them) — walk order BACK <->
   FORWARD <-> panel entries <-> document body, PgUp/PgDn page the
   navbar entries while walking it; Esc opens the exit dialog
@@ -56,8 +56,8 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   (`breadcrumb: false` disables it). Esc in the file listing
   returns to the last open document.
 - Site search: when a page has a GET search form, a panel at the
-  top of the page (scrolling with it) shows a search box — Enter
-  or click focuses it and letters type into it (Enter submits,
+  top of the page (scrolling with it) shows a search box — typing
+  with it selected, Enter or click focuses it inline (Enter submits,
   Esc leaves) — and `S` anywhere on the page opens a dialog that
   submits to the site's own search (query remembered per site);
   the Open dialog accepts search templates (`w: term`

@@ -319,7 +319,7 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 func TestPreviousRename(t *testing.T) {
 	m := pagerModel{hist: []histEntry{{}, {}, {}}, histIdx: 1}
 	out := plainOf(m.navButtonsText())
-	if out != "< BACK      FORWARD >  " { // one blank cell between (v2.9.9)
+	if out != "< BACK        FORWARD >" { // one blank cell between (v2.9.9)
 		t.Errorf("buttons = %q, want equal-size BACK/FORWARD", out)
 	}
 	if m.navButtonsWidth() != len(out) {

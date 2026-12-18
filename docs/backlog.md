@@ -20,12 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 18, 2026 items, BACK/FORWARD
-  spacing with FORWARD right-aligned, site-search panel
-  inline typing, the ragged code-block background
-  (tabs), horizontal-pan chrome, and PgUp/PgDn in the
-  navbar, were delivered in v2.9.9 on Paulo's explicit
-  notice the same day.)
+- (empty — the Dec 18, 2026 items, BACK/FORWARD left
+  pair, panel typing inline, stale near-empty cache,
+  reverse bleed, `--no-cache`, and layout tables
+  borderless, were delivered in v2.9.10 on Paulo's
+  explicit notice the same day.)
 
 ## Contents
 
@@ -55,6 +54,8 @@ Still to be implemented:
 - **B37 — Bookmarks:** folders and search.
 - **B38 — Notepad sidebar:** right collapsible sidebar
   for notes while studying.
+- **B39 — ASCII-art math:** LaTeX to Diagon translator,
+  Diagon layout engine, Unicode inline.
 - **Also noted:** one-line undescribed items carried from the
   mdh plan (link-catalog diagnostics, `--root` confinement,
   broken-link styling, `--ascii`, `mdh.style`, `mdhed`).
@@ -375,6 +376,26 @@ Dec 18, 2026).
 Status: registered Dec 18, 2026, undesigned; grill before
 building. Notepad on a right collapsible sidebar for
 taking notes while studying books (Paulo, Dec 18, 2026).
+
+### B39 — ASCII-art math rendering
+
+Status: registered Dec 18, 2026 with design; grill before
+building. Paulo: render everything in ASCII art. Diagon
+does not take LaTeX; its Math syntax is its own
+(`sum(1/n^2, n=1, infinity)`, matrices `[1,2;3,4]`), so
+the feature is a LaTeX-to-Diagon translator with Diagon
+as layout engine (external binary like figurehead, or
+diagonjs WASM 1.15 MB embedded via wazero — open).
+Spike Dec 18, 2026 on md2docx/math sample: translated
+display math renders clean (Basel sum, Gaussian integral,
+3x3 matrix); matrices work but bracket type lost (all
+parentheses); `cases` degrades to column vector,
+conditions dropped; `align`/`aligned` need line-wise
+rendering aligned at `=`; `\prod`, `\oint`, `\hat`,
+`\vec` unsupported; `\lim` works. Inline math,
+`\text{}`, `\textcolor{}`, `\newcommand` are zogg-side:
+Unicode conversion inline, strip/expand the rest;
+source/Unicode fallback for the unsupported tail.
 
 ### B7 — Form widgets
 

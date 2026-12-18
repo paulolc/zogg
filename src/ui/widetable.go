@@ -209,6 +209,7 @@ func expandWideTableSegments(segs []sourceSegment, lines []string, tables []wide
 				lo:         t.lo,
 				hi:         t.hi,
 				tableWidth: t.width,
+				borderless: seg.borderless,
 				shift:      seg.indent,
 				hasShift:   true,
 			})
@@ -259,4 +260,63 @@ func shiftLines(s string, n int) string {
 		lines[i] = b.String()
 	}
 	return strings.Join(lines, "\n")
+}
+
+// expandBorderlessTableSegments splits prose segments
+// around layout tables marked by conversion
+// (<!--zogg-borderless-table-->, v2.9.10), giving each
+// its own borderless segment; the marker line itself is
+// dropped. The table range is the contiguous pipe lines
+// after the marker (blank lines between allowed).
+func expandBorderlessTableSegments(segs []sourceSegment, lines []string) []sourceSegment {
+	var out []sourceSegment
+	for _, seg := range segs {
+		if seg.code {
+			out = append(out, seg)
+			continue
+		}
+		lo := seg.lo
+		flush := func(hi int) {
+			if hi < lo {
+				return
+			}
+			sub := seg
+			sub.lo, sub.hi = lo, hi
+			sub.text = strings.Join(lines[lo:hi+1], "\n")
+			sub.heading = seg.heading && lo == seg.lo
+			out = append(out, sub)
+		}
+		for i := seg.lo; i <= seg.hi && i < len(lines); i++ {
+			if !borderlessMarkerRe.MatchString(lines[i]) {
+				continue
+			}
+			j := i + 1
+			for j <= seg.hi && j < len(lines) &&
+				strings.TrimSpace(lines[j]) == "" {
+				j++
+			}
+			if j > seg.hi || j >= len(lines) ||
+				!strings.Contains(lines[j], "|") {
+				continue
+			}
+			hi := j
+			for hi+1 <= seg.hi && hi+1 < len(lines) &&
+				strings.TrimSpace(lines[hi+1]) != "" &&
+				strings.Contains(lines[hi+1], "|") {
+				hi++
+			}
+			flush(i - 1)
+			out = append(out, sourceSegment{
+				indent:     seg.indent,
+				text:       strings.Join(lines[j:hi+1], "\n"),
+				lo:         i,
+				hi:         hi,
+				borderless: true,
+			})
+			lo = hi + 1
+			i = hi
+		}
+		flush(seg.hi)
+	}
+	return out
 }

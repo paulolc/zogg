@@ -62,7 +62,8 @@ func nativeConverter() *converter.Converter {
 	conv.Register.Renderer(
 		func(ctx converter.Context, w converter.Writer, n *html.Node) converter.RenderStatus {
 			if n.Type == html.CommentNode &&
-				strings.HasPrefix(strings.TrimSpace(n.Data), "zogg-anchor:") {
+				(strings.HasPrefix(strings.TrimSpace(n.Data), "zogg-anchor:") ||
+					strings.TrimSpace(n.Data) == "zogg-borderless-table") {
 				w.WriteString("<!--" + strings.TrimSpace(n.Data) + "-->")
 				return converter.RenderSuccess
 			}
@@ -86,7 +87,7 @@ func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
 	referenced := referencedFragments(pageHTML)
 	convert := func(s string) (string, error) {
 		return conv.ConvertString(
-			preserveAnchors(fillImageAlt(s), referenced),
+			preserveAnchors(fillImageAlt(markLayoutTables(s)), referenced),
 			converter.WithDomain(domain))
 	}
 
@@ -724,4 +725,102 @@ func stripPageChrome(pageHTML string) string {
 		return pageHTML
 	}
 	return buf.String()
+}
+
+// markLayoutTables plants a <!--zogg-borderless-table-->
+// marker before every layout table (v2.9.10): a table
+// with no visible borders in the source — border="0",
+// role=presentation/none, or no header/caption cells
+// with layout attributes (cellspacing/cellpadding) or
+// nested tables, as on news.ycombinator.com. Data
+// tables (th/caption, wikitable/infobox classes, a
+// positive border) keep their frame. The pager renders
+// a marked table with spaces instead of box characters,
+// same spacing.
+func markLayoutTables(s string) string {
+	doc, err := html.Parse(strings.NewReader(s))
+	if err != nil {
+		return s
+	}
+	changed := false
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		var children []*html.Node
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			children = append(children, c)
+		}
+		for _, c := range children {
+			if c.Type == html.ElementNode && c.Data == "table" &&
+				isLayoutTable(c) {
+				n.InsertBefore(&html.Node{
+					Type: html.CommentNode,
+					Data: "zogg-borderless-table",
+				}, c)
+				changed = true
+			}
+			walk(c)
+		}
+	}
+	walk(doc)
+	if !changed {
+		return s
+	}
+	var buf bytes.Buffer
+	if err := html.Render(&buf, doc); err != nil {
+		return s
+	}
+	return buf.String()
+}
+
+func isLayoutTable(t *html.Node) bool {
+	border, role, class := "", "", ""
+	layoutAttrs := false
+	for _, a := range t.Attr {
+		switch strings.ToLower(a.Key) {
+		case "border":
+			border = strings.TrimSpace(a.Val)
+		case "role":
+			role = strings.ToLower(strings.TrimSpace(a.Val))
+		case "class":
+			class = strings.ToLower(a.Val)
+		case "cellspacing", "cellpadding":
+			layoutAttrs = true
+		case "style":
+			style := strings.ToLower(a.Val)
+			if strings.Contains(style, "border") &&
+				!strings.Contains(style, "border: none") &&
+				!strings.Contains(style, "border:none") &&
+				!strings.Contains(style, "border: 0") &&
+				!strings.Contains(style, "border:0") {
+				return false // visible border styled in
+			}
+		}
+	}
+	if border != "" && border != "0" {
+		return false
+	}
+	if strings.Contains(class, "wikitable") ||
+		strings.Contains(class, "infobox") {
+		return false
+	}
+	if role == "presentation" || role == "none" || border == "0" {
+		return true
+	}
+	hasHeader, nested := false, false
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if c.Type == html.ElementNode {
+				switch c.Data {
+				case "th", "caption":
+					hasHeader = true
+				case "table":
+					nested = true
+				}
+			}
+			walk(c)
+		}
+	}
+	walk(t)
+	return !hasHeader && (layoutAttrs || nested)
 }

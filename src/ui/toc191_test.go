@@ -252,7 +252,7 @@ func TestToc191OverlayBoxAndPadding(t *testing.T) {
 	}
 	view := strings.Split(m.View(), "\n")
 	h := m.viewport.Height()
-	if got := plainOf(view[0]); !strings.HasPrefix(got, "┌─────────┬─────┐") ||
+	if got := plainOf(view[0]); !strings.HasPrefix(got, "┌─────────< BACK") ||
 		!strings.Contains(got, "< BACK") {
 		t.Errorf("overlay line 0 = %q, want tab tops with BACK at its rect (v2.9.9)", got)
 	}

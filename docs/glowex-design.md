@@ -3243,3 +3243,28 @@ one panel-full (`tocVisibleRows`), clamped at the ends,
 body scroll untouched; from a BACK/FORWARD button the
 page lands on the showing panel's entries. In the body
 they page the body through the viewport as before.
+
+## v2.9.10 (Dec 18, 2026)
+
+BACK/FORWARD pair left-aligned at the text column,
+FORWARD text right-aligned inside its button (v2.9.9's
+pair-right was a wrong reading); breadcrumb chain
+starts after the shown buttons. Typing with the
+site-search panel box selected focuses it inline and
+types — printable keys never fire shortcuts there, `S`
+included; the dialog opens only when the box is not
+selected. Selection reverse covers the panel field's
+text area only, not the pill frame (bleed fix).
+Near-empty cached conversions (<5 words past
+frontmatter) refetch/reconvert instead of serving,
+fetch failure falling back to the cache — the HN
+28-byte title-only entry predated the v2.9.8 fallback
+and the cache path was untested. `--no-cache` disables
+web, search-form, mermaid and image caches read and
+write. Layout tables (border="0", presentation role,
+or headerless with layout attributes/nesting; data
+tables with th/caption/wikitable/infobox/positive
+border excluded) are marked in native conversion with
+`<!--zogg-borderless-table-->` and render as their own
+segment with box characters replaced by spaces, frame
+rows kept as blank rows — exact spacing preserved.

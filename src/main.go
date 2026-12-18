@@ -53,6 +53,7 @@ var (
 	htmlConvTimeout  int
 	printLocOnExit   bool
 	webCache         string
+	noCache          bool
 	panStep          int
 	panIndicatorR    string
 	panIndicatorL    string
@@ -506,6 +507,7 @@ func runTUI(path string, content string) error {
 	cfg.HTMLConverterTimeout = htmlConvTimeout
 	cfg.PrintLocationOnExit = printLocOnExit
 	cfg.WebCache = webCache
+	cfg.NoCache = noCache
 	cfg.UserAgent = "zogg/" + Version
 	cfg.PanStep = panStep
 	cfg.PanIndicatorRight = panIndicatorR
@@ -699,6 +701,7 @@ func init() {
 	rootCmd.Flags().BoolVarP(&showLineNumbers, "line-numbers", "l", false, "show line numbers (TUI-mode only)")
 	rootCmd.Flags().BoolVarP(&preserveNewLines, "preserve-new-lines", "n", false, "preserve newlines in the output")
 	rootCmd.Flags().BoolVarP(&mouse, "mouse", "m", true, "mouse support (TUI-mode only)")
+	rootCmd.Flags().BoolVar(&noCache, "no-cache", false, "run with no cache: web, diagram and image caches are neither read nor written")
 	rootCmd.Flags().BoolVar(&shellMode, "shell", false, "login-shell mode: browse-only over a confined root (for sshd; -c takes a single URL or in-root path deep link)")
 	rootCmd.Flags().StringVar(&shellRootFlag, "shell-root", "", "confinement root for login-shell mode (default: home directory)")
 	_ = rootCmd.Flags().MarkHidden("mouse")

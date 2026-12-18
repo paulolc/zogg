@@ -268,6 +268,9 @@ type sourceSegment struct {
 	// prefixTrim is how much of the centring margin prefix
 	// a wide table's lines omit (v2.4.7).
 	prefixTrim int
+	// borderless marks a layout table's segment (v2.9.10):
+	// box characters render as spaces, same spacing.
+	borderless bool
 }
 
 // splitRenderSegments splits markdown into segments at fenced code blocks
@@ -484,7 +487,22 @@ func codeWrapWidths(width, termWidth, margin, manualIndent int) (int, int) {
 // ### — renders as literal Markdown (v2.7.7). Code
 // segments keep their text verbatim.
 func stripAnchorMarkers(s string) string {
-	return anchorMarkerStripRe.ReplaceAllString(s, "")
+	s = anchorMarkerStripRe.ReplaceAllString(s, "")
+	return borderlessMarkerRe.ReplaceAllString(s, "")
+}
+
+var borderlessMarkerRe = regexp.MustCompile(`<!--\s*zogg-borderless-table\s*-->`)
+
+// borderlessTableText replaces box-drawing characters
+// with spaces (v2.9.10): a layout table keeps its exact
+// spacing, only the frame glyphs go.
+func borderlessTableText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '─' && r <= '╿' {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 func renderWithSegments(
@@ -515,10 +533,12 @@ func renderWithSegments(
 	// and render at their own width, left-aligned with the
 	// text body and extending right only (v2.4.8).
 	lines := strings.Split(markdown, "\n")
+	segs = expandBorderlessTableSegments(segs, lines)
 	segs = expandWideTableSegments(segs, lines,
 		findWideTables(lines, a, width, termWidth, margin, docMargin),
 		width, termWidth, margin, docMargin)
 	single := len(segs) == 1 && !segs[0].code && segs[0].tableWidth == 0 &&
+		!segs[0].borderless &&
 		(segs[0].heading || segs[0].indent == 0)
 	if single {
 		seg := segs[0]
@@ -589,6 +609,21 @@ func renderWithSegments(
 		}
 		lead := leadingBlankLines(out)
 		trimmed := trimBlankLines(out)
+		if seg.borderless {
+			// Frame lines become spaces but keep their
+			// rows (v2.9.10 same spacing): trim only the
+			// segment's outer blank lines, before the
+			// box characters go.
+			ls := strings.Split(out, "\n")
+			for len(ls) > 0 && isBlankRenderedLine(ls[0]) {
+				ls = ls[1:]
+				lead++
+			}
+			for len(ls) > 0 && isBlankRenderedLine(ls[len(ls)-1]) {
+				ls = ls[:len(ls)-1]
+			}
+			trimmed = borderlessTableText(strings.Join(ls, "\n"))
+		}
 		if trimmed == "" {
 			renSegs = append(renSegs, renderedSegment{
 				code: seg.code, srcLo: seg.lo, srcHi: seg.hi, renLo: -1, renHi: -1})
@@ -1222,6 +1257,24 @@ func linkFragStyles(links []docLink, sel int, underline bool) []fragStyle {
 					frag: f, on: revVideoOn, off: revVideoOff,
 					replace: l.foldGlyph,
 				})
+			}
+			continue
+		} else if l.kind == kindSiteSearch {
+			// The panel box's field is already reverse
+			// video; styling the whole pill bled reverse
+			// into its frame (v2.9.10). No resting
+			// underline; selected, reverse only the text
+			// area inside the frame (two cells in).
+			if i != sel {
+				continue
+			}
+			for _, f := range l.frags {
+				f.cstart += 2
+				f.cend -= 2
+				if f.cend > f.cstart {
+					styled = append(styled, fragStyle{
+						frag: f, on: revVideoOn, off: revVideoOff})
+				}
 			}
 			continue
 		} else if i == sel {

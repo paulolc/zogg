@@ -160,7 +160,7 @@ func fetchImageBytes(raw string, cfg Config) ([]byte, error) {
 		}
 	}
 	var cachePath string
-	if cacheDir != "" && cfg.WebCache != "memory" {
+	if cacheDir != "" && cfg.WebCache != "memory" && !cfg.NoCache {
 		sum := fmt.Sprintf("%x", md5.Sum([]byte(raw)))
 		cachePath = filepath.Join(filepath.Dir(cacheDir), "image-cache", sum)
 		if data, err := os.ReadFile(cachePath); err == nil { //nolint:gosec

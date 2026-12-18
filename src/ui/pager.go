@@ -862,6 +862,12 @@ func (m pagerModel) paintSelection(content string) string {
 			continue
 		}
 		x0, x1 := f.cstart-m.hoff, f.cend-m.hoff
+		if link.kind == kindSiteSearch {
+			// Reverse only the field text area, never
+			// the pill frame (v2.9.10 bleed fix).
+			x0 += 2
+			x1 -= 2
+		}
 		if x1 <= 0 || x0 >= m.viewport.Width() || x1 <= m.tocOcclusion() {
 			continue
 		}
@@ -877,7 +883,8 @@ func (m pagerModel) paintSelection(content string) string {
 		}
 		on := revVideoOn
 		off := revVideoOff
-		if m.linkUnderline && link.kind != kindFold {
+		if m.linkUnderline && link.kind != kindFold &&
+			link.kind != kindSiteSearch {
 			on += "\x1b[4m"
 			off = "\x1b[24m" + off
 		}
@@ -1742,6 +1749,19 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 		}
+		// Typing while the site-search panel box is the
+		// selected stop enters it inline (v2.9.10): a
+		// printable key focuses the box and types, never
+		// firing its shortcut — `S` included, which used
+		// to open the dialog instead of typing.
+		if m.selIdx >= 0 && m.selIdx < len(m.links) &&
+			m.links[m.selIdx].kind == kindSiteSearch &&
+			msg.Text != "" && msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
+			m.enterSitePanelEdit()
+			if m.sitePanelEdit != nil {
+				return m, m.sitePanelKey(msg)
+			}
+		}
 		// Esc first dismisses a text selection, if one is active.
 		switch msg.String() {
 		case "q", keyEsc:
@@ -2319,10 +2339,9 @@ func (m pagerModel) View() string {
 	// took; the chain starts at the text column's left edge.
 	if m.breadcrumbVisible() {
 		bar, _ := m.breadcrumbView()
-		// BACK/FORWARD buttons at the right end of the
-		// breadcrumb line (v2.9.9): FORWARD right-aligned
-		// to the text column, one blank cell between the
-		// buttons, each hidden with no stop behind it.
+		// BACK/FORWARD buttons left-aligned on the
+		// breadcrumb line (v2.9.10), one blank cell
+		// between them, each hidden with no stop.
 		bar = m.paintNavButtons(bar)
 		fmt.Fprint(&b, bar+"\n")
 	}
@@ -2394,7 +2413,7 @@ func (m pagerModel) linkNote(logo, histHint, scrollPercent, helpNote string) str
 		if m.sitePanelEdit != nil {
 			dest = "type to search · enter: submit · esc: leave  " + link.dest
 		} else {
-			dest = "enter: type in box · S: site search dialog  " + link.dest
+			dest = "type in box · enter/click: focus · S: dialog  " + link.dest
 		}
 	}
 	avail := m.common.width -

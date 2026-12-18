@@ -24,7 +24,7 @@ func TestBackButtonStyling(t *testing.T) {
 	m := pagerModel{hist: []histEntry{{}, {}, {}}, histIdx: 1}
 	out := m.navButtonsText()
 	if !strings.Contains(out, "\x1b[2;7m< \x1b[4mB\x1b[24mACK") ||
-		!strings.Contains(out, "\x1b[2;7m\x1b[4mF\x1b[24mORWARD >") {
+		!strings.Contains(out, "\x1b[2;7m  \x1b[4mF\x1b[24mORWARD >") {
 		t.Errorf("buttons missing/dim/underline: %q", out)
 	}
 	if m.navButtonsWidth() != 2*navButtonWidth+1 { // + blank cell (v2.9.9)

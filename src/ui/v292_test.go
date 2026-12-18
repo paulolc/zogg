@@ -22,7 +22,7 @@ func TestBackButtonRefinement(t *testing.T) {
 	m.hist = append(m.hist, histEntry{path: m.renderedPath}, histEntry{path: "/tmp/c.md"})
 	m.histIdx = 1
 	if !strings.Contains(m.View(), "\x1b[2;7m< \x1b[4mB") ||
-		!strings.Contains(m.View(), "\x1b[2;7m\x1b[4mF") {
+		!strings.Contains(m.View(), "\x1b[2;7m  \x1b[4mF") {
 		t.Error("buttons not dimmed reverse unselected")
 	}
 	m.navFocus = navFocusBack

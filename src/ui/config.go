@@ -91,6 +91,11 @@ type Config struct {
 	// main.
 	WebCacheDir string
 
+	// NoCache (--no-cache, v2.9.10) disables every cache:
+	// web pages, search-form sidecars, mermaid diagrams
+	// and images are neither read nor written.
+	NoCache bool
+
 	// UserAgent identifies zogg, with its version, to web
 	// servers (design B3). Set by main.
 	UserAgent string

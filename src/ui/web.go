@@ -104,8 +104,9 @@ func loadRemoteDocument(cfg Config, cache *webCache, rawURL string, bypass bool)
 // the pager can cancel with Esc (v1.10.0): cancelling aborts
 // the fetch and the converter alike.
 func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, rawURL string, bypass bool) webLoadResult {
+	bypass = bypass || cfg.NoCache
 	if !bypass && cache.searchFormKnown(cfg, rawURL) {
-		if body, ok := cache.get(cfg, rawURL); ok {
+		if body, ok := cache.get(cfg, rawURL); ok && !nearEmptyCached(body) {
 			return webLoadResult{md: markdown{localPath: rawURL, Note: rawURL, Body: body,
 				searchForm: cache.getSearchForm(cfg, rawURL)}}
 		}
@@ -123,7 +124,7 @@ func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, raw
 		return webLoadResult{err: err}
 	}
 	if finalURL != rawURL && !bypass && cache.searchFormKnown(cfg, finalURL) {
-		if body, ok := cache.get(cfg, finalURL); ok {
+		if body, ok := cache.get(cfg, finalURL); ok && !nearEmptyCached(body) {
 			return webLoadResult{md: markdown{localPath: finalURL, Note: finalURL, Body: body,
 				searchForm: cache.getSearchForm(cfg, finalURL)}}
 		}
@@ -162,6 +163,31 @@ func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, raw
 	cache.put(cfg, finalURL, body)
 	cache.putSearchForm(cfg, finalURL, form)
 	return webLoadResult{md: markdown{localPath: finalURL, Note: finalURL, Body: body, Modtime: time.Now(), searchForm: form}}
+}
+
+// nearEmptyCached reports a cached conversion that is
+// near-empty — frontmatter and at most a title heading
+// (v2.9.10: HN cached at 28 bytes, title only, from
+// before the v2.9.8 too-little fallback, and served
+// as-is forever). Such an entry refetches and
+// reconverts instead of serving; on fetch failure the
+// cache still serves as the fallback below.
+func nearEmptyCached(body string) bool {
+	if !strings.HasPrefix(body, "---\n") {
+		return false // a plain small document is not stale
+	}
+	s := body
+	if i := strings.Index(s[4:], "\n---"); i >= 0 {
+		s = s[4+i+4:]
+	}
+	// Nothing past the frontmatter but a title heading.
+	var rest []string
+	for _, ln := range strings.Split(s, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(ln), "#") {
+			rest = append(rest, ln)
+		}
+	}
+	return len(strings.Fields(strings.Join(rest, " "))) == 0
 }
 
 // fetchWebPage GETs rawURL with the pager's limits and returns
@@ -295,6 +321,9 @@ func webCacheMemoryOnly(cfg Config) bool {
 }
 
 func (c *webCache) get(cfg Config, rawURL string) (string, bool) {
+	if cfg.NoCache {
+		return "", false
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if body, ok := c.mem[rawURL]; ok {
@@ -317,6 +346,9 @@ func (c *webCache) get(cfg Config, rawURL string) (string, bool) {
 }
 
 func (c *webCache) put(cfg Config, rawURL, body string) {
+	if cfg.NoCache {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.mem[rawURL] = body
@@ -428,6 +460,9 @@ func sanitiseCacheSegment(s string) string {
 // looked for (gutenberg.org, v2.9.5) — so the loader
 // refetches it once instead of serving it formless.
 func (c *webCache) searchFormKnown(cfg Config, rawURL string) bool {
+	if cfg.NoCache {
+		return true
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, ok := c.forms[rawURL]; ok {
@@ -447,6 +482,9 @@ func (c *webCache) searchFormKnown(cfg Config, rawURL string) bool {
 // getSearchForm returns the cached detected search form
 // for a URL (design B32), from memory or its sidecar.
 func (c *webCache) getSearchForm(cfg Config, rawURL string) *siteSearchForm {
+	if cfg.NoCache {
+		return nil
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if f, ok := c.forms[rawURL]; ok {
@@ -475,6 +513,9 @@ func (c *webCache) getSearchForm(cfg Config, rawURL string) *siteSearchForm {
 }
 
 func (c *webCache) putSearchForm(cfg Config, rawURL string, f *siteSearchForm) {
+	if cfg.NoCache {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.forms == nil {

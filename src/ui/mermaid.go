@@ -211,6 +211,9 @@ func (m *pagerModel) renderMermaidDiagram(src string) (string, bool) {
 }
 
 func (m *pagerModel) mermaidCacheDir() string {
+	if m.common.cfg.NoCache {
+		return ""
+	}
 	if m.common.cfg.MermaidCacheDir != "" {
 		return m.common.cfg.MermaidCacheDir
 	}

@@ -20,11 +20,11 @@ func TestNavButtonsRightAligned299(t *testing.T) {
 	m.hist = []histEntry{{path: "/tmp/a.md"}, {path: m.renderedPath}, {path: "/tmp/c.md"}}
 	m.histIdx = 1
 	backX, fwdX := m.navButtonRects()
-	// FORWARD right-aligned to the text column's right
-	// edge; one blank cell between the buttons.
-	if fwdX+navButtonWidth != m.margin+m.textColumnWidth() {
-		t.Errorf("FORWARD right edge = %d, want text column right %d",
-			fwdX+navButtonWidth, m.margin+m.textColumnWidth())
+	// Pair left-aligned at the text column (v2.9.10
+	// correcting this test's v2.9.9 geometry); one blank
+	// cell between the buttons.
+	if backX != m.margin {
+		t.Errorf("BACK x = %d, want margin %d", backX, m.margin)
 	}
 	if backX+navButtonWidth+1 != fwdX {
 		t.Errorf("gap between buttons = %d cells, want 1",
@@ -37,17 +37,17 @@ func TestNavButtonsRightAligned299(t *testing.T) {
 	if got := cellSlice(line0, backX+navButtonWidth, fwdX); got != " " {
 		t.Errorf("cell between buttons = %q, want one blank", got)
 	}
-	if got := cellSlice(line0, fwdX, fwdX+navButtonWidth); got != "FORWARD >  " {
+	if got := cellSlice(line0, fwdX, fwdX+navButtonWidth); got != "  FORWARD >" {
 		t.Errorf("FORWARD at %d = %q", fwdX, got)
 	}
 	if !strings.Contains(m.View(), "\x1b[2;7m< \x1b[4mB") ||
-		!strings.Contains(m.View(), "\x1b[2;7m\x1b[4mF") {
+		!strings.Contains(m.View(), "\x1b[2;7m  \x1b[4mF") {
 		t.Error("buttons not dimmed reverse unselected")
 	}
 	// Click geometry follows the rects; the blank cell
 	// and the old top-left spot claim no button.
 	if m.navButtonAtX(backX+2) != -2 || m.navButtonAtX(fwdX+2) != -3 ||
-		m.navButtonAtX(backX+navButtonWidth) != -1 || m.navButtonAtX(2) != -1 {
+		m.navButtonAtX(backX+navButtonWidth) != -1 {
 		t.Error("button click geometry does not follow the rects")
 	}
 	// Stable slots: hiding one button does not move the
@@ -153,7 +153,9 @@ func TestSitePanelInlineTyping299(t *testing.T) {
 	if cmd == nil {
 		t.Error("submit issued no load command")
 	}
-	// `S` still opens the dialog, prefilled.
+	// `S` opens the dialog when the panel box is not
+	// the selected stop (selected, it types — v2.9.10).
+	m.selIdx = -1
 	m, _ = m.update(tea.KeyPressMsg{Code: 'S', Text: "S"})
 	if m.siteSearchDlg == nil ||
 		m.siteSearchDlg.input.Value() != "15 puzzle" {

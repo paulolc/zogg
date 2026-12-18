@@ -488,29 +488,15 @@ func (m pagerModel) textColumnWidth() int {
 	return textWidth
 }
 
-// navButtonRects is the BACK/FORWARD geometry (v2.9.9):
-// the pair stands at the right end of the breadcrumb
-// line, FORWARD right-aligned to the text column's right
-// edge (margin + text column width, capped by the
-// viewport), BACK one blank cell to its left. The slots
-// are stable: a hidden button's slot stays empty, so the
-// shown button never moves when the other appears. On a
-// terminal too narrow for the pair the buttons pack left
-// instead (FORWARD may then overlap BACK's padding).
+// navButtonRects is the BACK/FORWARD geometry (v2.9.10,
+// correcting v2.9.9): the pair is left-aligned at the
+// text column's left edge, BACK first, one blank cell,
+// then FORWARD. The slots are stable: a hidden button's
+// slot stays empty, so the shown button never moves when
+// the other appears.
 func (m pagerModel) navButtonRects() (backX, fwdX int) {
-	right := m.margin + m.textColumnWidth()
-	if vw := m.viewport.Width(); vw > 0 && right > vw {
-		right = vw
-	}
-	fwdX = right - navButtonWidth
-	backX = fwdX - navButtonWidth - 1
-	if backX < 0 {
-		backX = 0
-		fwdX = navButtonWidth + 1
-		if vw := m.viewport.Width(); vw > 0 && fwdX+navButtonWidth > vw {
-			fwdX = max(vw-navButtonWidth, 0)
-		}
-	}
+	backX = m.margin
+	fwdX = backX + navButtonWidth + 1
 	return backX, fwdX
 }
 
@@ -540,7 +526,14 @@ func (m pagerModel) navButtonText(label string, focus navFocusKind) string {
 	// any leading "< ".
 	i := strings.IndexAny(label, "BF")
 	under := label[:i] + "\x1b[4m" + label[i:i+1] + "\x1b[24m" + label[i+1:]
-	under += strings.Repeat(" ", navButtonWidth-len(label))
+	pad := strings.Repeat(" ", max(navButtonWidth-len(label), 0))
+	if focus == navFocusForward {
+		// Only the text inside FORWARD is right-aligned
+		// within its button (v2.9.10).
+		under = pad + under
+	} else {
+		under += pad
+	}
 	if m.navFocus == focus {
 		return "\x1b[1;7m" + under + "\x1b[22;27m"
 	}
