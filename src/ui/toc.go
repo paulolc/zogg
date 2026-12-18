@@ -396,15 +396,31 @@ func (m *pagerModel) toggleTocPanel() {
 		return
 	}
 	m.tocManual = true
-	if m.tocOpen() {
+	if m.tocOpen() && (m.navTab == navTabContents || len(m.toc) == 0) {
 		m.tocOverride = tocOvrClosed
 		m.tocSel = -1
 		m.navFocus = navFocusBody
-	} else {
-		m.tocOverride = tocOvrOpen
-		m.tocFree = false
-		m.syncTocPanel()
+		return
 	}
+	// `t` opens the navbar on the TOC tab (v2.9.5):
+	// closed, or open on HISTORY, it lands on TOC
+	// (headingless documents keep HISTORY, their only
+	// tab). `h` is the HISTORY counterpart.
+	if len(m.toc) > 0 {
+		m.navTab = navTabContents
+		if m.navFocus == navFocusHistory {
+			m.navFocus = navFocusContents
+			idx := m.tocCursorEntry()
+			if idx < 0 {
+				idx = 0
+			}
+			m.tocSel = idx
+		}
+	}
+	m.tocOverride = tocOvrOpen
+	m.tocFree = false
+	m.syncTocPanel()
+	m.refreshContent()
 }
 
 // tocResizeFollowsRule runs on a terminal resize (v1.9.2):
@@ -512,13 +528,16 @@ func (m *pagerModel) enterTocPanel() {
 		m.openHistoryTab()
 		return
 	}
-	if m.tocOpen() && m.navTab == navTabHistory && len(m.hist) > 0 {
-		// The HISTORY panel is showing: the walk enters
-		// it, on the current stop (v2.9.3 — Left no
-		// longer flips panels; Tab does).
+	if m.navTab == navTabHistory && len(m.hist) > 0 {
+		// HISTORY is the last-used tab: the walk enters
+		// it, on the current stop, whether the panel is
+		// open or collapsed to its strip (v2.9.5;
+		// v2.9.3 required it open, so body entry after
+		// collapsing HISTORY always landed on TOC).
 		m.tocSavedSel = m.selIdx
 		m.selIdx = -1
 		m.navFocus = navFocusHistory
+		m.tocOverride = tocOvrOpen
 		m.tocSel = len(m.hist) - 1 - m.histIdx
 		m.clampNavOffset()
 		m.refreshContent()

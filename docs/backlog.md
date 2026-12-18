@@ -20,11 +20,12 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 18, 2026 items, source view always
-  Markdown, site-search pill input with reverse-video
-  area in both dialogs, and navbar entry on the cursor's
-  section, were delivered in v2.9.4 on Paulo's explicit
-  notice the same day.)
+- (empty — the Dec 18, 2026 items, code-block
+  bottom-left background notch, selected tab title full
+  white, navbar entry on the last-used tab with `t`=TOC
+  and `h`=HISTORY, and generalised search-form
+  detection, were delivered in v2.9.5 on Paulo's
+  explicit notice the same day.)
 
 ## Contents
 

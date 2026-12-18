@@ -104,7 +104,7 @@ func loadRemoteDocument(cfg Config, cache *webCache, rawURL string, bypass bool)
 // the pager can cancel with Esc (v1.10.0): cancelling aborts
 // the fetch and the converter alike.
 func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, rawURL string, bypass bool) webLoadResult {
-	if !bypass {
+	if !bypass && cache.searchFormKnown(cfg, rawURL) {
 		if body, ok := cache.get(cfg, rawURL); ok {
 			return webLoadResult{md: markdown{localPath: rawURL, Note: rawURL, Body: body,
 				searchForm: cache.getSearchForm(cfg, rawURL)}}
@@ -112,9 +112,17 @@ func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, raw
 	}
 	data, contentType, finalURL, err := fetchWebPage(ctx, cfg, rawURL)
 	if err != nil {
+		// A pre-B32 cache entry refetched only for
+		// search-form detection (v2.9.5) still serves
+		// when the network fails.
+		if !bypass {
+			if body, ok := cache.get(cfg, rawURL); ok {
+				return webLoadResult{md: markdown{localPath: rawURL, Note: rawURL, Body: body}}
+			}
+		}
 		return webLoadResult{err: err}
 	}
-	if finalURL != rawURL && !bypass {
+	if finalURL != rawURL && !bypass && cache.searchFormKnown(cfg, finalURL) {
 		if body, ok := cache.get(cfg, finalURL); ok {
 			return webLoadResult{md: markdown{localPath: finalURL, Note: finalURL, Body: body,
 				searchForm: cache.getSearchForm(cfg, finalURL)}}
@@ -412,6 +420,29 @@ func sanitiseCacheSegment(s string) string {
 	return out
 }
 
+// searchFormKnown reports whether detection has run for
+// a URL: a memory entry (nil included) or a sidecar on
+// disk, the negative marker included. A cached page
+// without one predates B32 — its search form was never
+// looked for (gutenberg.org, v2.9.5) — so the loader
+// refetches it once instead of serving it formless.
+func (c *webCache) searchFormKnown(cfg Config, rawURL string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.forms[rawURL]; ok {
+		return true
+	}
+	if webCacheMemoryOnly(cfg) {
+		return true // nothing persists; a memory miss fetches anyway
+	}
+	p, err := webCachePath(cfg, rawURL)
+	if err != nil {
+		return true
+	}
+	_, err = os.Stat(p + ".search.json")
+	return err == nil
+}
+
 // getSearchForm returns the cached detected search form
 // for a URL (design B32), from memory or its sidecar.
 func (c *webCache) getSearchForm(cfg Config, rawURL string) *siteSearchForm {
@@ -432,7 +463,7 @@ func (c *webCache) getSearchForm(cfg Config, rawURL string) *siteSearchForm {
 		return nil
 	}
 	var f siteSearchForm
-	if json.Unmarshal(data, &f) != nil || f.Action == "" {
+	if json.Unmarshal(data, &f) != nil || f.Action == "" || f.None {
 		return nil
 	}
 	if c.forms == nil {
@@ -457,8 +488,10 @@ func (c *webCache) putSearchForm(cfg Config, rawURL string, f *siteSearchForm) {
 		return
 	}
 	if f == nil {
-		_ = os.Remove(p + ".search.json")
-		return
+		// Negative marker (v2.9.5): detection ran, no
+		// form — distinct from a pre-B32 cache entry
+		// with no sidecar at all.
+		f = &siteSearchForm{None: true}
 	}
 	if data, err := json.Marshal(f); err == nil {
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)

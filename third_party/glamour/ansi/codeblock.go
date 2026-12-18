@@ -371,6 +371,13 @@ func fillCodeBackground(s, bg string, width int) string {
 		b.WriteString(bgSeq)
 		b.WriteString(active)
 		ln = strings.ReplaceAll(ln, ansi.ResetStyle, ansi.ResetStyle+bgSeq)
+		// Chroma resets with \x1b[0m, not ansi.ResetStyle
+		// (\x1b[m): the block's last line — a whitespace
+		// token for the trailing newline, padded either
+		// side — left the cell after that reset on the
+		// default ground, a notch in the bottom-left
+		// corner (zogg v2.9.5).
+		ln = strings.ReplaceAll(ln, "\x1b[0m", "\x1b[0m"+bgSeq)
 		b.WriteString(ln)
 		active = sgrStateAfter(active, ln, bgSeq)
 		if pad := inner - ansi.StringWidth(ln); pad > 0 {

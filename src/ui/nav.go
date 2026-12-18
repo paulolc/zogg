@@ -304,7 +304,10 @@ const (
 func (m pagerModel) navTabBoxRow(row, pw int) string {
 	label := func(text string, kind navTabKind) string {
 		if m.navTab == kind {
-			return tocTitleStyleOn + text + tocStyleOff
+			// Selected tab title full white, bold
+			// (v2.9.5; explicit RGB so an amber
+			// terminal palette cannot tint it).
+			return "\x1b[1;38;2;255;255;255m" + text + tocStyleOff
 		}
 		return text
 	}

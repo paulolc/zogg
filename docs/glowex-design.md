@@ -3050,3 +3050,37 @@ a header's fold icon lands on that header's entry), not
 the viewport top's section; Tab from HISTORY uses the
 remembered body selection the same way. No cursor: the
 visible section, as before.
+
+## v2.9.5 — code corner, tab white, entry tab, search detection
+
+The Dec 18, 2026 queue. Code-block background: chroma
+resets with `\x1b[0m`, which fillCodeBackground did not
+follow with the ground re-application (only `\x1b[m`);
+the block's last line — a whitespace token for the
+trailing newline, padded either side — left the cell
+after that reset ungrounded, a notch at the bottom-left.
+
+The selected HISTORY/TOC tab title is full white
+(explicit RGB, bold). Entering the navbar from the body
+lands on the last-used tab whether the panel is open or
+collapsed (v2.9.3 required HISTORY open, so entry after
+collapsing it always landed TOC); `t` opens the navbar
+on TOC — from HISTORY showing it switches rather than
+closes — and `h` opens it on HISTORY.
+
+Search-form detection generalised, no site special case:
+cumulative scoring over role=search, search words
+(search/query/keyword/find/lookup/seek) in form and
+input name/id/class/placeholder/aria-label/title,
+type=search, query-ish parameter names (q, s, query,
+keyword, term, wd, ...), search-ish action paths, and
+Search/Go submit buttons; password/email fields and
+login/signup/subscribe/newsletter/checkout/account
+actions reject outright; hidden fields ride into the
+search URL. The gutenberg.org Quick search form scores
+on every axis — it went undetected because the page was
+cached before B32, with no search sidecar: a cached
+page without a sidecar now refetches once for detection
+(falling back to the cache if the fetch fails), and
+detection writes a negative marker when no form is
+found, so the refetch happens once, not per visit.

@@ -23,10 +23,15 @@ import (
 // no general form runtime, one special case.
 
 type siteSearchForm struct {
-	Action string `json:"action"` // absolute URL the form submits to
-	Param  string `json:"param"`  // query parameter name
-	Host   string `json:"host"`
-	Post   bool   `json:"post"` // POST-only: unsupported
+	Action string            `json:"action"` // absolute URL the form submits to
+	Param  string            `json:"param"`  // query parameter name
+	Host   string            `json:"host"`
+	Post   bool              `json:"post"` // POST-only: unsupported
+	Hidden map[string]string `json:"hidden,omitempty"`
+	// None marks a cached negative: detection ran and
+	// found no form, so a missing sidecar (page cached
+	// before B32) can trigger one refetch (v2.9.5).
+	None bool `json:"none,omitempty"`
 }
 
 type siteSearchDialog struct {
@@ -68,39 +73,130 @@ func attr(n *html.Node, key string) string {
 	return ""
 }
 
+// searchWords are the tokens that mark a form, input or
+// button as search, in any of the attributes sites use:
+// name, id, class, placeholder, aria-label, title, value.
+var searchWords = []string{
+	"search", "query", "keyword", "keywords", "find",
+	"lookup", "look-up", "seek",
+}
+
+func containsSearchWord(s string) bool {
+	s = strings.ToLower(s)
+	for _, w := range searchWords {
+		if strings.Contains(s, w) {
+			return true
+		}
+	}
+	return false
+}
+
 // scoreSearchForm rates one form as a search form, or
-// returns nil when it has no text/search input.
+// returns nil when it is not one. Detection is
+// deliberately general (v2.9.5, after gutenberg.org's
+// Quick search went undetected from a pre-B32 cache):
+// role=search, search words in the form's or input's
+// name/id/class/placeholder/aria-label/title, a
+// type=search input, a query-ish parameter name, a
+// search-ish action path, or a Search/Go/Find submit
+// button all count, cumulatively. Forms carrying a
+// password or email field, or pointing at
+// login/signup/subscribe endpoints, are rejected
+// outright — a lone text input is not a search box.
 func scoreSearchForm(form *html.Node, base *url.URL) (*siteSearchForm, int) {
 	method := strings.ToLower(attr(form, "method"))
+	if method != "" && method != "get" && method != "post" {
+		return nil, 0
+	}
 	action := attr(form, "action")
+	lowerAction := strings.ToLower(action)
+	for _, bad := range []string{
+		"login", "signin", "sign-in", "signup", "sign-up",
+		"register", "subscribe", "newsletter", "checkout",
+		"password", "account",
+	} {
+		if strings.Contains(lowerAction, bad) {
+			return nil, 0
+		}
+	}
 	score := 0
 	if strings.EqualFold(attr(form, "role"), "search") {
 		score += 4
 	}
-	if strings.Contains(strings.ToLower(action), "search") {
+	for _, key := range []string{"id", "class", "name", "aria-label", "title"} {
+		if containsSearchWord(attr(form, key)) {
+			score += 2
+			break
+		}
+	}
+	if containsSearchWord(lowerAction) ||
+		strings.Contains(lowerAction, "/results") {
 		score += 2
 	}
 	var param string
+	paramScore := -1
+	hidden := map[string]string{}
+	reject := false
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
-		if n.Type == html.ElementNode && n.Data == "input" {
-			typ := strings.ToLower(attr(n, "type"))
-			name := attr(n, "name")
-			if name != "" && (typ == "" || typ == "text" || typ == "search") {
-				s := 0
-				if typ == "search" {
-					s += 3
-				}
-				lname := strings.ToLower(name)
-				if strings.Contains(lname, "search") || strings.Contains(lname, "query") ||
-					lname == "q" || lname == "s" {
-					s += 2
-				}
-				if param == "" || s > 0 {
-					if param == "" || s >= 2 {
-						param = name
-						score += s
+		if n.Type == html.ElementNode {
+			switch n.Data {
+			case "input":
+				typ := strings.ToLower(attr(n, "type"))
+				name := attr(n, "name")
+				switch typ {
+				case "password", "email":
+					reject = true
+				case "hidden":
+					if name != "" {
+						hidden[name] = attr(n, "value")
 					}
+				case "submit", "image":
+					if containsSearchWord(attr(n, "value")) ||
+						containsSearchWord(attr(n, "alt")) {
+						score += 2
+					} else if strings.EqualFold(strings.TrimSpace(attr(n, "value")), "go") {
+						score++
+					}
+				case "", "text", "search":
+					if name != "" {
+						s := 0
+						if typ == "search" {
+							s += 3
+						}
+						lname := strings.ToLower(name)
+						switch lname {
+						case "q", "s", "p", "query", "search",
+							"keyword", "keywords", "term",
+							"text", "find", "lookup", "seek",
+							"searchterm", "search_term",
+							"searchquery", "search_query",
+							"querystring", "wd", "k":
+							s += 2
+						default:
+							if containsSearchWord(lname) {
+								s += 2
+							}
+						}
+						for _, key := range []string{
+							"id", "class", "placeholder",
+							"aria-label", "title",
+						} {
+							if containsSearchWord(attr(n, key)) {
+								s += 2
+								break
+							}
+						}
+						if s > paramScore {
+							param, paramScore = name, s
+						}
+					}
+				}
+			case "button":
+				if containsSearchWord(nodeTextOf(n)) {
+					score += 2
+				} else if t := strings.TrimSpace(nodeTextOf(n)); strings.EqualFold(t, "go") || strings.EqualFold(t, "go!") {
+					score++
 				}
 			}
 		}
@@ -109,10 +205,11 @@ func scoreSearchForm(form *html.Node, base *url.URL) (*siteSearchForm, int) {
 		}
 	}
 	walk(form)
-	if param == "" {
+	if reject || param == "" {
 		return nil, 0
 	}
-	if score == 0 {
+	score += paramScore
+	if score < 2 {
 		return nil, 0 // a text input alone is not a search box
 	}
 	abs := action
@@ -125,10 +222,14 @@ func scoreSearchForm(form *html.Node, base *url.URL) (*siteSearchForm, int) {
 	if u, err := url.Parse(abs); err == nil {
 		host = u.Host
 	}
-	return &siteSearchForm{
+	f := &siteSearchForm{
 		Action: abs, Param: param, Host: host,
 		Post: method == "post",
-	}, score
+	}
+	if len(hidden) > 0 {
+		f.Hidden = hidden
+	}
+	return f, score
 }
 
 // searchURL builds the results URL for a query, preserving
@@ -139,6 +240,9 @@ func (f *siteSearchForm) searchURL(query string) string {
 		return f.Action
 	}
 	q := u.Query()
+	for k, v := range f.Hidden {
+		q.Set(k, v)
+	}
 	q.Set(f.Param, query)
 	u.RawQuery = q.Encode()
 	return u.String()
