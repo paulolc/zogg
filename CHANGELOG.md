@@ -8,6 +8,36 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.9.3 — 2026-12-18
+
+- **Open local HTML/XHTML files:** `.html`/`.htm`/`.xhtml`
+  open through the same conversion route as web pages
+  (native converter by default, external converter wins,
+  empty `html_converter` refuses) in the file listing and
+  the Open dialog, and likewise as a followed link, start
+  document or print argument. Relative destinations stay
+  relative; view source shows the original HTML.
+- **SSH deep-linking:** a `-c` command request is accepted
+  only as a single http(s) URL (still subject to
+  `shell_web`) or an existing path inside the served
+  root, shell mode forced, deep link winning over
+  `shell_start`; everything else keeps the browse-only
+  refusal. Paths outside the served root and `file://`
+  URLs are refused in shell mode everywhere — deep links,
+  followed links and the Open dialog alike.
+- **RESTART in Exit dialog:** shell mode's dialog is
+  EXIT/RESTART/STAY; RESTART exits 75, EXIT 0, and
+  `scripts/zogg-shell.sh` is the documented login-shell
+  wrapper loop that restarts on 75 (new binary, same ssh
+  connection) and disconnects on any other code.
+  Deploying it as the account shell is an operator step.
+- **Navbar box tabs:** HISTORY/TOC are left-aligned
+  square-corner box tabs attached to the panel, no longer
+  walkable; `h` opens the history panel, Tab toggles
+  panels (`[`/`]` kept as an alias), BACK renamed
+  PREVIOUS and CONTENTS renamed TOC. Walk order is
+  PREVIOUS <-> panel entries <-> document body.
+
 ## v2.9.2 — 2026-12-17
 
 - **Image hole persists:** sixel clear and full frame
