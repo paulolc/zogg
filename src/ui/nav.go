@@ -297,19 +297,25 @@ const (
 
 // navTabBoxRow renders one of the three tab rows (0 tops,
 // 1 labels, 2 junction/panel top border) at panel width
-// pw, exactly pw cells. The showing tab's label is bold;
-// the other is plain. Neither is underlined or inverse:
-// the tabs are not walk stops (v2.9.3), only clickable.
-// A panel narrower than the tabs clips them at its edge.
+// pw, exactly pw cells. The showing tab's label is full
+// white bold (v2.9.5), the other dim (v2.9.6); each
+// label's first letter — the focus key, H or T — is
+// underlined (v2.9.6). Neither is inverse: the tabs are
+// not walk stops (v2.9.3), only clickable. A panel
+// narrower than the tabs clips them at its edge.
 func (m pagerModel) navTabBoxRow(row, pw int) string {
 	label := func(text string, kind navTabKind) string {
+		// First letter underlined, underline reset
+		// after it so the rest keeps the tab style.
+		under := "\x1b[4m" + text[:1] + "\x1b[24m" + text[1:]
 		if m.navTab == kind {
 			// Selected tab title full white, bold
 			// (v2.9.5; explicit RGB so an amber
 			// terminal palette cannot tint it).
-			return "\x1b[1;38;2;255;255;255m" + text + tocStyleOff
+			return "\x1b[1;38;2;255;255;255m" + under + tocStyleOff
 		}
-		return text
+		// Unselected tab dim (faint, v2.9.6).
+		return "\x1b[2m" + under + tocStyleOff
 	}
 	var plain string
 	var styled string

@@ -163,18 +163,18 @@ func TestTocNarrowMarginStrip(t *testing.T) {
 		if got := m.tocOcclusion(); got != tocStripWidth+1 {
 			t.Errorf("width %d: occlusion = %d, want the strip box's %d cells plus its gap", w, got, tocStripWidth)
 		}
-		// The collapsed form is a 3-wide box (v1.9.1): borders
-		// at the top and bottom, and a single `>` on the
-		// vertically middle row.
+		// The collapsed form is a vertical line only
+		// (v2.9.6; 3-wide box before), with a single `>`
+		// beside it on the vertically middle row.
 		view := strings.Split(plainOf(m.View()), "\n")
 		h := m.viewport.Height()
-		if got := view[0]; !strings.HasPrefix(got, "┌─┐") {
-			t.Errorf("width %d: view line 0 = %q, want the strip box's top border", w, got)
+		if got := view[0]; !strings.HasPrefix(got, "│  ") {
+			t.Errorf("width %d: view line 0 = %q, want the strip line, no box", w, got)
 		}
-		if got := view[h-1]; !strings.HasPrefix(got, "└─┘") {
-			t.Errorf("width %d: view line %d = %q, want the strip box's bottom border", w, h-1, got)
+		if got := view[h-1]; !strings.HasPrefix(got, "│  ") {
+			t.Errorf("width %d: view line %d = %q, want the strip line, no box", w, h-1, got)
 		}
-		if got := view[h/2]; !strings.HasPrefix(got, "│>│") {
+		if got := view[h/2]; !strings.HasPrefix(got, "│> ") {
 			t.Errorf("width %d: middle view line = %q, want the strip's `>`", w, got)
 		}
 	}

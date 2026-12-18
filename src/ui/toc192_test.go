@@ -232,11 +232,11 @@ func TestToc192GapColumn(t *testing.T) {
 	// The strip reserves its gap too: footprint 3 + 1.
 	n := renderTocPager(t, tocBody, 100, 24)
 	if got := n.tocOcclusion(); got != 4 {
-		t.Errorf("strip occlusion = %d, want 4 (box 3 + gap 1)", got)
+		t.Errorf("strip occlusion = %d, want 4 (footprint 3 + gap 1)", got)
 	}
 	top := []rune(plainOf(strings.Split(n.View(), "\n")[0]))
-	if string(top[:3]) != "┌─┐" || top[3] != ' ' {
-		t.Errorf("strip top row = %q, want the box then a blank gap cell", string(top[:6]))
+	if string(top[:3]) != "│  " || top[3] != ' ' {
+		t.Errorf("strip top row = %q, want the line then a blank gap cell", string(top[:6]))
 	}
 
 	// Overlay mode reserves no gap: the text shows past the box.

@@ -3084,3 +3084,17 @@ page without a sidecar now refetches once for detection
 (falling back to the cache if the fetch fails), and
 detection writes a negative marker when no form is
 found, so the refetch happens once, not per visit.
+
+## v2.9.6 — tab dim/underline, collapsed line
+
+The Dec 18, 2026 queue. The unselected HISTORY/TOC tab
+label is dim (faint); each label's first letter — the
+focus key, H or T — is underlined, selected (full
+white bold) and unselected alike, the underline reset
+after the letter so the rest keeps the tab style.
+
+The collapsed navbar loses its vertical box: only a
+vertical line down the left edge, with the bold `>`
+beside it on the middle row. The 3-cell footprint,
+separation column and click area are unchanged, so
+layout and mouse behaviour do not move.

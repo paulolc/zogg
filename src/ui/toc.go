@@ -204,8 +204,9 @@ func (m *pagerModel) tocPanelWidth() int {
 	return min(m.tocMinMargin(), m.viewport.Width())
 }
 
-// tocStripWidth is the collapsed panel's width in cells: a
-// 3-wide box, borders included (v1.9.1).
+// tocStripWidth is the collapsed panel's footprint in
+// cells (v1.9.1): 3 cells reserved, though since v2.9.6
+// only a vertical line and the `>` paint in them.
 const tocStripWidth = 3
 
 // tocGapWidth is the separation column between the panel and
@@ -805,8 +806,9 @@ func (m pagerModel) paintTocPanel(view string) string {
 		}
 		return strings.Join(lines, "\n")
 	}
-	// Collapsed: the strip's 3-wide box down the left edge,
-	// with its separation column blanked beside it (v1.9.2).
+	// Collapsed: the strip's vertical line down the left
+	// edge (no box since v2.9.6), with its separation
+	// column blanked beside it (v1.9.2).
 	for r := 0; r < h && r < len(lines); r++ {
 		lines[r] = replaceCells(lines[r], 0, tocStripWidth, tocStripRow(r, h))
 		lines[r] = replaceCells(lines[r], tocStripWidth, tocStripWidth+1, " ")
@@ -904,20 +906,15 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 	}
 }
 
-// tocStripRow renders one row of the collapsed panel's box
-// (v1.9.1): 3 cells wide, borders included, full height, with a
-// single `>` — bold in the default terminal colour
-// (v2.4.5), not underlined (v1.9.3) — on
-// the vertically middle row.
+// tocStripRow renders one row of the collapsed panel
+// (v1.9.1; box removed v2.9.6): only a vertical line,
+// full height, with a single `>` beside it — bold in
+// the default terminal colour (v2.4.5), not underlined
+// (v1.9.3) — on the vertically middle row. The 3-cell
+// footprint and click area are unchanged.
 func tocStripRow(row, h int) string {
-	switch {
-	case row == 0:
-		return "\x1b[0m┌─┐\x1b[0m"
-	case h > 1 && row == h-1:
-		return "\x1b[0m└─┘\x1b[0m"
-	case row == h/2:
-		return "\x1b[0m│" + tocHandleStyleOn + ">" + tocStyleOff + "│\x1b[0m"
-	default:
-		return "\x1b[0m│ │\x1b[0m"
+	if row == h/2 {
+		return "\x1b[0m│" + tocHandleStyleOn + ">" + tocStyleOff + " \x1b[0m"
 	}
+	return "\x1b[0m│  \x1b[0m"
 }

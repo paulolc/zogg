@@ -30,12 +30,12 @@ func TestSelectedTabTitleWhite(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText.\n", 200, 40)
 	m.navTab = navTabHistory
 	if row := m.navTabBoxRow(1, 40); !strings.Contains(row,
-		"\x1b[1;38;2;255;255;255mHISTORY") {
+		"\x1b[1;38;2;255;255;255m\x1b[4mH\x1b[24mISTORY") {
 		t.Errorf("HISTORY label not full white: %q", row)
 	}
 	m.navTab = navTabContents
 	if row := m.navTabBoxRow(1, 40); !strings.Contains(row,
-		"\x1b[1;38;2;255;255;255mTOC") {
+		"\x1b[1;38;2;255;255;255m\x1b[4mT\x1b[24mOC") {
 		t.Errorf("TOC label not full white: %q", row)
 	}
 }

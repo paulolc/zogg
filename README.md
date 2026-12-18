@@ -38,7 +38,10 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   itself walkable; it carries HISTORY and TOC box tabs attached to
   its top edge (`t` opens it on TOC, `h` on HISTORY, Tab toggles
   between the panels, and entering from the body lands on the
-  last-used tab — the tabs themselves are not walk stops — entries
+  last-used tab — the tabs themselves are not walk stops, the
+  unselected tab is dim, and each tab's focus-key letter (H/T)
+  is underlined; collapsed, the panel is a vertical line with
+  a `>` handle — entries
   newest first with the current stop marked) and a walkable
   PREVIOUS button at the top-left on the breadcrumb line — walk
   order PREVIOUS <-> panel entries <-> document body. A breadcrumb bar at the top shows the heading
