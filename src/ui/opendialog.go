@@ -713,17 +713,7 @@ func (m model) openDialogModal() []string {
 	// box and scrolls horizontally; neither it nor the
 	// dialog expands with the string length.
 	inner := modalInnerWidth(m.common.width, 56, title)
-	st.input.SetWidth(max(inner-4, 1))
-	pillTop := "╭" + strings.Repeat("─", max(inner-2, 0)) + "╮"
-	pillBot := "╰" + strings.Repeat("─", max(inner-2, 0)) + "╯"
-	if inner < 2 {
-		pillTop, pillBot = "╭", "╰"
-	}
-	body := []modalRow{
-		modalRow(pillTop),
-		modalRow("│ " + st.input.View() + " │"),
-		modalRow(pillBot),
-	}
+	body := inputPillRows(&st.input, inner)
 	if st.err != "" {
 		body = append(body, modalRow(fitModalText(st.err, inner)))
 	}

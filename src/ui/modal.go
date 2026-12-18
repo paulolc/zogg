@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
 	"github.com/mattn/go-runewidth"
 	"github.com/muesli/reflow/ansi"
 	"github.com/muesli/reflow/truncate"
@@ -51,6 +52,35 @@ func (b dialogButton) shortcut() string {
 		return ""
 	}
 	return strings.ToLower(b.label[:1])
+}
+
+// inputPillRows renders a dialog text input in its pill
+// frame (Open dialog v2.6.0; site search joins it v2.9.4):
+// rounded border at the dialog's inner width, the input
+// scrolling horizontally inside a fixed width, and the
+// input text area in reverse video (v2.9.4) — the whole
+// area, padding included, so the field reads as a field.
+func inputPillRows(input *textinput.Model, inner int) []modalRow {
+	// One cell short of the area: the cursor cell rides
+	// on top of the text width. SetCursor at the same
+	// position recomputes the horizontal-scroll window
+	// for the new width (a prefilled long value).
+	input.SetWidth(max(inner-5, 1))
+	input.SetCursor(input.Position())
+	top := "╭" + strings.Repeat("─", max(inner-2, 0)) + "╮"
+	bot := "╰" + strings.Repeat("─", max(inner-2, 0)) + "╯"
+	if inner < 2 {
+		top, bot = "╭", "╰"
+	}
+	view := input.View()
+	area := max(inner-4, 1)
+	pad := max(area-ansi.PrintableRuneWidth(view), 0)
+	return []modalRow{
+		modalRow(top),
+		modalRow("│ " + revVideoOn + view +
+			strings.Repeat(" ", pad) + revVideoOff + " │"),
+		modalRow(bot),
+	}
 }
 
 // modalBox renders a dialog: a rounded frame with the title

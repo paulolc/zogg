@@ -114,7 +114,7 @@ func (m *pagerModel) switchNavTab(tab navTabKind) {
 		m.tocSel = len(m.hist) - 1 - m.histIdx
 	} else {
 		m.navFocus = navFocusContents
-		idx := m.tocCurrent()
+		idx := m.tocCursorEntry()
 		if idx < 0 {
 			idx = 0
 		}
@@ -136,7 +136,9 @@ func (m *pagerModel) toggleNavTab() {
 		if len(m.toc) == 0 {
 			return
 		}
-		m.tocSavedSel = m.selIdx
+		if m.selIdx >= 0 {
+			m.tocSavedSel = m.selIdx
+		}
 		m.selIdx = -1
 		m.switchNavTab(navTabContents)
 		return

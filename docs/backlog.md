@@ -20,13 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (empty — the Dec 17–18, 2026 items, open local
-  HTML/XHTML files, SSH deep-linking, RESTART in the Exit
-  dialog with the wrapper script, and the navbar box tabs
-  with PREVIOUS/TOC renames, were delivered in v2.9.3 on
-  Paulo's explicit notice Dec 18, 2026. Deploying
-  `scripts/zogg-shell.sh` as the zogg account's shell on
-  lifthrasir remains an operator step with the release.)
+- (empty — the Dec 18, 2026 items, source view always
+  Markdown, site-search pill input with reverse-video
+  area in both dialogs, and navbar entry on the cursor's
+  section, were delivered in v2.9.4 on Paulo's explicit
+  notice the same day.)
 
 ## Contents
 

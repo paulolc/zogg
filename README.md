@@ -23,7 +23,8 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   history root. `r`, F5 or Ctrl+R reloads the document. Local
   `.html`/`.htm`/`.xhtml` files — in the listing, the Open dialog, a
   followed link, or as the argument — open through the same HTML
-  conversion route as web pages; view source shows the original HTML.
+  conversion route as web pages; view source always shows the
+  Markdown source, never the document source.
 - Links are first-class: inline, reference, autolink, implicit
   (filesystem-derived), reference-definition and wikilinks
   (`[[target]]`, `[[target|display]]`, `[[target#heading]]`,

@@ -21,7 +21,7 @@ import (
 // the converted Markdown stay relative and resolve against
 // the file's directory when followed, exactly as a local
 // Markdown document's links do. View source shows the
-// original HTML (the file as read).
+// converted Markdown, never the document source (v2.9.4).
 
 // isHTMLPath reports whether path names a local HTML file.
 func isHTMLPath(path string) bool {

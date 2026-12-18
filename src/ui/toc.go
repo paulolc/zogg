@@ -268,7 +268,33 @@ func (m *pagerModel) tocVisibleRows() int {
 // the deepest heading at or above the viewport's top line, or
 // -1 when the top line precedes every heading.
 func (m *pagerModel) tocCurrent() int {
-	top := m.viewport.YOffset()
+	return m.tocEntryForLine(m.viewport.YOffset())
+}
+
+// tocCursorEntry is the entry for the section the walk
+// cursor stands in (v2.9.4): entering the navbar from the
+// body lands on it — a header's fold icon lands on that
+// header's entry — not on the viewport top's section.
+// The remembered selection counts when the walk already
+// left the body (Tab from HISTORY). No cursor: the
+// visible section, as before.
+func (m *pagerModel) tocCursorEntry() int {
+	sel := m.selIdx
+	if sel < 0 || sel >= len(m.links) {
+		sel = m.tocSavedSel
+	}
+	if sel >= 0 && sel < len(m.links) {
+		if idx := m.tocEntryForLine(m.links[sel].line); idx >= 0 {
+			return idx
+		}
+		return 0
+	}
+	return m.tocCurrent()
+}
+
+// tocEntryForLine is the deepest visible heading entry at
+// or above line, or -1 when line precedes every heading.
+func (m *pagerModel) tocEntryForLine(top int) int {
 	// Binary search (v2.9.0): entry lines are monotonic, and
 	// this runs per panel row per frame on book-size
 	// documents.
@@ -504,8 +530,8 @@ func (m *pagerModel) enterTocPanel() {
 	if !m.tocOpen() {
 		m.tocOverride = tocOvrOpen
 	}
+	idx := m.tocCursorEntry()
 	m.selIdx = -1
-	idx := m.tocCurrent()
 	if idx < 0 {
 		idx = 0
 	}

@@ -195,13 +195,14 @@ func (m *pagerModel) siteSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m pagerModel) siteSearchModal() []string {
 	dlg := m.siteSearchDlg
 	inner := modalInnerWidth(m.common.width, 52, "SITE SEARCH")
-	dlg.input.SetWidth(max(inner-1, 1))
 	body := []modalRow{modalRow(dlg.form.Host)}
 	if dlg.form.Post {
 		body = append(body,
 			modalRow("This site's search uses POST; unsupported."))
 	}
-	body = append(body, modalRow(dlg.input.View()))
+	// Pill frame, horizontally scrollable, reverse-video
+	// input area — as the Open dialog (v2.9.4).
+	body = append(body, inputPillRows(&dlg.input, inner)...)
 	return modalBox(inner, "SITE SEARCH", body,
 		[2]dialogButton{{"SEARCH"}, {"CANCEL"}}, 0)
 }

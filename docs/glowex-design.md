@@ -3026,3 +3026,27 @@ clicks switch. Walk order is PREVIOUS <-> panel entries
 <-> body; Left from the body enters the showing panel.
 BACK is renamed PREVIOUS (`< PREVIOUS ( ESC )`), CONTENTS
 renamed TOC.
+
+## v2.9.4 — source view Markdown, search pill, navbar entry
+
+The Dec 18, 2026 queue. Source view always shows the
+Markdown source, never the document source: a local
+HTML/XHTML file reconverts fresh on entry (edits since
+opening show, as a local Markdown file's do) and falls
+back to the loaded body when the file vanished or no
+longer converts; Save As source form follows the same
+route through documentSource.
+
+The site-search dialog input joins the Open dialog's pill
+frame (shared inputPillRows): rounded border at fixed
+dialog width, horizontal scrolling inside, and the input
+text area — padding included — in reverse video in both
+dialogs.
+
+Entering the navbar from the body lands the walk on the
+section where the cursor was (tocCursorEntry: deepest
+visible heading at or above the selected stop's line, so
+a header's fold icon lands on that header's entry), not
+the viewport top's section; Tab from HISTORY uses the
+remembered body selection the same way. No cursor: the
+visible section, as before.

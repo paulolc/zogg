@@ -51,13 +51,23 @@ func (m *pagerModel) isCodeDocument() bool {
 }
 
 // documentSource is the current document's Markdown in
-// original form. A local file is read fresh, so frontmatter
-// the render stripped is present and edits since opening show;
-// a file that has vanished falls back to the body as loaded.
+// original form — always Markdown, never the document
+// source (v2.9.4: a local HTML/XHTML file shows its
+// converted Markdown, as a web page always did). A local
+// file is read fresh (and reconverted when HTML), so
+// frontmatter the render stripped is present and edits
+// since opening show; a file that has vanished, or no
+// longer converts, falls back to the body as loaded.
 // Piped and remote documents carry their source in the body.
 func (m *pagerModel) documentSource() string {
 	if m.remoteBase == "" && m.currentDocument.localPath != "" {
-		if data, err := os.ReadFile(m.currentDocument.localPath); err == nil {
+		if isHTMLPath(m.currentDocument.localPath) {
+			if body, err := loadLocalDocumentBody(
+				m.common.cfg, m.currentDocument.localPath); err == nil {
+				return body
+			}
+		} else if data, err := os.ReadFile(
+			m.currentDocument.localPath); err == nil {
 			return string(data)
 		}
 	}
