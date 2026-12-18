@@ -8,6 +8,27 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.9.5 — 2026-12-18
+
+- **Code block background corner:** the bottom-left cell
+  of a code block no longer drops off the background —
+  chroma's `\x1b[0m` reset is now followed by the ground
+  re-application, like `\x1b[m` already was.
+- **Selected navbar tab title full white** (explicit
+  `#ffffff`, bold).
+- **Navbar entry tab:** entering the navbar from the body
+  lands on the last-used tab, not always TOC; `t` opens
+  the navbar on TOC, `h` on HISTORY.
+- **Search-form detection generalised:** search words in
+  form/input name, id, class, placeholder, aria-label or
+  title, query-ish parameter names, search-ish action
+  paths and Search/Go submit buttons all count;
+  login/subscribe/password/email forms are rejected;
+  hidden fields are carried into the search URL. A page
+  cached before site search existed (no sidecar) is
+  refetched once for detection — gutenberg.org's Quick
+  search was undetected from such a cache entry.
+
 ## v2.9.4 — 2026-12-18
 
 - **Source view always Markdown:** view source shows the
