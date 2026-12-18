@@ -44,23 +44,29 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   is underlined; collapsed, the panel is a vertical line with
   a `>` handle — entries
   newest first with the current stop marked) and a walkable
-  `< BACK` / `FORWARD >` buttons at the top-left on the breadcrumb
-  line (equal size, dimmed reverse video unselected, `b`/`f` keys,
-  hidden with no stop behind them) — walk order BACK <-> FORWARD
-  <-> panel entries <-> document body; Esc opens the exit dialog
+  `< BACK` / `FORWARD >` buttons at the right end of the breadcrumb
+  line, one blank cell between them, FORWARD right-aligned to the
+  text column (equal size, dimmed reverse video unselected, `b`/`f`
+  keys, hidden with no stop behind them) — walk order BACK <->
+  FORWARD <-> panel entries <-> document body, PgUp/PgDn page the
+  navbar entries while walking it; Esc opens the exit dialog
   (Esc there closes it); selecting
   a TOC section focuses the body in that section. A breadcrumb bar at the top shows the heading
   chain governing the visible text, nearest heading first
   (`breadcrumb: false` disables it). Esc in the file listing
   returns to the last open document.
 - Site search: when a page has a GET search form, a panel at the
-  top of the page (scrolling with it) shows a search box, and `S`
-  anywhere on the page opens a dialog that submits to the site's
-  own search (query remembered per site); the Open dialog accepts search templates (`w: term`
+  top of the page (scrolling with it) shows a search box — Enter
+  or click focuses it and letters type into it (Enter submits,
+  Esc leaves) — and `S` anywhere on the page opens a dialog that
+  submits to the site's own search (query remembered per site);
+  the Open dialog accepts search templates (`w: term`
   Wikipedia, `r: term` Rosetta Code, configurable via
   `search_templates`).
 - Horizontal panning (`less -S` style) for wide tables, code and
-  diagrams; Mermaid blocks render as text art through an external
+  diagrams, with edge markers on clipped lines and no corner
+  frame while panned; code tabs expand to 8-cell stops so the
+  code background's edge stays straight; Mermaid blocks render as text art through an external
   renderer (figurehead by default). The stylesheet's `code_block`
   style applies whenever no external renderer handles the fence,
   including its `wrap` option: `"body"` wraps code lines at the

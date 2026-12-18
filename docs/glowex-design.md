@@ -3164,3 +3164,82 @@ the exit dialog, and Esc in the dialog closes it. Esc
 precedence for load-cancel, search input/active search,
 source view, status dismissal and overlay-panel
 collapse is unchanged.
+
+## v2.9.9 — button spacing, panel typing, code tabs, pan chrome, navbar paging
+
+The Dec 18, 2026 queue, five fixes/adjustments.
+
+BACK/FORWARD move to the right end of the breadcrumb
+line as a pair: one blank cell between them, FORWARD
+right-aligned to the text column's right edge (margin +
+text column width, capped by the viewport), BACK one
+blank cell to its left. Equal size, first letters
+underlined, dimmed reverse unselected, each hidden with
+no stop behind it — and the slots are stable, a hidden
+button's slot staying empty so the shown button never
+moves. Click geometry follows the rects (the blank cell
+claims no button); the walk order BACK <-> FORWARD <->
+panel entries <-> body is unchanged. The breadcrumb
+chain compresses into the width left of the buttons'
+slots, one blank cell before BACK, so ancestors
+middle-cut sooner on narrow terminals. Without a
+breadcrumb line the buttons paint over the first row at
+the same rects.
+
+The site-search panel box takes inline typing: Enter or
+click on the box focuses it — every shortcut mutes,
+letters type into the box, Enter submits the site
+search, Esc leaves focus discarding the draft (the box
+shows the last submitted query again, as the dialog's
+Esc discards). `S` still opens the dialog from anywhere,
+prefilled. The focused input paints as a View overlay
+over the panel pill (reverse-video field, cursor cell
+un-reversed, value windowed to the cursor, clipped to
+the navbar occlusion and viewport edges), so keystrokes
+never rebuild the display content; panel lines remain
+chrome, excluded from `/` search, copy, source view,
+folds, TOC and page-info. A click elsewhere leaves
+focus and is claimed; wheel/motion are inert while
+focused; Ctrl+C still opens the exit dialog over it, as
+over the other modal inputs. Judgement: walk selection
+alone does not focus the box — arrows keep walking;
+Enter/click is the focus act.
+
+Code-block background ragged on Rosetta Code: root
+cause was tabs. Every width in the pipeline —
+`ansi.StringWidth` in the fork's fill, the pager's cell
+math, the pan cut — counts a tab as zero cells, while
+the terminal expands it to the next multiple-of-8 screen
+column. A tabbed line therefore painted wider than its
+measured width by an amount varying with its tabs'
+positions, so the background fill's right edge extended
+unevenly past the block edge, worse under panning where
+the tab stops re-align to the screen. Fix in the fork
+(v2.2.11): `expandCodeTabs` expands tabs to spaces at
+8-cell stops from the code line's start, after link
+injection and before wrap/pad/fill, escape sequences
+uncounted and the spaces inheriting the SGR state at
+the tab. Measured width and painted width are then the
+same cells in every mode (wrap body/wide/none, pan,
+copy). Regression: the showcase asm block plus
+tab-indented Go in `v299_test.go`, fork unit test in
+`codeblock_test.go`.
+
+Horizontal pan chrome: while panned (`hoff > 0`) there
+is no corner frame at all — the body's left edge is out
+of view and the arm floated over clipped text. The left
+pan indicator now paints at the visible left edge of
+the text area, right of the navbar panel/strip
+occlusion where it used to hide underneath, on lines
+whose glyphs actually fall left of that edge and which
+still show past the marker column — the mirror of the
+right indicator's overflow rule. A line panned wholly
+out of view carries no marker and is not extended by
+one. Source view's visible edge is the window's (no
+panel there).
+
+PgUp/PgDn while walking the navbar page its entries by
+one panel-full (`tocVisibleRows`), clamped at the ends,
+body scroll untouched; from a BACK/FORWARD button the
+page lands on the showing panel's entries. In the body
+they page the body through the viewport as before.

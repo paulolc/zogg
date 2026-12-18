@@ -294,7 +294,15 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 	// relative to the text column (v2.2.0), so it sits where
 	// the heading sat; ancestors follow it.
 	offset := min(max(m.margin+chain[0].indent, 0), width)
-	pieces := layoutBreadcrumb(chain, idxs, width-offset)
+	// The BACK/FORWARD buttons own the line's right end
+	// (v2.9.9): the chain compresses into what is left of
+	// their stable slots, one blank cell before BACK.
+	chainWidth := width - offset
+	if m.navButtonsWidth() > 0 {
+		backX, _ := m.navButtonRects()
+		chainWidth = min(chainWidth, backX-1-offset)
+	}
+	pieces := layoutBreadcrumb(chain, idxs, chainWidth)
 
 	var b strings.Builder
 	var spans []crumbSpan

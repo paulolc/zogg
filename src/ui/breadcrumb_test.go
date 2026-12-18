@@ -295,7 +295,9 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	if strings.Contains(bar, "Biographical") {
 		t.Errorf("bar repeats the visible heading: %q", bar)
 	}
-	if !strings.Contains(bar, "Overview and Identity > Complete Guide to Augustine") {
+	// The chain compresses left of the BACK/FORWARD
+	// slots (v2.9.9), so the highest ancestor middle-cuts.
+	if !strings.Contains(bar, "Overview and Identity > Complete Gu... Augustine") {
 		t.Errorf("bar with deep heading visible = %q, want parent nearest", bar)
 	}
 	// One line further and the heading has scrolled away: it
@@ -305,12 +307,17 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	m.viewport.SetYOffset(m.toc[deep].line + 1)
 	bar = plainOf(strings.Split(m.View(), "\n")[0])
 	offset := m.margin + m.toc[deep].indent
-	// The indent eats into the width, so the highest
-	// ancestor middle-cuts to fit the screen edge.
-	want := "< BACK" + strings.Repeat(" ", offset-6) +
-		"Biographical Nomenclature > Overview and Identity > Complete Gui...o Augustine"
+	// The indent and the BACK/FORWARD slots (v2.9.9) eat
+	// into the width, so the ancestors middle-cut to fit
+	// left of the buttons; BACK stands at its rect.
+	backX, _ := m.navButtonRects()
+	want := strings.Repeat(" ", offset) +
+		"Biographical Nomenclature > Ov...ty > Co...e"
 	if !strings.HasPrefix(bar, want) {
 		t.Errorf("bar = %q, want prefix %q", bar, want)
+	}
+	if got := cellSlice(bar, backX, backX+6); got != "< BACK" {
+		t.Errorf("BACK at %d = %q", backX, got)
 	}
 	if m.margin != 10 {
 		t.Errorf("fixture margin = %d, want 10", m.margin)
@@ -331,7 +338,7 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	if !strings.Contains(raw, crumbNearestStyleOn+"Biographical Nomenclature") {
 		t.Errorf("nearest heading not bold in the default terminal colour: %q", raw)
 	}
-	if !strings.Contains(raw, crumbAncestorStyleOn+"Overview and Identity") {
+	if !strings.Contains(raw, crumbAncestorStyleOn+"Ov...ty") {
 		t.Errorf("ancestors not dimmed+underlined: %q", raw)
 	}
 	if !strings.Contains(crumbAncestorStyleOn, "\x1b[4m") {
@@ -340,7 +347,7 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	parent := deep - 1
 	m.crumbHover = parent
 	raw = strings.Split(m.View(), "\n")[0]
-	if !strings.Contains(raw, crumbHoverStyleOn+"Overview and Identity") {
+	if !strings.Contains(raw, crumbHoverStyleOn+"Ov...ty") {
 		t.Errorf("hovered ancestor not bold in the default terminal colour: %q", raw)
 	}
 	m.crumbHover = -1

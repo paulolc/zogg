@@ -22,8 +22,9 @@ import (
 // current stop marked, forward stops dimmed; labels are
 // document titles (fallback path/URL basename), anchor
 // stops `title › heading`. Enter/click jumps, restoring
-// scroll/selection/folds. A PREVIOUS button stands at
-// the top-left edge on the breadcrumb line, walkable.
+// scroll/selection/folds. BACK/FORWARD buttons stand at
+// the right end of the breadcrumb line (v2.9.9),
+// walkable.
 // Walk order left-to-right: PREVIOUS <-> panel entries
 // (up/down navigates the showing panel) <-> document
 // body. Shell and ephemeral modes show the session
@@ -238,6 +239,46 @@ func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 	return true
 }
 
+// pageNavSelection pages the walk within the navbar by
+// one panel-full of entries (v2.9.9): PgUp/PgDn while
+// walking the navbar page its entries, not the body.
+// From a BACK/FORWARD button the page lands on the
+// showing panel's entries. The selection clamps at the
+// ends, as the arrow walk does.
+func (m *pagerModel) pageNavSelection(dir int) {
+	if m.navFocus == navFocusBack || m.navFocus == navFocusForward {
+		if m.navTab == navTabHistory {
+			m.navFocus = navFocusHistory
+		} else {
+			m.navFocus = navFocusContents
+		}
+	}
+	n := m.navEntryCount()
+	if n == 0 {
+		return
+	}
+	if m.tocSel < 0 {
+		m.tocSel = 0
+		if m.navTab == navTabHistory {
+			m.tocSel = len(m.hist) - 1 - m.histIdx
+		} else if idx := m.tocCursorEntry(); idx >= 0 {
+			m.tocSel = idx
+		}
+	}
+	m.tocSel += dir * max(m.tocVisibleRows(), 1)
+	if m.tocSel < 0 {
+		m.tocSel = 0
+	}
+	if m.tocSel >= n {
+		m.tocSel = n - 1
+	}
+	m.tocFree = false
+	m.clampNavOffset()
+	if m.navTab == navTabContents {
+		m.syncTocPanel()
+	}
+}
+
 // followNavSelection is Enter in the navbar.
 func (m *pagerModel) followNavSelection() (tea.Cmd, bool) {
 	switch m.navFocus {
@@ -429,62 +470,142 @@ func (m pagerModel) forwardAvailable() bool {
 // FORWARD buttons (v2.9.8).
 const navButtonWidth = 11
 
-// navButtonsWidth is the shown buttons' total footprint.
+// textColumnWidth is the rendered text column's width in
+// cells: the configured glamour width capped by the
+// viewport, as applyFolds computes it for the site-search
+// panel and fold separators.
+func (m pagerModel) textColumnWidth() int {
+	textWidth := 0
+	if m.common != nil {
+		textWidth = int(m.common.cfg.GlamourMaxWidth) //nolint:gosec
+	}
+	if vw := m.viewport.Width(); vw > 0 && textWidth > vw {
+		textWidth = vw
+	}
+	if textWidth < 10 {
+		textWidth = 10
+	}
+	return textWidth
+}
+
+// navButtonRects is the BACK/FORWARD geometry (v2.9.9):
+// the pair stands at the right end of the breadcrumb
+// line, FORWARD right-aligned to the text column's right
+// edge (margin + text column width, capped by the
+// viewport), BACK one blank cell to its left. The slots
+// are stable: a hidden button's slot stays empty, so the
+// shown button never moves when the other appears. On a
+// terminal too narrow for the pair the buttons pack left
+// instead (FORWARD may then overlap BACK's padding).
+func (m pagerModel) navButtonRects() (backX, fwdX int) {
+	right := m.margin + m.textColumnWidth()
+	if vw := m.viewport.Width(); vw > 0 && right > vw {
+		right = vw
+	}
+	fwdX = right - navButtonWidth
+	backX = fwdX - navButtonWidth - 1
+	if backX < 0 {
+		backX = 0
+		fwdX = navButtonWidth + 1
+		if vw := m.viewport.Width(); vw > 0 && fwdX+navButtonWidth > vw {
+			fwdX = max(vw-navButtonWidth, 0)
+		}
+	}
+	return backX, fwdX
+}
+
+// navButtonsWidth is the shown buttons' total footprint,
+// the blank cell between them included when both show
+// (v2.9.9).
 func (m pagerModel) navButtonsWidth() int {
 	w := 0
 	if m.backAvailable() {
 		w += navButtonWidth
 	}
 	if m.forwardAvailable() {
+		if w > 0 {
+			w++ // the blank cell between the buttons
+		}
 		w += navButtonWidth
 	}
 	return w
 }
 
-// navButtonsText renders `< BACK` and `FORWARD >` at the
-// top-left of the breadcrumb line (v2.9.8, replacing
-// PREVIOUS and its `(ESC)` hint): equal size, first
-// letters — the `b`/`f` keys — underlined, reverse video
-// dimmed (faint) when not selected and bold reverse when
-// the walk stands on the button. A button with no stop
-// behind it is hidden; shown buttons pack left.
-func (m pagerModel) navButtonsText() string {
-	button := func(label string, focus navFocusKind) string {
-		// Underline the first letter of the word, after
-		// any leading "< ".
-		i := strings.IndexAny(label, "BF")
-		under := label[:i] + "\x1b[4m" + label[i:i+1] + "\x1b[24m" + label[i+1:]
-		under += strings.Repeat(" ", navButtonWidth-len(label))
-		if m.navFocus == focus {
-			return "\x1b[1;7m" + under + "\x1b[22;27m"
-		}
-		return "\x1b[2;7m" + under + "\x1b[22;27m"
+// navButtonText renders one button: its first letter —
+// the `b`/`f` key — underlined, reverse video dimmed
+// (faint) when not selected and bold reverse when the
+// walk stands on it (v2.9.8).
+func (m pagerModel) navButtonText(label string, focus navFocusKind) string {
+	// Underline the first letter of the word, after
+	// any leading "< ".
+	i := strings.IndexAny(label, "BF")
+	under := label[:i] + "\x1b[4m" + label[i:i+1] + "\x1b[24m" + label[i+1:]
+	under += strings.Repeat(" ", navButtonWidth-len(label))
+	if m.navFocus == focus {
+		return "\x1b[1;7m" + under + "\x1b[22;27m"
 	}
+	return "\x1b[2;7m" + under + "\x1b[22;27m"
+}
+
+// navButtonsText renders the shown buttons as one string,
+// one blank cell between them when both show (v2.9.9).
+// A button with no stop behind it is hidden.
+func (m pagerModel) navButtonsText() string {
 	out := ""
 	if m.backAvailable() {
-		out += button("< BACK", navFocusBack)
+		out += m.navButtonText("< BACK", navFocusBack)
 	}
 	if m.forwardAvailable() {
-		out += button("FORWARD >", navFocusForward)
+		if out != "" {
+			out += " "
+		}
+		out += m.navButtonText("FORWARD >", navFocusForward)
 	}
 	return out
 }
 
-// navButtonAtX maps a breadcrumb-line x cell to a button
-// press index: -2 BACK, -3 FORWARD, -1 neither.
-func (m pagerModel) navButtonAtX(x int) int {
-	if x < 0 {
-		return -1
+// paintNavButtons splices the shown buttons into a
+// breadcrumb-line (or first-row) string at their rects
+// (v2.9.9), clearing the blank cell between them. The
+// line is padded to the buttons' right edge first, so a
+// short line cannot shift them left.
+func (m pagerModel) paintNavButtons(line string) string {
+	if m.navButtonsWidth() == 0 {
+		return line
 	}
-	slot := x / navButtonWidth
+	backX, fwdX := m.navButtonRects()
+	right := fwdX + navButtonWidth
+	if m.backAvailable() && !m.forwardAvailable() {
+		right = backX + navButtonWidth
+	}
+	if w := runewidth.StringWidth(buildPlainMap(line).plain); w < right {
+		line += strings.Repeat(" ", right-w)
+	}
+	if m.backAvailable() && m.forwardAvailable() {
+		line = replaceCells(line, backX+navButtonWidth,
+			backX+navButtonWidth+1, " ")
+	}
 	if m.backAvailable() {
-		if slot == 0 {
-			return -2
-		}
-		slot--
+		line = replaceCells(line, backX, backX+navButtonWidth,
+			m.navButtonText("< BACK", navFocusBack))
 	}
-	if m.forwardAvailable() && slot == 0 {
+	if m.forwardAvailable() {
+		line = replaceCells(line, fwdX, fwdX+navButtonWidth,
+			m.navButtonText("FORWARD >", navFocusForward))
+	}
+	return line
+}
+
+// navButtonAtX maps a breadcrumb-line x cell to a button
+// press index: -2 BACK, -3 FORWARD, -1 neither (the
+// blank cell between them is neither, v2.9.9).
+func (m pagerModel) navButtonAtX(x int) int {
+	backX, fwdX := m.navButtonRects()
+	if m.forwardAvailable() && x >= fwdX && x < fwdX+navButtonWidth {
 		return -3
+	}
+	if m.backAvailable() && x >= backX && x < backX+navButtonWidth {
+		return -2
 	}
 	return -1
 }

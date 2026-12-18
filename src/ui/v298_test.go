@@ -173,7 +173,7 @@ func TestSiteSearchPanelInPage(t *testing.T) {
 	m.applyFolds()
 	plain := plainOf(m.cleanContent)
 	for _, want := range []string{"Site search", "last query",
-		"Press 'S' to search this site at any time."} {
+		"Enter or click the box to type; 'S' searches anywhere."} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("panel missing %q:\n%s", want, plain)
 		}
@@ -183,7 +183,8 @@ func TestSiteSearchPanelInPage(t *testing.T) {
 		strings.Index(plain, "Site search") > strings.Index(plain, "Title") {
 		t.Error("panel not above the top header")
 	}
-	// The box is a walk stop opening the S dialog.
+	// The box is a walk stop; Enter focuses it for
+	// inline typing (v2.9.9), `S` opens the dialog.
 	idx := -1
 	for i, l := range m.links {
 		if l.kind == kindSiteSearch {
@@ -194,10 +195,10 @@ func TestSiteSearchPanelInPage(t *testing.T) {
 		t.Fatal("no site-search walk stop")
 	}
 	m.selIdx = idx
-	if _, ok := m.followSelected(); !ok || m.siteSearchDlg == nil {
-		t.Error("Enter on the panel box did not open the dialog")
+	if _, ok := m.followSelected(); !ok || m.sitePanelEdit == nil {
+		t.Error("Enter on the panel box did not focus it for typing")
 	}
-	m.siteSearchDlg = nil
+	m.sitePanelEdit = nil
 	// Chrome is excluded from search and copy.
 	if occ := findOccurrences(m.searchPlainText(), "last query"); len(occ) != 0 {
 		t.Error("panel text is searchable")

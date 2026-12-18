@@ -190,13 +190,7 @@ func (m *pagerModel) applyFolds() {
 		byHead[f.headLine] = append(byHead[f.headLine], f)
 	}
 
-	textWidth := int(m.common.cfg.GlamourMaxWidth) //nolint:gosec
-	if vw := m.viewport.Width(); vw > 0 && textWidth > vw {
-		textWidth = vw
-	}
-	if textWidth < 10 {
-		textWidth = 10
-	}
+	textWidth := m.textColumnWidth()
 
 	var disp []string
 	m.dispToCanon = nil

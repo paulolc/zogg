@@ -61,8 +61,12 @@ func cornerFade(i, n int, solid, dashed, dotted string) string {
 // the panel leaves blank.
 func (m pagerModel) paintCornerFrame(view string) string {
 	// The frame belongs to the rendered text body only
-	// (v2.4.7): source view shows neither arm.
-	if m.sourceView {
+	// (v2.4.7): source view shows neither arm. While the
+	// text is panned sideways (hoff > 0) there is no
+	// corner frame at all (v2.9.9): the body's left edge
+	// is out of view, and the arm floated over clipped
+	// text; the left pan markers mark the cut instead.
+	if m.sourceView || m.hoff > 0 {
 		return view
 	}
 	w, h := m.common.width, m.common.height

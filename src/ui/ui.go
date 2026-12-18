@@ -746,7 +746,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.openDialogPaste(msg)
 		}
 		if m.state == stateShowDocument &&
-			(m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || (m.pager.search != nil && m.pager.search.editing)) {
+			(m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || (m.pager.search != nil && m.pager.search.editing)) {
 			var cmd tea.Cmd
 			m.pager, cmd = m.pager.update(msg)
 			return m, cmd
@@ -770,7 +770,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// as with Save As.
 			return m, m.openDialogKey(msg)
 		}
-		if m.state == stateShowDocument && (m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || (m.pager.search != nil && m.pager.search.editing)) &&
+		if m.state == stateShowDocument && (m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || (m.pager.search != nil && m.pager.search.editing)) &&
 			msg.String() != "ctrl+c" {
 			// A modal input (Save As B16, search B15)
 			// owns the keyboard: typed q/h must not exit or

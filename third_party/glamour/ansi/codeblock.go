@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -210,6 +211,7 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 	}
 	writeCode := func(s string) error {
 		s = ctx.injectCodeLinks(s)
+		s = expandCodeTabs(s)
 		if wrapLimit > 2 {
 			// The 1-char padding below comes inside the
 			// wrap width.
@@ -263,6 +265,59 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 		return fmt.Errorf("glamour: error writing code: %w", err)
 	}
 	return nil
+}
+
+// expandCodeTabs expands tab characters in rendered code
+// to spaces at 8-cell tab stops from the code line's
+// start (fork v2.2.11; zogg v2.9.9). Every width in the
+// pipeline — ansi.StringWidth here, the pager's cell
+// math and pan cut — counts a tab as zero cells, while
+// the terminal expands it to the next multiple-of-8
+// screen column: a tabbed line (most Go/C/Rosetta Code
+// listings) rendered wider than its measured width by an
+// amount varying with its tabs' positions, so the
+// background fill's right edge came out ragged, extending
+// unevenly past the block edge, worse under horizontal
+// panning where the tab stops re-align to the screen.
+// Expanding before wrap/pad/fill makes measured width
+// and painted width the same cells. Escape sequences
+// pass through uncounted; the spaces inherit the SGR
+// state at the tab, background included.
+func expandCodeTabs(s string) string {
+	if !strings.Contains(s, "\t") {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	for li, line := range lines {
+		if !strings.Contains(line, "\t") {
+			continue
+		}
+		var b strings.Builder
+		col := 0
+		for i := 0; i < len(line); {
+			switch {
+			case line[i] == '\x1b':
+				seq, next := scanEscape(line, i)
+				b.WriteString(seq)
+				i = next
+			case line[i] == '\t':
+				n := 8 - col%8
+				b.WriteString(strings.Repeat(" ", n))
+				col += n
+				i++
+			default:
+				_, size := utf8.DecodeRuneInString(line[i:])
+				if size == 0 {
+					size = 1
+				}
+				b.WriteString(line[i : i+size])
+				col += ansi.StringWidth(line[i : i+size])
+				i += size
+			}
+		}
+		lines[li] = b.String()
+	}
+	return strings.Join(lines, "\n")
 }
 
 // padCodeBlock adds 1-char padding all around a code block

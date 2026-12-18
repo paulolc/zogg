@@ -308,6 +308,9 @@ type pagerModel struct {
 	// per-site remembered queries.
 	siteSearch    *siteSearchForm
 	siteSearchDlg *siteSearchDialog
+	// sitePanelEdit is non-nil while the in-page panel
+	// box is focused for inline typing (v2.9.9).
+	sitePanelEdit *sitePanelEditState
 	siteQueries   map[string]string
 
 	watcher *fsnotify.Watcher
@@ -446,6 +449,7 @@ func (m *pagerModel) unload() {
 	m.savedView = nil
 	m.saveAs = nil
 	m.siteSearchDlg = nil
+	m.sitePanelEdit = nil
 	m.refreshValid = false
 	m.cleanLines = nil
 	m.search = nil // leaving clears it; the string is kept (B15)
@@ -542,6 +546,9 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	m.renderedPath = path
 	m.renderedNote = note
 	m.siteSearch = m.currentDocument.searchForm
+	if navigated || firstRender {
+		m.sitePanelEdit = nil
+	}
 
 	if !linksEqual(m.canonLinks, msg.links) {
 		m.selIdx = -1
@@ -1151,7 +1158,9 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 	}
 	link := m.links[m.selIdx]
 	if link.kind == kindSiteSearch {
-		return m.openSiteSearch(), true
+		// Enter/click focuses the box for inline typing
+		// (v2.9.9); `S` opens the dialog.
+		return m.enterSitePanelEdit(), true
 	}
 	if link.kind == kindNote {
 		return m.followNote(link)
@@ -1647,6 +1656,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.search != nil && m.search.editing {
 			return m, m.searchPaste(msg)
 		}
+		if m.sitePanelEdit != nil {
+			return m, m.sitePanelPaste(msg)
+		}
 		return m, nil
 	case spinnerTickMsg:
 		// The loading spinner's next frame (v1.10.0).
@@ -1659,6 +1671,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		// The focused site-search panel box (v2.9.9) mutes
+		// every shortcut: letters type, Enter submits,
+		// Esc leaves focus.
+		if m.sitePanelEdit != nil {
+			return m, m.sitePanelKey(msg)
+		}
 		// The Save As dialog (design B16) is modal: it takes
 		// every key, Esc included, before anything else.
 		if m.saveAs != nil {
@@ -1951,6 +1969,19 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			m.panStep(dirRight)
 			return m, nil
 
+		case "pgup", "pgdown", "pgdn":
+			// PgUp/PgDn page within the navbar while
+			// walking it (v2.9.9), not the body; in the
+			// body they fall through to the viewport.
+			if m.navFocus != navFocusBody && m.tocOpen() {
+				dir := 1
+				if msg.String() == "pgup" {
+					dir = -1
+				}
+				m.pageNavSelection(dir)
+				return m, nil
+			}
+
 		case "shift+left":
 			if cmd, ok := m.historyMove(-1); ok {
 				return m, cmd
@@ -2057,6 +2088,18 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.search != nil && m.search.editing {
 			return m, nil // modal input (design B15)
 		}
+		if m.sitePanelEdit != nil {
+			// A click in the focused box keeps focus; a
+			// click elsewhere leaves it and is claimed,
+			// following nothing (v2.9.9).
+			if msg.Button == tea.MouseLeft {
+				idx := m.linkAt(msg.X, msg.Y-m.breadcrumbHeight()-m.crumbBlankHeight())
+				if idx < 0 || m.links[idx].kind != kindSiteSearch {
+					m.sitePanelEdit = nil
+				}
+			}
+			return m, nil
+		}
 		// Source view (v2.4.7): presses start a text
 		// selection there too; a click follows nothing,
 		// as there are no links in the source (B19).
@@ -2076,8 +2119,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.overlayImage >= 0 {
 			return m, nil
 		}
-		if m.saveAs != nil || (m.search != nil && m.search.editing) {
-			return m, nil // modal input (designs B16, B15)
+		if m.saveAs != nil || (m.search != nil && m.search.editing) || m.sitePanelEdit != nil {
+			return m, nil // modal input (designs B16, B15; panel box v2.9.9)
 		}
 		if m.crumbPress {
 			// Motion during a breadcrumb press is not a
@@ -2127,8 +2170,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if m.saveAs != nil || (m.search != nil && m.search.editing) {
-			return m, nil // modal input (designs B16, B15)
+		if m.saveAs != nil || (m.search != nil && m.search.editing) || m.sitePanelEdit != nil {
+			return m, nil // modal input (designs B16, B15; panel box v2.9.9)
 		}
 		if m.crumbPress {
 			if cmd, ok := m.crumbReleaseAt(msg.X); ok {
@@ -2145,8 +2188,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// viewport, which scrolls vertically. Bubbletea reports the
 	// shift modifier on the wheel message (Mouse.Mod).
 	case tea.MouseWheelMsg:
-		if m.overlayImage >= 0 {
-			return m, nil // scrolling blocked (v2.8.3)
+		if m.overlayImage >= 0 || m.sitePanelEdit != nil {
+			return m, nil // scrolling blocked (v2.8.3; panel box v2.9.9)
 		}
 		if m.sourceView && !m.tsel.dragging {
 			m.clearTextSelection()
@@ -2276,12 +2319,11 @@ func (m pagerModel) View() string {
 	// took; the chain starts at the text column's left edge.
 	if m.breadcrumbVisible() {
 		bar, _ := m.breadcrumbView()
-		// BACK/FORWARD buttons top-left on the breadcrumb
-		// line (v2.9.8), above the navbar tabs; each hidden
-		// with no stop behind it.
-		if w := m.navButtonsWidth(); w > 0 {
-			bar = replaceCells(bar, 0, w, m.navButtonsText())
-		}
+		// BACK/FORWARD buttons at the right end of the
+		// breadcrumb line (v2.9.9): FORWARD right-aligned
+		// to the text column, one blank cell between the
+		// buttons, each hidden with no stop behind it.
+		bar = m.paintNavButtons(bar)
 		fmt.Fprint(&b, bar+"\n")
 	}
 	// The table-of-contents panel is composited over the
@@ -2300,15 +2342,16 @@ func (m pagerModel) View() string {
 
 	content := b.String()
 	if !m.breadcrumbVisible() && !m.sourceView && m.navButtonsWidth() > 0 && m.tocOpen() {
-		// No breadcrumb line: the buttons stand at the
-		// top-left edge over the first row (design B30).
+		// No breadcrumb line: the buttons stand over the
+		// first row at their usual rects (design B30,
+		// v2.9.9).
 		lines := strings.Split(content, "\n")
 		if len(lines) > 0 {
-			lines[0] = replaceCells(lines[0], 0, m.navButtonsWidth(), m.navButtonsText())
+			lines[0] = m.paintNavButtons(lines[0])
 			content = strings.Join(lines, "\n")
 		}
 	}
-	content = m.paintNoteOverlays(m.paintTextSelection(m.paintSelection(content)))
+	content = m.paintSitePanelEdit(m.paintNoteOverlays(m.paintTextSelection(m.paintSelection(content))))
 	if m.overlayImage >= 0 &&
 		m.overlayImage < len(m.canonImages) {
 		// Image frame overlaying the text (v2.8.3; zoom
@@ -2348,7 +2391,11 @@ func (m pagerModel) linkNote(logo, histHint, scrollPercent, helpNote string) str
 		dest = m.canonImages[link.imageIdx].src
 	}
 	if link.kind == kindSiteSearch {
-		dest = "enter/S: site search  " + link.dest
+		if m.sitePanelEdit != nil {
+			dest = "type to search · enter: submit · esc: leave  " + link.dest
+		} else {
+			dest = "enter: type in box · S: site search dialog  " + link.dest
+		}
 	}
 	avail := m.common.width -
 		ansi.PrintableRuneWidth(logo) -

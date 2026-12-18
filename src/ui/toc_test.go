@@ -146,8 +146,9 @@ func TestTocWideMarginOpenByDefault(t *testing.T) {
 	m.hist = append([]histEntry{{path: "/tmp/prev.md"}}, m.hist...)
 	m.histIdx = 1
 	view := strings.Split(m.View(), "\n")
-	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK") {
-		t.Errorf("view line 0 = %q, want BACK over the tab tops", first)
+	if first := plainOf(view[0]); !strings.HasPrefix(first, "┌─────────┬─────┐") ||
+		!strings.Contains(first, "< BACK") {
+		t.Errorf("view line 0 = %q, want tab tops with BACK at its rect (v2.9.9)", first)
 	}
 	if got := plainOf(view[3]); !strings.HasPrefix(got, "│   Title") {
 		t.Errorf("view line 3 = %q, want the Title entry inside the box", got)
@@ -575,6 +576,9 @@ func TestTocPanelIndependentScrolling(t *testing.T) {
 		t.Error("a wheel scroll of the panel should hold as a manual scroll")
 	}
 	// A change of the current section re-anchors the panel.
+	// PgDn pages the navbar while walking it (v2.9.9), so
+	// leave the walk in the body for the body page-down.
+	m.navFocus = navFocusBody
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyPgDown})
 	if m.tocFree {
 		t.Error("the manual panel scroll held past a section change")
@@ -621,8 +625,9 @@ func TestTocPanLeavesPanelFixed(t *testing.T) {
 	m.histIdx = 1
 	m.refreshContent()
 	view := strings.Split(m.View(), "\n")
-	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK") {
-		t.Errorf("panned view line 0 = %q, want BACK at column 0, panel fixed", first)
+	if first := plainOf(view[0]); !strings.HasPrefix(first, "┌─────────┬─────┐") ||
+		!strings.Contains(first, "< BACK") {
+		t.Errorf("panned view line 0 = %q, want panel fixed at column 0, BACK at its rect (v2.9.9)", first)
 	}
 	if entry := plainOf(view[3]); !strings.HasPrefix(entry, "│   Title") {
 		t.Errorf("panned view line 3 = %q, want the panel's Title entry at column 0", entry)

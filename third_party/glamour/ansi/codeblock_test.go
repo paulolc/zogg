@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/util"
@@ -227,5 +228,54 @@ func TestCodeBlockPadding(t *testing.T) {
 	// The padding blank lines carry the background fill.
 	if !strings.Contains(out, "48;2;67;67;67") {
 		t.Errorf("background SGR missing in %q", out)
+	}
+}
+
+// TestExpandCodeTabs (fork v2.2.11; zogg v2.9.9): tabs
+// expand to 8-cell stops from the code line's start,
+// escape sequences uncounted, so measured width equals
+// painted width and the background edge is straight.
+func TestExpandCodeTabs(t *testing.T) {
+	if got, want := expandCodeTabs("\tx\n"), "        x\n"; got != want {
+		t.Errorf("leading tab = %q, want %q", got, want)
+	}
+	if got, want := expandCodeTabs("ab\tc"), "ab      c"; got != want {
+		t.Errorf("mid tab = %q, want %q", got, want)
+	}
+	// SGR sequences do not advance the column; the
+	// expansion spaces inherit the active state.
+	if got, want := expandCodeTabs("\x1b[31mab\tc\x1b[0m"),
+		"\x1b[31mab      c\x1b[0m"; got != want {
+		t.Errorf("styled tab = %q, want %q", got, want)
+	}
+	if got := expandCodeTabs("no tabs"); got != "no tabs" {
+		t.Errorf("tab-free line changed: %q", got)
+	}
+	// A rendered tabbed block: no tab survives, every
+	// background line the same width.
+	bg := "#434343"
+	var s StyleConfig
+	s.CodeBlock.BackgroundColor = &bg
+	s.CodeBlock.Chroma = &Chroma{}
+	md := goldmark.New()
+	ar := NewRenderer(Options{WordWrap: 80, Styles: s})
+	md.SetRenderer(renderer.NewRenderer(
+		renderer.WithNodeRenderers(util.Prioritized(ar, 1000))))
+	var buf bytes.Buffer
+	src := "```go\nfunc f() {\n\treturn someLongCall(argumentOne, argumentTwo)\n\t}\n}\n```\n"
+	if err := md.Convert([]byte(src), &buf); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "\t") {
+		t.Errorf("tab survived rendering: %q", buf.String())
+	}
+	widths := map[int]bool{}
+	for _, ln := range strings.Split(buf.String(), "\n") {
+		if strings.Contains(ln, "48;") {
+			widths[ansi.StringWidth(ln)] = true
+		}
+	}
+	if len(widths) != 1 {
+		t.Errorf("background line widths ragged: %v", widths)
 	}
 }

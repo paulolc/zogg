@@ -250,14 +250,15 @@ func (f *siteSearchForm) searchURL(query string) string {
 }
 
 // siteSearchPanelLines renders the in-page site-search
-// panel (v2.9.8): display chrome at the top of the page,
-// above the top header, inside the text body, scrolling
-// with the page — a pill search box showing the host (or
-// the last query) and the `S` message, replacing the
-// breadcrumb message. Display only: the box is a walk
-// stop that opens the `S` dialog, not an inline input.
-// GET forms only; POST-only keeps the dialog's unsupported
-// note and no panel. Returns the lines and the box stop's
+// panel (v2.9.8): chrome at the top of the page, above
+// the top header, inside the text body, scrolling with
+// the page — a pill search box showing the host (or the
+// last query) and the `S` message, replacing the
+// breadcrumb message. The box is a walk stop: Enter or
+// click focuses it for inline typing (v2.9.9, below),
+// `S` still opens the dialog from anywhere. GET forms
+// only; POST-only keeps the dialog's unsupported note
+// and no panel. Returns the lines and the box stop's
 // line/columns within them, or nil.
 func (m pagerModel) siteSearchPanelLines(textWidth int) ([]string, int, int, int) {
 	f := m.siteSearch
@@ -273,7 +274,7 @@ func (m pagerModel) siteSearchPanelLines(textWidth int) ([]string, int, int, int
 	}
 	text = cellSlice(text, 0, pillW-4)
 	text += strings.Repeat(" ", max(pillW-4-runewidth.StringWidth(text), 0))
-	msg := "Press 'S' to search this site at any time."
+	msg := "Enter or click the box to type; 'S' searches anywhere."
 	msg = cellSlice(msg, 0, inner-2)
 	msg += strings.Repeat(" ", max(inner-2-runewidth.StringWidth(msg), 0))
 	title := "─ Site search "
@@ -287,6 +288,153 @@ func (m pagerModel) siteSearchPanelLines(textWidth int) ([]string, int, int, int
 		"",
 	}
 	return lines, 2, m.margin + 2, m.margin + 2 + pillW
+}
+
+// Inline panel typing (v2.9.9): Enter or click on the
+// panel box focuses it — shortcuts mute, letters type
+// into the box, Enter submits the search, Esc leaves
+// focus (the typed text is discarded, as in the dialog;
+// the box shows the last submitted query again). The
+// `S` dialog is unchanged. While editing, the input
+// paints as a View overlay over the panel's pill
+// (paintSitePanelEdit), so keystrokes never rebuild the
+// display content; the panel lines stay chrome, excluded
+// from search/copy/source exactly as before.
+type sitePanelEditState struct {
+	input textinput.Model
+}
+
+// enterSitePanelEdit focuses the panel box, prefilled
+// with the site's last query, cursor at the end.
+func (m *pagerModel) enterSitePanelEdit() tea.Cmd {
+	if m.siteSearch == nil || m.siteSearch.Post || m.siteSearch.None {
+		return m.openSiteSearch()
+	}
+	ti := textinput.New()
+	ti.Prompt = ""
+	ti.SetVirtualCursor(true)
+	if m.siteQueries != nil {
+		ti.SetValue(m.siteQueries[m.siteSearch.Host])
+		ti.CursorEnd()
+	}
+	ti.Focus()
+	m.sitePanelEdit = &sitePanelEditState{input: ti}
+	return nil
+}
+
+// sitePanelKey claims every key while the panel box is
+// focused (v2.9.9): Enter submits, Esc leaves focus,
+// everything else edits — letters included, so no
+// shortcut fires.
+func (m *pagerModel) sitePanelKey(msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc":
+		m.sitePanelEdit = nil
+		return nil
+	case "enter":
+		query := strings.TrimSpace(m.sitePanelEdit.input.Value())
+		form := m.siteSearch
+		m.sitePanelEdit = nil
+		if query == "" || form == nil {
+			return nil
+		}
+		if m.siteQueries == nil {
+			m.siteQueries = map[string]string{}
+		}
+		m.siteQueries[form.Host] = query
+		cmd, _ := m.followWebLink(form.searchURL(query))
+		return cmd
+	}
+	var cmd tea.Cmd
+	m.sitePanelEdit.input, cmd = m.sitePanelEdit.input.Update(msg)
+	return cmd
+}
+
+func (m *pagerModel) sitePanelPaste(msg tea.PasteMsg) tea.Cmd {
+	if m.sitePanelEdit == nil {
+		return nil
+	}
+	var cmd tea.Cmd
+	m.sitePanelEdit.input, cmd = m.sitePanelEdit.input.Update(
+		tea.PasteMsg{Content: sanitizePaste(msg.Content)})
+	return cmd
+}
+
+// sitePanelStop returns the panel box's walk stop, or nil.
+func (m pagerModel) sitePanelStop() *docLink {
+	for i := range m.links {
+		if m.links[i].kind == kindSiteSearch {
+			return &m.links[i]
+		}
+	}
+	return nil
+}
+
+// paintSitePanelEdit overlays the editing input on the
+// panel pill in the painted View (v2.9.9): the field
+// area in reverse video (as at rest), the cursor cell
+// un-reversed, the value windowed so the cursor shows.
+// The overlay clips to the visible text area — the
+// navbar's occlusion and the viewport edges — so a
+// panned or overlay-covered panel never paints over the
+// panel chrome.
+func (m pagerModel) paintSitePanelEdit(content string) string {
+	if m.sitePanelEdit == nil || m.sourceView {
+		return content
+	}
+	stop := m.sitePanelStop()
+	if stop == nil || len(stop.frags) == 0 {
+		return content
+	}
+	f := stop.frags[0]
+	top := m.viewport.YOffset()
+	if f.line < top || f.line >= top+m.viewport.Height() {
+		return content
+	}
+	row := m.breadcrumbHeight() + m.crumbBlankHeight() + f.line - top
+	// The pill's text area: two cells inside the box stop
+	// on each side (siteSearchPanelLines).
+	x0 := f.cstart + 2 - m.hoff
+	width := f.cend - f.cstart - 4
+	if width < 1 {
+		return content
+	}
+	value := m.sitePanelEdit.input.Value()
+	// Position() counts runes; convert through the rune
+	// slice so a multi-byte value cannot split.
+	runes := []rune(value)
+	pos := min(max(m.sitePanelEdit.input.Position(), 0), len(runes))
+	cursorCell := runewidth.StringWidth(string(runes[:pos]))
+	start := 0
+	if cursorCell >= width {
+		start = cursorCell - width + 1
+	}
+	field := cellSlice(value, start, start+width)
+	field += strings.Repeat(" ", max(width-runewidth.StringWidth(field), 0))
+	cursorX := cursorCell - start
+	clipL := max(0, m.tocOcclusion()-x0, -x0)
+	clipR := min(width, m.viewport.Width()-x0)
+	if clipR <= clipL {
+		return content
+	}
+	plain := cellSlice(field, clipL, clipR)
+	var b strings.Builder
+	col := clipL
+	for _, r := range plain {
+		w := runewidth.RuneWidth(r)
+		if col == cursorX {
+			b.WriteString(string(r)) // cursor: un-reversed
+		} else {
+			b.WriteString(revVideoOn + string(r) + revVideoOff)
+		}
+		col += max(w, 1)
+	}
+	lines := strings.Split(content, "\n")
+	if row < 0 || row >= len(lines) {
+		return content
+	}
+	lines[row] = replaceCells(lines[row], x0+clipL, x0+clipR, b.String())
+	return strings.Join(lines, "\n")
 }
 
 // openSiteSearch opens the `S` dialog when the current

@@ -29,13 +29,18 @@ func TestBackButtonRefinement(t *testing.T) {
 	if !strings.Contains(m.View(), "\x1b[1;7m< \x1b[4mB") {
 		t.Error("selected BACK not bold reverse")
 	}
-	m.crumbPressAt(2)
+	backX, fwdX := m.navButtonRects()
+	m.crumbPressAt(backX + 2)
 	if m.crumbPressIdx != -2 {
 		t.Error("< BACK press not claimed")
 	}
-	m.crumbPressAt(navButtonWidth + 2)
+	m.crumbPressAt(fwdX + 2)
 	if m.crumbPressIdx != -3 {
 		t.Error("FORWARD > press not claimed")
+	}
+	m.crumbPressAt(backX + navButtonWidth) // the blank cell (v2.9.9)
+	if m.crumbPressIdx == -2 || m.crumbPressIdx == -3 {
+		t.Error("blank cell between buttons claimed as a button")
 	}
 }
 
@@ -115,7 +120,7 @@ func TestSiteSearchBreadcrumbMessage(t *testing.T) {
 	m := renderCrumbPager(t, "# Title\n\nText.\n", 160, 40)
 	m.siteSearch = &siteSearchForm{Host: "example.com"}
 	m.applyFolds()
-	if !strings.Contains(plainOf(m.cleanContent), "Press 'S' to search this site") {
+	if !strings.Contains(plainOf(m.cleanContent), "'S' searches anywhere") {
 		t.Fatalf("panel message missing:\n%s", plainOf(m.cleanContent))
 	}
 	if strings.Contains(plainOf(m.View()), "Site search is available") {

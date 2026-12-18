@@ -201,9 +201,18 @@ func (m *pagerModel) applyPan(s string) string {
 		return s
 	}
 	cfg := m.panCfg()
+	// The left indicator paints at the visible left edge
+	// of the text area (v2.9.9): right of the navbar
+	// panel/strip that composites over the window's first
+	// cells, where the marker used to hide. Source view
+	// has no panel, so its edge is the window's.
+	leftCol := 0
+	if !m.sourceView {
+		leftCol = m.tocOcclusion()
+	}
 	lines := strings.Split(s, "\n")
 	for i, ln := range lines {
-		lines[i] = panLine(ln, m.hoff, vw, cfg.indL, cfg.indR)
+		lines[i] = panLineAt(ln, m.hoff, vw, cfg.indL, cfg.indR, leftCol)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -214,12 +223,21 @@ func (m *pagerModel) applyPan(s string) string {
 // state at the cut point survives, and the overflow indicators
 // overwrite the edge cells of lines that continue past an edge.
 //
-// A line counts as cut on the left only when the offset exceeds
-// the line's own leading blank cells — content actually lost,
-// not merely a shifted margin (Paulo's Q3 correction). A line
+// A line counts as cut on the left only when a glyph falls
+// left of the visible edge — content actually lost, not
+// merely a shifted margin (Paulo's Q3 correction; the
+// visible edge is hoff+leftCol, v2.9.9). A line
 // counts as overflowing on the right when its full width
 // extends past the window's right edge.
 func panLine(line string, hoff, width int, indL, indR string) string {
+	return panLineAt(line, hoff, width, indL, indR, 0)
+}
+
+// panLineAt is panLine with the left indicator painted at
+// screen column leftCol — the visible left edge of the
+// text area, past the navbar's occlusion (v2.9.9) —
+// instead of the window's first cell.
+func panLineAt(line string, hoff, width int, indL, indR string, leftCol int) string {
 	if width <= 0 {
 		return line
 	}
@@ -251,11 +269,21 @@ func panLine(line string, hoff, width int, indL, indR string) string {
 			shifted = replaceCells(shifted, visW-w, visW, indR)
 		}
 	}
-	// The left indicator replaces the window's first cells on a
-	// line whose content the offset actually cut.
-	if indL != "" && hoff > leadingBlanks(plain) {
-		if w := runewidth.StringWidth(indL); w > 0 {
-			shifted = replaceCells(shifted, 0, w, indL)
+	// The left indicator replaces the visible left edge's
+	// cells on a line whose content the pan actually cut
+	// there (v2.9.9): a glyph sits left of the visible
+	// edge (hoff+leftCol in content cells) and some of
+	// the line still shows at or past the marker column.
+	// A line panned wholly out of view, or one whose
+	// glyphs all survive, carries no marker — the mirror
+	// of the right indicator's overflow rule.
+	if indL != "" && hoff > 0 {
+		blanks := leadingBlanks(plain)
+		visW := runewidth.StringWidth(plain[startByte:endByte])
+		if blanks < total && blanks < hoff+leftCol && total > hoff+leftCol && visW > leftCol {
+			if w := runewidth.StringWidth(indL); w > 0 && leftCol+w <= visW {
+				shifted = replaceCells(shifted, leftCol, leftCol+w, indL)
+			}
 		}
 	}
 	return shifted
