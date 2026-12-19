@@ -383,10 +383,13 @@ func webCacheRoot(cfg Config) string {
 }
 
 // webCachePath maps a URL to its cache file in a wget-style
-// layout: <root>/v2/<host>/<path segments> (the v2 segment,
-// v2.7.6, orphans entries converted before fragment-link
-// restoration — they would otherwise keep serving TOCs
-// with their links stripped), where a directory URL
+// layout: <root>/v3/<host>/<path segments> (the version
+// segment orphans entries converted by older converters:
+// v2 in v2.7.6 for fragment-link restoration, v3 in
+// v2.13.4 for table anchors and borderless tables —
+// they would otherwise keep serving pages with footnote
+// anchors lost and borderless tables framed), where a
+// directory URL
 // (path empty or ending in "/") takes an "index" leaf, a query
 // string becomes a sanitised "@" suffix on the leaf, and the
 // leaf carries a .md extension unless it already ends in one.
@@ -401,7 +404,7 @@ func webCachePath(cfg Config, rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	parts := []string{"v2", sanitiseCacheSegment(u.Host)}
+	parts := []string{"v3", sanitiseCacheSegment(u.Host)}
 	for _, seg := range strings.Split(u.Path, "/") {
 		if seg == "" {
 			continue

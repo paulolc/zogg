@@ -775,11 +775,17 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) tea.Cmd {
 				m.viewport.SetYOffset(line)
 			}
 		}
-	} else if navigated && !hadRestore {
-		// A fresh navigation (link follow or a document opened from the
-		// listing) starts at the top; reloads of the same document keep
-		// their scroll offset.
-		m.viewport.SetYOffset(0)
+	} else if (navigated || firstRender) && !hadRestore {
+		// A fresh navigation (link follow, a document
+		// opened from Explorer/Open, a command-line
+		// start) restores the document's remembered
+		// scroll position (v2.13.4), clamped by the
+		// viewport if the document changed; an explicit
+		// anchor or reference follow above overrides it,
+		// and a history restore keeps its stop's own
+		// position. Reloads of the same document keep
+		// their live offset.
+		m.viewport.SetYOffset(m.savedScroll(path))
 	}
 
 	// The view is settled: anchor the table-of-contents panel to
@@ -1244,6 +1250,7 @@ func (m *pagerModel) captureCurrentEntry() {
 		}
 		m.hist[m.histIdx] = e
 	}
+	m.recordScroll()
 }
 
 // followSelected follows the selected link (design F1). The second return
@@ -1583,6 +1590,59 @@ func normalizeDocURL(raw string) string {
 	}
 	return strings.ToLower(u.Scheme) + "://" +
 		strings.ToLower(u.Host) + path + "?" + query
+}
+
+// scrollKey is a document identity's scroll-memory key
+// (v2.13.4): URLs normalised as sameDocPath compares
+// them, local paths absolute and cleaned, Joplin URIs
+// verbatim.
+func scrollKey(path string) string {
+	if path == "" {
+		return ""
+	}
+	if isRemoteURL(path) {
+		return normalizeDocURL(path)
+	}
+	if isJoplinURI(path) {
+		return path
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
+}
+
+// recordScroll remembers the live scroll position for
+// the rendered document (v2.13.4). Called as the reader
+// scrolls, on navigation capture, and on session save,
+// so the position survives leaving by any route. The
+// top needs no entry: it is the default.
+func (m *pagerModel) recordScroll() {
+	if m.common == nil || m.renderedPath == "" {
+		return
+	}
+	yoff := m.viewport.YOffset()
+	if m.sourceView && m.savedView != nil {
+		yoff = m.savedView.yoff
+	}
+	if m.common.scrollPositions == nil {
+		m.common.scrollPositions = map[string]int{}
+	}
+	key := scrollKey(m.renderedPath)
+	if yoff <= 0 {
+		delete(m.common.scrollPositions, key)
+		return
+	}
+	m.common.scrollPositions[key] = yoff
+}
+
+// savedScroll is a document's remembered scroll position,
+// 0 when none (v2.13.4).
+func (m *pagerModel) savedScroll(path string) int {
+	if m.common == nil {
+		return 0
+	}
+	return m.common.scrollPositions[scrollKey(path)]
 }
 
 func splitFragment(dest string) (string, string) {
@@ -2685,6 +2745,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		case tea.MouseMsg:
 			m.pruneSelection()
 			m.syncTocAfterScroll(yBefore)
+		}
+		// Scroll memory (v2.13.4): saved as the reader
+		// scrolls, not only when leaving.
+		if m.viewport.YOffset() != yBefore {
+			m.recordScroll()
+			m.saveSession()
 		}
 	}
 

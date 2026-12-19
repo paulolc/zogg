@@ -80,6 +80,13 @@ func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
 	// (https://en.wikipedia.org#cite_note-…).
 	domain := pageURL
 	conv := nativeConverter()
+	// Border evidence (v2.13.4) is marked on the original
+	// page before readability extraction, which strips
+	// border/style attributes: a framed table carries a
+	// data-zogg-framed attribute through extraction (class
+	// and border are stripped; data-* survives), where
+	// isBorderlessTable reads it back.
+	pageHTML = markFramedTables(pageHTML)
 	// Fragment targets worth preserving (v2.7.5): every
 	// fragment some link in the original page points at —
 	// the table of contents may be extracted away while
@@ -343,8 +350,8 @@ func preserveAnchors(s string, referenced map[string]bool) string {
 	}
 	changed := false
 	seen := map[string]bool{}
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
+	var walk func(n *html.Node, ancestors []*html.Node)
+	walk = func(n *html.Node, ancestors []*html.Node) {
 		// Snapshot children: the walk inserts markers and
 		// removes empty anchors as it goes.
 		var children []*html.Node
@@ -387,17 +394,45 @@ func preserveAnchors(s string, referenced map[string]bool) string {
 					changed = true
 					continue
 				}
-				if c.FirstChild != nil {
-					c.InsertBefore(marker, c.FirstChild)
-				} else {
-					c.AppendChild(marker)
+				switch c.Data {
+				case "table", "thead", "tbody", "tfoot",
+					"tr", "td", "th", "caption", "colgroup":
+					// An anchor on a table (the Gutenberg
+					// footnote tables carry id on <table>
+					// itself, v2.13.4) or inside one: a
+					// marker planted inside the table is
+					// dropped by the table converter, so
+					// it goes before the table instead,
+					// where it survives as its own line
+					// and targets the table's first row.
+					host, parent := c, n
+					if c.Data != "table" {
+						for i := len(ancestors) - 1; i >= 0; i-- {
+							if ancestors[i].Data == "table" {
+								host = ancestors[i]
+								if i > 0 {
+									parent = ancestors[i-1]
+								} else {
+									parent = n
+								}
+								break
+							}
+						}
+					}
+					parent.InsertBefore(marker, host)
+				default:
+					if c.FirstChild != nil {
+						c.InsertBefore(marker, c.FirstChild)
+					} else {
+						c.AppendChild(marker)
+					}
 				}
 				changed = true
 			}
-			walk(c)
+			walk(c, append(ancestors, c))
 		}
 	}
-	walk(doc)
+	walk(doc, nil)
 	if !changed {
 		return s
 	}
@@ -728,15 +763,18 @@ func stripPageChrome(pageHTML string) string {
 }
 
 // markLayoutTables plants a <!--zogg-borderless-table-->
-// marker before every layout table (v2.9.10): a table
-// with no visible borders in the source — border="0",
-// role=presentation/none, or no header/caption cells
-// with layout attributes (cellspacing/cellpadding) or
-// nested tables, as on news.ycombinator.com. Data
-// tables (th/caption, wikitable/infobox classes, a
-// positive border) keep their frame. The pager renders
-// a marked table with spaces instead of box characters,
-// same spacing.
+// marker before every borderless table (v2.9.10; rule
+// reversed v2.13.4, Paulo): an HTML table with no visible
+// borders in the source renders without box borders —
+// no border attribute, border="0", role=presentation/
+// none, frame-void/rules-none classes and plain data
+// tables alike. Only explicit border evidence earns the
+// frame: a positive border attribute, visible inline
+// border styling, or a wikitable/infobox class (whose
+// site stylesheet draws the borders). Native Markdown
+// tables are untouched and keep their frame. The pager
+// renders a marked table with spaces instead of box
+// characters, same spacing.
 func markLayoutTables(s string) string {
 	doc, err := html.Parse(strings.NewReader(s))
 	if err != nil {
@@ -751,7 +789,7 @@ func markLayoutTables(s string) string {
 		}
 		for _, c := range children {
 			if c.Type == html.ElementNode && c.Data == "table" &&
-				isLayoutTable(c) {
+				isBorderlessTable(c) {
 				n.InsertBefore(&html.Node{
 					Type: html.CommentNode,
 					Data: "zogg-borderless-table",
@@ -772,55 +810,91 @@ func markLayoutTables(s string) string {
 	return buf.String()
 }
 
-func isLayoutTable(t *html.Node) bool {
-	border, role, class := "", "", ""
-	layoutAttrs := false
+// hasExplicitBorder reports a table's border evidence in
+// the original page (v2.13.4): a positive border
+// attribute, visible inline border styling, or a
+// wikitable/infobox class whose site stylesheet draws
+// the borders. Everything else — no attribute,
+// border="0", frame-void/rules-none, plain data tables —
+// is borderless in the source and renders borderless.
+func hasExplicitBorder(t *html.Node) bool {
 	for _, a := range t.Attr {
 		switch strings.ToLower(a.Key) {
 		case "border":
-			border = strings.TrimSpace(a.Val)
-		case "role":
-			role = strings.ToLower(strings.TrimSpace(a.Val))
+			if v := strings.TrimSpace(a.Val); v != "" && v != "0" {
+				return true
+			}
 		case "class":
-			class = strings.ToLower(a.Val)
-		case "cellspacing", "cellpadding":
-			layoutAttrs = true
+			class := strings.ToLower(a.Val)
+			if strings.Contains(class, "wikitable") ||
+				strings.Contains(class, "infobox") {
+				return true
+			}
+		case "data-zogg-framed":
+			return true
 		case "style":
 			style := strings.ToLower(a.Val)
 			if strings.Contains(style, "border") &&
 				!strings.Contains(style, "border: none") &&
 				!strings.Contains(style, "border:none") &&
 				!strings.Contains(style, "border: 0") &&
-				!strings.Contains(style, "border:0") {
-				return false // visible border styled in
+				!strings.Contains(style, "border:0") &&
+				!strings.Contains(style, "border-style: none") &&
+				!strings.Contains(style, "border-style:none") &&
+				!strings.Contains(style, "border-width: 0") &&
+				!strings.Contains(style, "border-width:0") {
+				return true
 			}
 		}
 	}
-	if border != "" && border != "0" {
-		return false
+	return false
+}
+
+// isBorderlessTable reports whether an HTML table carries
+// no explicit border evidence (v2.13.4): borderless is
+// the default, a frame must be earned.
+func isBorderlessTable(t *html.Node) bool {
+	return !hasExplicitBorder(t)
+}
+
+// markFramedTables adds a data-zogg-framed attribute to
+// every table with explicit border evidence in the
+// original page (v2.13.4), before readability extraction
+// strips the border/style/class attributes that carry it
+// (data-* attributes survive extraction).
+func markFramedTables(pageHTML []byte) []byte {
+	doc, err := html.Parse(bytes.NewReader(pageHTML))
+	if err != nil {
+		return pageHTML
 	}
-	if strings.Contains(class, "wikitable") ||
-		strings.Contains(class, "infobox") {
-		return false
-	}
-	if role == "presentation" || role == "none" || border == "0" {
-		return true
-	}
-	hasHeader, nested := false, false
+	changed := false
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if c.Type == html.ElementNode {
-				switch c.Data {
-				case "th", "caption":
-					hasHeader = true
-				case "table":
-					nested = true
+		if n.Type == html.ElementNode && n.Data == "table" &&
+			hasExplicitBorder(n) {
+			found := false
+			for _, a := range n.Attr {
+				if strings.ToLower(a.Key) == "data-zogg-framed" {
+					found = true
 				}
 			}
+			if !found {
+				n.Attr = append(n.Attr, html.Attribute{
+					Key: "data-zogg-framed", Val: "1"})
+				changed = true
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			walk(c)
 		}
 	}
-	walk(t)
-	return !hasHeader && (layoutAttrs || nested)
+	walk(doc)
+	if !changed {
+		return pageHTML
+	}
+	var buf bytes.Buffer
+	if err := html.Render(&buf, doc); err != nil {
+		return pageHTML
+	}
+	return buf.Bytes()
 }

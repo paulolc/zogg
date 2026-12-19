@@ -145,12 +145,19 @@ func scanAnchorTargets(a *sourceAnalysis) []anchorTarget {
 			continue
 		}
 		trimmed := strings.TrimSpace(ln)
+		// A line carrying only marker comments — an anchor
+		// marker beside a borderless-table marker, as
+		// conversion plants before a footnote table
+		// (v2.13.4) — is sole: the target is the following
+		// content, not the markers' blank render.
+		markersOnly := strings.TrimSpace(borderlessMarkerRe.ReplaceAllString(
+			anchorMarkerRe.ReplaceAllString(trimmed, ""), "")) == ""
 		for _, m := range anchorMarkerRe.FindAllStringSubmatch(ln, -1) {
 			id := m[1]
 			if dec, err := url.PathUnescape(id); err == nil {
 				id = dec
 			}
-			add(id, i, trimmed == m[0])
+			add(id, i, markersOnly)
 		}
 		for _, m := range anchorAttrRe.FindAllStringSubmatch(ln, -1) {
 			id := m[1]

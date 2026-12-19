@@ -244,7 +244,7 @@ func (m *pagerModel) editorRows(width int) []editorRow {
 	}
 	value := np.editor.Value()
 	if value == "" {
-		return append(rows, editorRow{text: "Notes…", atomIdx: -1})
+		return append(rows, editorRow{text: "...", atomIdx: -1})
 	}
 	atoms := editorAtoms(value)
 	atomByLine := map[int]int{}

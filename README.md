@@ -35,7 +35,16 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   `#anchor` links jump within the document, relative links open the
   target document, and http(s) links load in the pager — HTML converted
   to Markdown natively (readability extraction, no external tools),
-  or by an external converter command you configure.
+  or by an external converter command you configure. Anchors
+  attached to `<table>` tags survive native conversion, so
+  footnote links jump to their table; an all-empty table
+  header renders no header row or separator; HTML tables
+  render borderless unless explicitly bordered (positive
+  `border`, visible inline border styling, wikitable/infobox
+  class), while native Markdown tables keep their frame.
+  Scroll position is remembered per document across
+  sessions and restored on reopening by any route; an
+  explicit `#anchor` target overrides it.
 - A table-of-contents side panel tracks the visible section and is
   itself walkable; it carries HISTORY, EXPLORE and TOC box tabs
   in that order attached to its top edge (`h` opens it on
@@ -103,14 +112,19 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   separator line below when expanded) — click the title,
   or Up from the first note line and Enter/Space; the bottom
   bar shows the docnote's directory path (Joplin: notebook
-  and note ID). Snapshot
+  and note ID); a long title truncates with `…` inside the
+  frame, the `▸/▾ DOCNOTE:` prefix preserved. An empty
+  note shows `...`. Left at the editor's leftmost edge
+  (Vim normal `h` likewise) leaves the editor for the
+  main text exactly as it was when focus entered the
+  editor. Snapshot
   files are read-only `SNAPSHOT-<16HEX>`, no extension. `M` opens the generated
   `index.md` (newest-updated first, source-missing marked).
   Pinned sidenotes fall back to tooltips while the panel is
   open.
 - EXPLORE tab: a virtual explorer over the filesystem (directory
-  tree from the current document's directory, `All Markdown`
-  collection, previewable files only by default with unsupported
+  tree from the current document's directory, previewable
+  files only by default with unsupported
   hidden behind a count/`u` toggle, `/` filter, `?` recursive
   filename search, `s` sort, `.` hidden) and, when a Joplin Data
   API token is configured (`joplin_api_url` + `joplin_token_file`

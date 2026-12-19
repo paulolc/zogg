@@ -282,6 +282,10 @@ type sourceSegment struct {
 	// borderless marks a layout table's segment (v2.9.10):
 	// box characters render as spaces, same spacing.
 	borderless bool
+	// emptyHeader marks a table whose header cells are
+	// all empty (v2.13.4): the rendered header row and
+	// its separator are dropped, first data row first.
+	emptyHeader bool
 }
 
 // splitRenderSegments splits markdown into segments at fenced code blocks
@@ -516,6 +520,43 @@ func borderlessTableText(s string) string {
 	}, s)
 }
 
+// dropEmptyTableHeader removes an empty header row and
+// its separator from a rendered table (v2.13.4): the
+// lines between the top border (first line carrying a
+// horizontal rule) and the header separator (the next
+// such line), separator included. The top border stays,
+// so a framed table keeps its frame and a borderless one
+// keeps its blank spacing row. Returns the new output,
+// how many lines dropped, and the separator's original
+// line index (link fragments below it shift up).
+func dropEmptyTableHeader(out string) (string, int, int) {
+	lines := strings.Split(out, "\n")
+	plain := strings.Split(buildPlainMap(out).plain, "\n")
+	rule := func(i int) bool {
+		return i < len(plain) &&
+			(strings.Contains(plain[i], "─") ||
+				strings.Contains(plain[i], "━"))
+	}
+	top := -1
+	for i := range lines {
+		if rule(i) {
+			top = i
+			break
+		}
+	}
+	if top < 0 {
+		return out, 0, -1
+	}
+	for sep := top + 1; sep < len(lines); sep++ {
+		if rule(sep) {
+			kept := append(append([]string{}, lines[:top+1]...),
+				lines[sep+1:]...)
+			return strings.Join(kept, "\n"), sep - top, sep
+		}
+	}
+	return out, 0, -1
+}
+
 func renderWithSegments(
 	newRenderer segmentRenderer,
 	markdown string,
@@ -545,11 +586,12 @@ func renderWithSegments(
 	// text body and extending right only (v2.4.8).
 	lines := strings.Split(markdown, "\n")
 	segs = expandBorderlessTableSegments(segs, lines)
+	segs = expandEmptyHeaderTableSegments(segs, lines)
 	segs = expandWideTableSegments(segs, lines,
 		findWideTables(lines, a, width, termWidth, margin, docMargin),
 		width, termWidth, margin, docMargin)
 	single := len(segs) == 1 && !segs[0].code && segs[0].tableWidth == 0 &&
-		!segs[0].borderless &&
+		!segs[0].borderless && !segs[0].emptyHeader &&
 		(segs[0].heading || segs[0].indent == 0)
 	if single {
 		seg := segs[0]
@@ -618,6 +660,10 @@ func renderWithSegments(
 		if err != nil {
 			return "", nil, nil, fmt.Errorf("error rendering markdown: %w", err)
 		}
+		droppedHeader, headerSepLine := 0, -1
+		if seg.emptyHeader {
+			out, droppedHeader, headerSepLine = dropEmptyTableHeader(out)
+		}
 		lead := leadingBlankLines(out)
 		trimmed := trimBlankLines(out)
 		if seg.borderless {
@@ -651,6 +697,9 @@ func renderWithSegments(
 		for _, l := range links {
 			frags := make([]glamour.LinkFragment, 0, len(l.Fragments))
 			for _, f := range l.Fragments {
+				if droppedHeader > 0 && f.Line > headerSepLine {
+					f.Line -= droppedHeader
+				}
 				f.Line += line - lead
 				if fragIndent != 0 {
 					f.Start += fragIndent

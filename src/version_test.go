@@ -6,11 +6,11 @@ import (
 )
 
 // TestVersionSourceDefault checks that a build from source reports
-// zogg 2.13.0 (release tooling may still override the value via
+// zogg 2.13.4 (release tooling may still override the value via
 // ldflags, which does not affect this source default).
 func TestVersionSourceDefault(t *testing.T) {
-	if Version != "2.13.3" {
-		t.Errorf("Version = %q, want \"2.13.0\"", Version)
+	if Version != "2.13.4" {
+		t.Errorf("Version = %q, want \"2.13.4\"", Version)
 	}
 	// The report carries the fork's name, not cobra's command name,
 	// and renders the version through the template placeholder.

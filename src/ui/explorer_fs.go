@@ -229,15 +229,9 @@ func listExploreDir(cfg Config, n *exploreNode, sortMode string, showHidden, sho
 	// semantics did not work, and for now there is no
 	// going up beyond the provided root — the Files
 	// root (and each named root) is the top of its tree.
-	// All Markdown virtual collection at a Files root.
-	if n.kind == exploreRoot {
-		nodes = append(nodes, &exploreNode{
-			id: n.id + ":all-markdown", provider: "files",
-			kind: exploreCollection, label: "All Markdown",
-			detail: "recursive", path: dir, rootPath: root,
-			context: "Files/All Markdown", expandable: true,
-		})
-	}
+	// No All Markdown virtual collection either
+	// (v2.13.4, Paulo, reversing the B33 design point):
+	// the tree and ? recursive filename search remain.
 
 	canonDir, _ := filepath.EvalSymlinks(dir)
 	ancestors := append(append([]string(nil), n.ancestors...), canonDir)
@@ -322,16 +316,6 @@ func listExploreDir(cfg Config, n *exploreNode, sortMode string, showHidden, sho
 		nodes = append(nodes, node)
 	}
 	sortExploreFiles(nodes, sortMode)
-	// Keep All Markdown first regardless of sort.
-	var head, rest []*exploreNode
-	for _, x := range nodes {
-		if x.label == "All Markdown" {
-			head = append(head, x)
-		} else {
-			rest = append(rest, x)
-		}
-	}
-	nodes = append(head, rest...)
 	if hiddenCount > 0 || unsupportedCount > 0 {
 		var parts []string
 		if unsupportedCount > 0 {
@@ -346,61 +330,6 @@ func listExploreDir(cfg Config, n *exploreNode, sortMode string, showHidden, sho
 		})
 	}
 	return nodes, nil
-}
-
-func listAllMarkdown(cfg Config, n *exploreNode, showHidden bool) ([]*exploreNode, error) {
-	root := n.path
-	var nodes []*exploreNode
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if d != nil && d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if p == root {
-			return nil
-		}
-		name := d.Name()
-		if strings.HasPrefix(name, ".") && !showHidden {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if cfg.ShellMode && !cfg.servedPath(p) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			return nil
-		}
-		ext := strings.ToLower(filepath.Ext(name))
-		if ext != ".md" && ext != ".markdown" && ext != ".mdown" && ext != ".mkd" && ext != ".mkdn" {
-			return nil
-		}
-		rel, _ := filepath.Rel(root, p)
-		var updated int64
-		if info, err := d.Info(); err == nil {
-			updated = info.ModTime().UnixMilli()
-		}
-		nodes = append(nodes, &exploreNode{
-			id: "files:" + p, provider: "files", kind: exploreFile,
-			label: name, detail: filepath.Dir(rel), path: p,
-			rootPath: n.rootPath, updated: updated,
-			context: "Files/All Markdown",
-		})
-		if len(nodes) >= 5000 {
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	sort.SliceStable(nodes, func(i, j int) bool {
-		return strings.ToLower(nodes[i].path) < strings.ToLower(nodes[j].path)
-	})
-	return nodes, err
 }
 
 func searchFileNodes(cfg Config, root, query string, showHidden bool) ([]*exploreNode, error) {
@@ -547,9 +476,6 @@ func humanSize(n int64) string {
 func loadExploreChildren(cfg Config, n *exploreNode, sortFiles, sortJoplin string, showHidden, showUnsupported bool) ([]*exploreNode, error) {
 	if n.provider == "joplin" {
 		return loadJoplinChildren(cfg, n, sortJoplin)
-	}
-	if n.kind == exploreCollection && strings.HasSuffix(n.id, ":all-markdown") {
-		return listAllMarkdown(cfg, n, showHidden)
 	}
 	return listExploreDir(cfg, n, sortFiles, showHidden, showUnsupported)
 }

@@ -220,6 +220,11 @@ type commonModel struct {
 	// from the state file (design B2, persist_folds).
 	persistedFolds map[string]map[string]bool
 
+	// scrollPositions is the per-document scroll memory
+	// (v2.13.4), loaded from and saved with the session
+	// state; RAM-only under session_persistence: memory.
+	scrollPositions map[string]int
+
 	// notesWidth / notesCollapsed are the notes panel's
 	// remembered geometry (design B38), loaded from the
 	// state file for the pager's initial panel state.
@@ -348,6 +353,7 @@ func newModel(cfg Config, content string) tea.Model {
 		styles:           newStyles(true),
 		openHistory:      loadOpenHistory(cfg),
 		persistedFolds:   loadPersistedFolds(cfg),
+		scrollPositions:  loadScrollPositions(cfg),
 		notesWidth:       notesWidth,
 		notesWidthManual: notesWidthManual,
 		notesCollapsed:   notesCollapsed,
@@ -444,6 +450,22 @@ func newModel(cfg Config, content string) tea.Model {
 		}
 	}
 
+	// A local file argument with a fragment (v2.13.4):
+	// the document identity is the bare path, the
+	// fragment jumps on first render and overrides the
+	// remembered scroll position.
+	if path != "" {
+		if _, err := os.Stat(path); err != nil {
+			if i := strings.LastIndex(path, "#"); i > 0 {
+				if info, err := os.Stat(path[:i]); err == nil &&
+					!info.IsDir() {
+					m.pager.pendingAnchor = path[i+1:]
+					m.pager.pendingAnchorPath = path[:i]
+					path = path[:i]
+				}
+			}
+		}
+	}
 	if path == "" && cfg.ShellMode {
 		path = cfg.ShellStartPath()
 	}

@@ -31,7 +31,7 @@ var (
 	// Version as provided by goreleaser; the source default identifies a
 	// build from source as zogg 2.9.9 (semantic versioning — release
 	// tooling may override this via ldflags).
-	Version = "2.13.3"
+	Version = "2.13.4"
 	// CommitSHA as provided by goreleaser.
 	CommitSHA = ""
 
@@ -338,6 +338,24 @@ func execute(cmd *cobra.Command, args []string) error {
 				return runTUI(args[0], "")
 			}
 			return fmt.Errorf("cannot print a URL argument: %s (open it in the pager instead)", args[0])
+		}
+		// A local file with a fragment (v2.13.4):
+		// zogg book.html#id13 opens the file and jumps
+		// to the anchor, as a URL argument does. Only
+		// when the bare path is not itself a file, so
+		// filenames containing # still open.
+		if _, err := os.Stat(args[0]); err != nil {
+			if i := strings.LastIndex(args[0], "#"); i > 0 {
+				if info, err := os.Stat(args[0][:i]); err == nil &&
+					!info.IsDir() && !pager &&
+					term.IsTerminal(int(os.Stdout.Fd())) &&
+					term.IsTerminal(int(os.Stdin.Fd())) {
+					p, err := filepath.Abs(args[0][:i])
+					if err == nil {
+						return runTUI(p+args[0][i:], "")
+					}
+				}
+			}
 		}
 		// Validate that the argument is a directory. If it's not treat it as
 		// an argument to the non-TUI version of Glow (via fallthrough).

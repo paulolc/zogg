@@ -111,7 +111,7 @@ func TestNoCache2910(t *testing.T) {
 	}
 	entries, _ := filepath.Glob(filepath.Join(dir, "*"))
 	if len(entries) != 0 {
-		if _, err := os.Stat(filepath.Join(dir, "v2")); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, "v3")); err == nil {
 			t.Error("no-cache wrote cache files")
 		}
 	}

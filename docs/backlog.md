@@ -20,14 +20,14 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. The Dec 19, 2026 docnote quirks — Info
-  collapses from the frame title (inner Info title line
-  removed), Down exits a wrapped passage reference,
-  editor status-bar Esc hint replacing b/f and ? Help,
-  unselected reference formatted as a resting hyperlink,
-  exact-passage highlight down to one character, and
-  sidepanel exit focusing the main text — shipped in
-  v2.13.3.)
+- (Empty. The Dec 19, 2026 eight quirks — All Markdown
+  collection removed, per-document scroll memory, Left
+  at the docnote editor's left edge leaves to the main
+  text at its entry place, panel frame title truncates
+  with …, empty-note placeholder `...`, `<table>`
+  anchors survive conversion, no empty table header
+  row, borderless HTML tables by default — shipped in
+  v2.13.4.)
 
 ## Contents
 
@@ -394,8 +394,10 @@ document's directory, or the start directory when there is
 no document. Personal mode may navigate upward to the
 filesystem root; shell mode is confined to `shell_root`
 by canonical path, so symlinks cannot escape it. The
-tree is the default; the current flat recursive Markdown
-listing survives as an `All Markdown` virtual collection.
+tree is the default; the flat recursive Markdown listing
+survived as an `All Markdown` virtual collection until
+v2.13.4, when Paulo removed it — the tree and `?`
+recursive filename search remain.
 Show directories plus supported/previewable files only by
 default: Markdown, HTML/XHTML, plain text/code/config/
 data text, and images, detected by extension first and

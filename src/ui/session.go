@@ -69,6 +69,12 @@ type sessionState struct {
 	// Folds is the persisted fold state per document
 	// (design B2, persist_folds), keyed by document path.
 	Folds map[string]map[string]bool `json:"folds,omitempty"`
+	// Scroll is the remembered scroll position per
+	// document (v2.13.4), keyed by document identity
+	// (normalised URL, absolute path, Joplin URI):
+	// reopening a document restores where the reader
+	// left it, whatever route reopened it.
+	Scroll map[string]int `json:"scroll,omitempty"`
 	// NotesWidth / NotesCollapsed are the notes panel's
 	// remembered geometry (design B38). Collapsed is a
 	// pointer so "never set" (collapsed, the first-run
@@ -181,6 +187,7 @@ func (m *pagerModel) saveSession() {
 	collapsed := !m.notes.rememberedOpen
 	s := sessionState{Version: sessionVersion, Index: m.histIdx,
 		OpenHistory:    m.common.openHistory,
+		Scroll:         m.common.scrollPositions,
 		NotesCollapsed: &collapsed,
 		NavWidth:       m.navWidth,
 		SortFiles:      m.explore.sortFiles,
@@ -352,4 +359,23 @@ func loadNavState(cfg Config) (width int, sortFiles, sortJoplin string) {
 		sortJoplin = s.SortJoplin
 	}
 	return s.NavWidth, sortFiles, sortJoplin
+}
+
+// loadScrollPositions reads the per-document scroll
+// positions (v2.13.4) from the session state file.
+// Memory persistence (design B21) reads nothing: the
+// anonymous shell's positions live in RAM only.
+func loadScrollPositions(cfg Config) map[string]int {
+	if cfg.sessionPersistence() == "memory" || cfg.StateFile == "" {
+		return nil
+	}
+	data, err := os.ReadFile(cfg.StateFile)
+	if err != nil {
+		return nil
+	}
+	var s sessionState
+	if err := json.Unmarshal(data, &s); err != nil {
+		return nil
+	}
+	return s.Scroll
 }

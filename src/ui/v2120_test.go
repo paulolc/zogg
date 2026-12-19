@@ -328,12 +328,12 @@ func TestExploreFilesystemListing(t *testing.T) {
 	for _, c := range children {
 		labels[c.label] = c
 	}
-	for _, want := range []string{"All Markdown", "a.md", "b.txt", "Makefile", "pic.png", "sub", "broken.md"} {
+	for _, want := range []string{"a.md", "b.txt", "Makefile", "pic.png", "sub", "broken.md"} {
 		if labels[want] == nil {
 			t.Errorf("missing %q in %v", want, labels)
 		}
 	}
-	for _, unwanted := range []string{"c.bin", ".hidden.md", "ignored.md"} {
+	for _, unwanted := range []string{"c.bin", ".hidden.md", "ignored.md", "All Markdown"} {
 		if labels[unwanted] != nil {
 			t.Errorf("unsupported/hidden/ignored %q listed by default", unwanted)
 		}
@@ -364,24 +364,8 @@ func TestExploreFilesystemListing(t *testing.T) {
 	if !labels["ignored.md"].ignored {
 		t.Error("ignored.md not marked ignored")
 	}
-	// All Markdown is recursive.
-	all := &exploreNode{id: root.id + ":all-markdown", provider: "files",
-		kind: exploreCollection, label: "All Markdown", path: dir, rootPath: dir}
-	nodes, err := listAllMarkdown(Config{}, all, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	foundDeep := false
-	for _, n := range nodes {
-		if n.label == "deep.md" {
-			foundDeep = true
-		}
-	}
-	if !foundDeep {
-		t.Error("All Markdown missed sub/deep.md")
-	}
 	// Filename search.
-	nodes, err = searchFileNodes(Config{}, dir, "deep", false)
+	nodes, err := searchFileNodes(Config{}, dir, "deep", false)
 	if err != nil || len(nodes) != 1 {
 		t.Errorf("search deep: %v %v", nodes, err)
 	}

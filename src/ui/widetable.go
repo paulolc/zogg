@@ -204,14 +204,15 @@ func expandWideTableSegments(segs []sourceSegment, lines []string, tables []wide
 			}
 			flush(t.lo - 1)
 			out = append(out, sourceSegment{
-				indent:     seg.indent,
-				text:       strings.Join(lines[t.lo:t.hi+1], "\n"),
-				lo:         t.lo,
-				hi:         t.hi,
-				tableWidth: t.width,
-				borderless: seg.borderless,
-				shift:      seg.indent,
-				hasShift:   true,
+				indent:      seg.indent,
+				text:        strings.Join(lines[t.lo:t.hi+1], "\n"),
+				lo:          t.lo,
+				hi:          t.hi,
+				tableWidth:  t.width,
+				borderless:  seg.borderless,
+				emptyHeader: seg.emptyHeader,
+				shift:       seg.indent,
+				hasShift:    true,
 			})
 			lo = t.hi + 1
 		}
@@ -292,7 +293,13 @@ func expandBorderlessTableSegments(segs []sourceSegment, lines []string) []sourc
 			}
 			j := i + 1
 			for j <= seg.hi && j < len(lines) &&
-				strings.TrimSpace(lines[j]) == "" {
+				(strings.TrimSpace(lines[j]) == "" ||
+					strings.TrimSpace(anchorMarkerStripRe.ReplaceAllString(
+						lines[j], "")) == "") {
+				// Blank lines and anchor-marker lines may
+				// sit between the borderless marker and
+				// its table (a footnote table's anchor,
+				// v2.13.4).
 				j++
 			}
 			if j > seg.hi || j >= len(lines) ||
@@ -312,6 +319,87 @@ func expandBorderlessTableSegments(segs []sourceSegment, lines []string) []sourc
 				lo:         i,
 				hi:         hi,
 				borderless: true,
+			})
+			lo = hi + 1
+			i = hi
+		}
+		flush(seg.hi)
+	}
+	return out
+}
+
+// emptyHeaderTableAt reports whether lines[i] opens a
+// GFM table whose header cells are all empty, and the
+// table's last line (v2.13.4).
+func emptyHeaderTableAt(lines []string, i int) (int, bool) {
+	if i+1 >= len(lines) {
+		return 0, false
+	}
+	header, ok := splitTableRow(lines[i])
+	if !ok || len(header) == 0 {
+		return 0, false
+	}
+	for _, cell := range header {
+		if plainCellText(cell) != "" {
+			return 0, false
+		}
+	}
+	delim, ok := splitTableRow(lines[i+1])
+	if !ok || len(delim) != len(header) || !isDelimiterRow(delim) {
+		return 0, false
+	}
+	hi := i + 1
+	for hi+1 < len(lines) && strings.TrimSpace(lines[hi+1]) != "" &&
+		strings.Contains(lines[hi+1], "|") {
+		hi++
+	}
+	return hi, true
+}
+
+// expandEmptyHeaderTableSegments splits prose segments
+// around tables with an all-empty header row, flagging
+// each so the render drops the header row and separator
+// (v2.13.4) — converted HTML tables without <th> arrive
+// with a generated empty header, and it must not render.
+// A borderless segment whose table qualifies is flagged
+// in place.
+func expandEmptyHeaderTableSegments(segs []sourceSegment, lines []string) []sourceSegment {
+	var out []sourceSegment
+	for _, seg := range segs {
+		if seg.code {
+			out = append(out, seg)
+			continue
+		}
+		if seg.borderless {
+			if _, ok := emptyHeaderTableAt(strings.Split(seg.text, "\n"), 0); ok {
+				seg.emptyHeader = true
+			}
+			out = append(out, seg)
+			continue
+		}
+		lo := seg.lo
+		flush := func(hi int) {
+			if hi < lo {
+				return
+			}
+			sub := seg
+			sub.lo, sub.hi = lo, hi
+			sub.text = strings.Join(lines[lo:hi+1], "\n")
+			sub.heading = seg.heading && lo == seg.lo
+			out = append(out, sub)
+		}
+		for i := seg.lo; i <= seg.hi && i < len(lines); i++ {
+			hi, ok := emptyHeaderTableAt(lines, i)
+			if !ok || hi > seg.hi {
+				continue
+			}
+			flush(i - 1)
+			out = append(out, sourceSegment{
+				indent:      seg.indent,
+				text:        strings.Join(lines[i:hi+1], "\n"),
+				lo:          i,
+				hi:          hi,
+				emptyHeader: true,
 			})
 			lo = hi + 1
 			i = hi

@@ -68,7 +68,9 @@ func TestAtomEditor2131(t *testing.T) {
 	if m.refHighlight != nil || m.viewport.YOffset() != yoff0 {
 		t.Fatal("atom select scrolled/highlighted")
 	}
-	// Right steps over it as one character; Left reselects.
+	// Right steps over it as one character. Left from
+	// the below line's left edge leaves the editor for
+	// the main text (v2.13.4, superseding reselect).
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyRight})
 	if _, ok := m.notes.atomSelected(); ok {
 		t.Error("right did not step over atom")
@@ -77,9 +79,11 @@ func TestAtomEditor2131(t *testing.T) {
 		t.Errorf("right landed at %d, want below line", m.notes.cursor)
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyLeft})
-	if _, ok := m.notes.atomSelected(); !ok {
-		t.Error("left did not reselect atom")
+	if m.notesFocused() {
+		t.Error("left at left edge did not leave editor")
 	}
+	m.notes.sidebar.focused = true
+	m.notes.cursor = editorAtoms(m.notes.editor.Value())[0].start
 	// Typing beside it never enters or deletes it.
 	m = typeNotesKeys(m, "x")
 	if !strings.Contains(m.notes.editor.Value(), "#:~:text=") ||
@@ -281,12 +285,14 @@ func TestDocnoteTitleInfoBottom2131(t *testing.T) {
 	if !strings.Contains(status, dir) && !strings.Contains(status, "…") {
 		t.Errorf("bottom bar lacks docnote path: %q", status)
 	}
-	// Expand Info: cursor to beginning, Left onto the
-	// unit, Enter expands; all five fields present.
+	// Expand Info: cursor to beginning, Up onto the
+	// frame-title unit, Enter expands; all five fields
+	// present. (Left from buffer start leaves the
+	// editor since v2.13.4.)
 	m.notes.cursor = 0
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if !m.notes.infoSelected {
-		t.Fatal("left from buffer start did not select Info")
+		t.Fatal("up from buffer start did not select Info")
 	}
 	m, _ = m.update(kEnter)
 	if !m.notes.infoExpanded {

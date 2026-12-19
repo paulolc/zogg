@@ -150,6 +150,12 @@ type notesPanel struct {
 	// into a selected reference atom, restored when Down
 	// exits it to the next line (v2.13.3).
 	atomGoalCol int
+	// bodyReturn is the main text's place — scroll,
+	// selection, pan — captured when focus entered the
+	// editor, restored when Left at the editor's left
+	// edge leaves back to the text (v2.13.4).
+	returnYoff, returnSel, returnHoff int
+	hasReturn                         bool
 
 	declined map[string]bool
 	// reattach is the orphaned note awaiting the reader's
@@ -187,7 +193,7 @@ func (np *notesPanel) ensureEditor() {
 	ta := textarea.New()
 	ta.Prompt = ""
 	ta.ShowLineNumbers = false
-	ta.Placeholder = "Notes…"
+	ta.Placeholder = "..."
 	ta.MaxHeight = 100000
 	ta.MaxWidth = 0
 	ta.CharLimit = 0
@@ -286,6 +292,58 @@ func (m *pagerModel) focusBody() {
 		m.notes.ensureEditor()
 		m.notes.editor.Blur()
 	}
+}
+
+// focusNotesEditor focuses the docnote editor, capturing
+// the main text's place on the transition in (v2.13.4)
+// so Left at the editor's left edge can return there.
+func (m *pagerModel) focusNotesEditor() tea.Cmd {
+	np := &m.notes
+	if !np.sidebar.focused {
+		np.returnYoff = m.viewport.YOffset()
+		np.returnSel = m.selIdx
+		np.returnHoff = m.hoff
+		np.hasReturn = true
+	}
+	np.sidebar.focused = true
+	np.ensureEditor()
+	np.syncEditorSize(m)
+	return np.editor.Focus()
+}
+
+// leaveEditorToBody returns focus to the main text,
+// panel open. With restore, the text goes back to the
+// place it held when focus entered the editor
+// (v2.13.4, Left at the left edge); Esc leaves the
+// text where it currently stands.
+func (m *pagerModel) leaveEditorToBody(restore bool) {
+	np := &m.notes
+	m.flushNotes()
+	np.selActive = false
+	if restore && np.hasReturn {
+		m.selIdx = np.returnSel
+		if m.selIdx >= len(m.links) {
+			m.selIdx = -1
+		}
+		m.hoff = np.returnHoff
+		m.clampHoff()
+		m.refreshContent()
+		m.viewport.SetYOffset(np.returnYoff)
+		m.syncTocPanel()
+	}
+	m.focusBody()
+}
+
+// editorAtLeftEdge reports the editor cursor standing
+// at the visual left edge (v2.13.4): column 0 of its
+// display row, the frame-title unit, or a selected
+// reference atom (which occupies its whole line).
+func (m *pagerModel) editorAtLeftEdge() bool {
+	if m.notes.infoSelected {
+		return true
+	}
+	_, col := m.notes.cursorRowCol(m)
+	return col == 0
 }
 
 // documentIdentity resolves the current document's notes
@@ -549,7 +607,6 @@ func (m *pagerModel) openNotesPanel() tea.Cmd {
 	np := &m.notes
 	wasOpen := np.sidebar.open
 	np.sidebar.open = true
-	np.sidebar.focused = true
 	np.explicitOpen = true
 	np.rememberedOpen = true
 	if !wasOpen && m.notesVimKeys() {
@@ -561,9 +618,7 @@ func (m *pagerModel) openNotesPanel() tea.Cmd {
 			np.vimMode = vimNormal
 		}
 	}
-	np.ensureEditor()
-	np.syncEditorSize(m)
-	focus := np.editor.Focus()
+	focus := m.focusNotesEditor()
 	m.saveSession()
 	if !wasOpen && m.notesReservedWidth() > 0 {
 		return tea.Batch(focus, m.rerenderForNotes())
@@ -833,11 +888,51 @@ func (m pagerModel) docnoteFrameTitle(inner int) string {
 	if m.notes.infoExpanded {
 		arrow = "▾"
 	}
-	title := "─ " + arrow + " DOCNOTE: " + m.notes.title + " "
-	if runewidth.StringWidth(title) > inner {
-		title = cellSlice(title, 0, max(inner-1, 0)) + "…"
+	// The title is one line, always (v2.13.4): control
+	// characters and tabs from a heading or frontmatter
+	// title collapse to spaces — a tab measures zero
+	// cells here but advances in the terminal, wrapping
+	// the frame top and breaking the corners.
+	docTitle := strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, m.notes.title)
+	docTitle = strings.Join(strings.Fields(docTitle), " ")
+	prefix := "─ " + arrow + " DOCNOTE: "
+	title := prefix + docTitle + " "
+	// ▸/▾ and … measure one cell in runewidth but two
+	// in Windows Terminal; budget them wide so the
+	// frame top stays one line there too. The prefix is
+	// preserved, the title absorbs the truncation.
+	if frameTitleWidth(title) > inner {
+		budget := inner - frameTitleWidth(prefix) - 2 // "…"
+		if budget < 0 {
+			title = cellSlice(prefix, 0, max(inner-2, 0)) + "…"
+		} else {
+			cut := cellSlice(docTitle, 0, budget)
+			for cut != "" && frameTitleWidth(prefix+cut+"…") > inner {
+				r := []rune(cut)
+				cut = string(r[:len(r)-1])
+			}
+			title = prefix + cut + "…"
+		}
 	}
 	return title
+}
+
+// frameTitleWidth measures a frame-title segment with
+// ▸/▾/… counted two cells wide (v2.13.4, Windows
+// Terminal renders them wide; runewidth counts one).
+func frameTitleWidth(s string) int {
+	w := runewidth.StringWidth(s)
+	for _, r := range s {
+		if r == '▸' || r == '▾' || r == '…' {
+			w++
+		}
+	}
+	return w
 }
 
 // notesPanelRow renders one panel row: top border with
@@ -850,7 +945,7 @@ func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 	switch {
 	case r == 0:
 		title := m.docnoteFrameTitle(inner)
-		dashes := max(inner-runewidth.StringWidth(title), 0)
+		dashes := max(inner-frameTitleWidth(title), 0)
 		if m.notes.infoSelected && m.notes.sidebar.focused {
 			// The frame title is the selected unit
 			// (v2.13.3): reverse video over the arrow
@@ -994,10 +1089,7 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 		// border is inert.
 		titleW := runewidth.StringWidth(m.docnoteFrameTitle(max(w-2, 0)))
 		if x > x0 && x < x0+1+titleW {
-			np.sidebar.focused = true
-			np.ensureEditor()
-			np.syncEditorSize(m)
-			_ = np.editor.Focus()
+			_ = m.focusNotesEditor()
 			np.infoSelected = true
 			np.selActive = false
 			np.infoExpanded = !np.infoExpanded
@@ -1039,10 +1131,7 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 	inner := max(m.notesPanelWidth()-4, 1)
 	rows := m.editorRows(inner)
 	if row >= 0 && row < len(rows) && rows[row].info {
-		np.sidebar.focused = true
-		np.ensureEditor()
-		np.syncEditorSize(m)
-		_ = np.editor.Focus()
+		_ = m.focusNotesEditor()
 		np.infoSelected = true
 		np.selActive = false
 		np.ensureCursorVisible(m)
@@ -1055,10 +1144,7 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 		if !np.sidebar.focused || wasSelected {
 			return m.followDocRef(a.ref), true
 		}
-		np.sidebar.focused = true
-		np.ensureEditor()
-		np.syncEditorSize(m)
-		_ = np.editor.Focus()
+		_ = m.focusNotesEditor()
 		np.infoSelected = false
 		np.selActive = false
 		np.cursor = a.start
@@ -1068,10 +1154,7 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 		// highlight until Enter or a follow click.
 		return nil, true
 	}
-	np.sidebar.focused = true
-	np.ensureEditor()
-	np.syncEditorSize(m)
-	_ = np.editor.Focus()
+	_ = m.focusNotesEditor()
 	m.notesClickPlaceCursor(x-x0-2, y-y0-1)
 	m.clearRefHighlightIfDeselected()
 	return m.armPendingFromSelection(), true

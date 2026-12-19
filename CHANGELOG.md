@@ -8,6 +8,49 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.13.4 — 2026-12-19
+
+- Eight quirks (patch queue, Paulo's readings): the
+  `All Markdown` virtual collection is removed from the
+  Explorer Files root (reversing a B33 design point; the
+  tree and `?` recursive filename search remain).
+  Scroll position is remembered per document — saved as
+  the reader scrolls and when leaving, keyed by document
+  identity (URL/path/Joplin note), persisted across
+  sessions, restored on reopening by any route
+  (history, Explorer, Open dialog, command line,
+  relaunch); an explicit anchor/fragment target or a
+  passage-reference follow overrides it, a history stop
+  keeps its own position, and the anonymous shell
+  remembers session-only. In the docnote editor, Left
+  at the leftmost edge (Vim insert Left, Vim normal `h`)
+  leaves the editor for the main text exactly as it was
+  when focus entered — scroll, selection, walk
+  position — instead of wrapping to the previous line's
+  end; this supersedes Left reselecting a reference
+  atom above and Left selecting the Info unit from the
+  buffer start (Up still selects it). The docnote panel
+  frame title truncates with `…` to the panel width —
+  one line, corners intact at any width including
+  drag-resize, `▸/▾ DOCNOTE:` prefix preserved, title
+  absorbing the cut, control characters collapsed, and
+  `▸/▾/…` budgeted at the two cells Windows Terminal
+  gives them. An empty note shows `...` instead of
+  `Notes…` (display only, never stored). HTML
+  conversion: anchors attached to `<table>` tags (the
+  Gutenberg footnote tables) survive, so `#anchor`
+  links jump to the table; a table whose header cells
+  are all empty renders with no header row and no
+  header separator, first data row first; HTML tables
+  render borderless unless explicitly bordered — no
+  border attribute, `border="0"` and no CSS border
+  styling all count as borderless, only a positive
+  border attribute, visible inline border styling or a
+  wikitable/infobox class earns the frame, and native
+  Markdown tables keep theirs. The web cache moves to
+  a `v3` segment so pages converted before these fixes
+  are refetched rather than served stale.
+
 ## v2.13.3 — 2026-12-19
 
 - Docnote quirks (patch queue, Paulo's readings): the Info

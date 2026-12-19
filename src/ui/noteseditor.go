@@ -790,6 +790,15 @@ func (m *pagerModel) notesTypingKey(msg tea.KeyPressMsg, vimInsert bool) (tea.Cm
 		m.notesMoveCursor(wordForwardOffset(runes, np.cursor), true)
 		return nil, true
 	case "left", "ctrl+b":
+		if key == "left" && m.editorAtLeftEdge() {
+			// Left at the leftmost edge leaves the
+			// editor for the main text, back at the
+			// place it held when focus entered
+			// (v2.13.4) — no wrap to the previous
+			// line's end. Ctrl+B keeps the old motion.
+			m.leaveEditorToBody(true)
+			return nil, true
+		}
 		if np.infoSelected {
 			return nil, true
 		}
@@ -1238,6 +1247,17 @@ func (m *pagerModel) notesVimNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "k", "up":
 		m.notesMoveVisualRows(-1, false)
+		return nil
+	case "h", "left":
+		if m.editorAtLeftEdge() {
+			// h/Left at the leftmost edge leaves for
+			// the main text at its entry place
+			// (v2.13.4); an operator pending (dh)
+			// never reaches here.
+			m.leaveEditorToBody(true)
+			return nil
+		}
+		m.notesMoveCursor(np.cursor-1, false)
 		return nil
 	}
 	if target, _, ok := m.vimMotionTarget(key); ok {

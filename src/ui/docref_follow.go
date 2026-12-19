@@ -113,13 +113,15 @@ func (m *pagerModel) applyRefReturn() {
 	}
 	m.refReturn = nil
 	np.sidebar.open = rr.open
-	np.sidebar.focused = rr.focused && rr.open
 	np.cursor = clampOffset(rr.cursor, len(np.editorRunes()))
 	np.scroll = rr.scroll
-	if np.sidebar.focused {
-		np.ensureEditor()
-		_ = np.editor.Focus()
+	if rr.focused && rr.open {
+		// Refocus through the helper so the body place
+		// Left returns to is this document's (v2.13.4).
+		np.sidebar.focused = false
+		_ = m.focusNotesEditor()
 	} else {
+		np.sidebar.focused = false
 		np.editor.Blur()
 	}
 	np.ensureCursorVisible(m)

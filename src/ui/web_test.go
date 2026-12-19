@@ -262,7 +262,7 @@ func TestWebDiskCacheLayoutAndHits(t *testing.T) {
 	if res := loadRemoteDocument(cfg, cache, page, false); res.err != nil {
 		t.Fatalf("load failed: %v", res.err)
 	}
-	want := filepath.Join(cfg.WebCacheDir, "v2", host, "a", "b", "page.md")
+	want := filepath.Join(cfg.WebCacheDir, "v3", host, "a", "b", "page.md")
 	if _, err := os.Stat(want); err != nil {
 		t.Errorf("cache file missing at the wget-style path %q: %v", want, err)
 	}
@@ -276,14 +276,14 @@ func TestWebDiskCacheLayoutAndHits(t *testing.T) {
 	if res := loadRemoteDocument(cfg, cache, srv.URL+"/", false); res.err != nil {
 		t.Fatalf("directory load failed: %v", res.err)
 	}
-	if _, err := os.Stat(filepath.Join(cfg.WebCacheDir, "v2", host, "index.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(cfg.WebCacheDir, "v3", host, "index.md")); err != nil {
 		t.Errorf("directory URL did not take the index leaf: %v", err)
 	}
 
 	if res := loadRemoteDocument(cfg, cache, page+"?x=1&y=2", false); res.err != nil {
 		t.Fatalf("query load failed: %v", res.err)
 	}
-	entries, err := os.ReadDir(filepath.Join(cfg.WebCacheDir, "v2", host, "a", "b"))
+	entries, err := os.ReadDir(filepath.Join(cfg.WebCacheDir, "v3", host, "a", "b"))
 	if err != nil {
 		t.Fatal(err)
 	}

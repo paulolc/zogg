@@ -231,7 +231,8 @@ func TestFollowNoHistoryAndDeselect2132(t *testing.T) {
 	if m.refHighlight != nil {
 		t.Error("deselect did not clear highlight")
 	}
-	// Vim: j off the atom clears; k back onto it is silent.
+	// Vim: l off the atom clears; h at the left edge
+	// leaves the editor (v2.13.4).
 	m.common.cfg.NotesEditorKeys = "vim"
 	m.notes.vimMode = vimNormal
 	m.notes.cursor = atoms[0].start
@@ -246,8 +247,8 @@ func TestFollowNoHistoryAndDeselect2132(t *testing.T) {
 		t.Error("vim deselect did not clear highlight")
 	}
 	m = typeNotesKeys(m, "h")
-	if _, ok := m.notes.atomSelected(); !ok {
-		t.Error("vim k did not reselect atom")
+	if m.notesFocused() {
+		t.Error("vim h at left edge did not leave editor")
 	}
 	if m.refHighlight != nil {
 		t.Error("vim walk-in highlighted")

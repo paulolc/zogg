@@ -28,7 +28,7 @@ const (
 	exploreRoot exploreKind = iota
 	exploreDir
 	exploreFile
-	exploreCollection // virtual collection (All Markdown, Recent, …)
+	exploreCollection // virtual collection (Recent, Attachments, …)
 	exploreNotebook
 	exploreTag
 	exploreNote
@@ -994,7 +994,7 @@ func (m *pagerModel) advanceReveal() tea.Cmd {
 			return
 		}
 		// Prefer the real tree path over a virtual
-		// collection's copy (All Markdown/Results):
+		// collection's copy (Results/Attachments):
 		// reveal expands the directory chain.
 		if n.kind == exploreCollection {
 			return
