@@ -35,6 +35,15 @@ type zoggNoteMeta struct {
 
 var zoggMetaRe = regexp.MustCompile(`(?s)\n*<!-- zogg-note:v1 (\{.*?\}) -->\s*$`)
 
+// The snapshot reference (v2.12.2): Joplin associates a
+// resource with a note only when the body carries a
+// recognisable :/<id> link; the metadata ID alone left
+// the snapshot unlisted in the note's resources. The
+// link rides in an HTML comment so it never renders,
+// and parse strips it with the metadata.
+var zoggSnapshotRe = regexp.MustCompile(
+	`\n*<!-- zogg-snapshot: \[snapshot\]\(:/[^)]+\) -->\s*$`)
+
 func parseZoggNoteMetadata(body string) (*zoggNoteMeta, string) {
 	m := zoggMetaRe.FindStringSubmatchIndex(body)
 	if m == nil {
@@ -44,13 +53,19 @@ func parseZoggNoteMetadata(body string) (*zoggNoteMeta, string) {
 	if err := json.Unmarshal([]byte(body[m[2]:m[3]]), &meta); err != nil {
 		return nil, body
 	}
-	return &meta, strings.TrimRight(body[:m[0]], "\n")
+	user := strings.TrimRight(body[:m[0]], "\n")
+	user = strings.TrimRight(zoggSnapshotRe.ReplaceAllString(user, ""), "\n")
+	return &meta, user
 }
 
 func formatZoggNoteBody(userBody string, meta *zoggNoteMeta) string {
 	data, _ := json.Marshal(meta)
-	return strings.TrimRight(userBody, "\n") +
-		"\n\n<!-- zogg-note:v1 " + string(data) + " -->\n"
+	out := strings.TrimRight(userBody, "\n")
+	if meta.SnapshotID != "" {
+		out += "\n\n<!-- zogg-snapshot: [snapshot](:/" +
+			meta.SnapshotID + ") -->"
+	}
+	return out + "\n\n<!-- zogg-note:v1 " + string(data) + " -->\n"
 }
 
 func identityKindName(kind noteSourceKind) string {
@@ -274,7 +289,12 @@ func findZoggNote(ctx context.Context, cfg Config, client *joplinClient, id note
 			}
 		}
 	}
-	notes, err := client.search(ctx, "tag:zogg-note")
+	// Scan the Zogg/Notes folder and the tag endpoint
+	// directly (v2.12.2): tag:zogg-note search returned
+	// empty minutes after creation — search indexing
+	// lag must not hide a just-created note from lookup
+	// or cache rebuild.
+	notes, err := scanZoggNotes(ctx, client)
 	if err != nil {
 		return nil, err
 	}
@@ -311,6 +331,59 @@ func findZoggNote(ctx context.Context, cfg Config, client *joplinClient, id note
 		return found, nil
 	}
 	return &joplinNoteFound{}, nil
+}
+
+// scanZoggNotes lists zogg notes from the Zogg/Notes
+// folder and the zogg-note tag endpoint, bodies
+// included, deduplicated by note ID. Neither source
+// creates anything; a missing folder/tag scans empty.
+func scanZoggNotes(ctx context.Context, client *joplinClient) ([]joplinNote, error) {
+	seen := map[string]bool{}
+	var out []joplinNote
+	add := func(notes []joplinNote) {
+		for _, n := range notes {
+			if !seen[n.ID] {
+				seen[n.ID] = true
+				out = append(out, n)
+			}
+		}
+	}
+	folders, err := client.folders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var zoggID, notesID string
+	for _, f := range folders {
+		if f.ParentID == "" && f.Title == "Zogg" {
+			zoggID = f.ID
+		}
+	}
+	for _, f := range folders {
+		if f.ParentID == zoggID && zoggID != "" && f.Title == "Notes" {
+			notesID = f.ID
+		}
+	}
+	if notesID != "" {
+		notes, err := client.folderNotesWithBody(ctx, notesID)
+		if err != nil {
+			return nil, err
+		}
+		add(notes)
+	}
+	tags, err := client.tags(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tags {
+		if t.Title == "zogg-note" {
+			notes, err := client.tagNotesWithBody(ctx, t.ID)
+			if err != nil {
+				return nil, err
+			}
+			add(notes)
+		}
+	}
+	return out, nil
 }
 
 func kindFromName(name string) noteSourceKind {

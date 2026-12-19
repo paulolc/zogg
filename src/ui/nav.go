@@ -113,7 +113,8 @@ func (m *pagerModel) openHistoryTab() {
 	m.navFocus = navFocusHistory
 	m.tocOverride = tocOvrOpen
 	m.tocSel = len(m.hist) - 1 - m.histIdx
-	m.tocOffset = 0
+	m.navSelHistory = m.tocSel
+	m.navSelValid[navTabHistory] = true
 	m.clampNavOffset()
 	m.refreshContent()
 }
@@ -127,38 +128,103 @@ func (m *pagerModel) openExploreTab() tea.Cmd {
 		m.collapseTocPanel()
 		return nil
 	}
-	if m.navFocus == navFocusBody {
+	fromBody := m.navFocus == navFocusBody
+	if fromBody {
 		m.tocSavedSel = m.selIdx
 	}
 	m.selIdx = -1
-	return m.switchNavTab(navTabExplore)
+	cmd := m.switchNavTab(navTabExplore)
+	if fromBody {
+		// Returning from the body: reveal the current
+		// document in the tree (v2.12.2).
+		cmd = tea.Batch(cmd, m.revealCurrentInExplore())
+	}
+	return cmd
+}
+
+// saveNavSelection remembers the showing tab's walk
+// selection (v2.12.2): switching tabs keeps each tab's
+// selection instead of resetting it.
+func (m *pagerModel) saveNavSelection() {
+	if m.tocSel < 0 {
+		return
+	}
+	switch m.navTab {
+	case navTabHistory:
+		m.navSelHistory = m.tocSel
+	case navTabExplore:
+		if n := m.exploreSelected(); n != nil {
+			m.navSelExplore = n.id
+		} else {
+			return
+		}
+	default:
+		m.navSelContents = m.tocSel
+	}
+	m.navSelValid[m.navTab] = true
+}
+
+// restoreNavSelection lands the walk on the tab's
+// remembered selection; false when none is remembered
+// or it no longer exists.
+func (m *pagerModel) restoreNavSelection(tab navTabKind) bool {
+	if !m.navSelValid[tab] {
+		return false
+	}
+	switch tab {
+	case navTabHistory:
+		if m.navSelHistory >= 0 && m.navSelHistory < len(m.hist) {
+			m.tocSel = m.navSelHistory
+			return true
+		}
+	case navTabExplore:
+		for i, row := range m.explore.rows {
+			if row.id == m.navSelExplore {
+				m.tocSel = i
+				return true
+			}
+		}
+	default:
+		if m.navSelContents >= 0 && m.navSelContents < len(m.toc) {
+			m.tocSel = m.navSelContents
+			return true
+		}
+	}
+	return false
 }
 
 // switchNavTab switches tabs (Tab, [ ], tab clicks),
-// landing the walk on the tab's current entry. EXPLORE
-// builds its roots on first entry, hence the command.
+// landing the walk on the tab's remembered selection,
+// or its context entry (current stop/section) when
+// none is remembered (v2.12.2). EXPLORE builds its
+// roots on first entry, hence the command.
 func (m *pagerModel) switchNavTab(tab navTabKind) tea.Cmd {
+	m.saveNavSelection()
 	m.navTab = tab
 	m.tocOverride = tocOvrOpen
-	m.tocOffset = 0
 	var cmd tea.Cmd
 	switch tab {
 	case navTabHistory:
 		m.navFocus = navFocusHistory
-		m.tocSel = len(m.hist) - 1 - m.histIdx
+		if !m.restoreNavSelection(tab) {
+			m.tocSel = len(m.hist) - 1 - m.histIdx
+		}
 	case navTabExplore:
 		m.navFocus = navFocusExplore
 		cmd = m.ensureExplorer()
-		if m.tocSel < 0 || m.tocSel >= len(m.explore.rows) {
+		if !m.restoreNavSelection(tab) &&
+			(m.tocSel < 0 || m.tocSel >= len(m.explore.rows)) {
 			m.tocSel = 0
 		}
 	default:
 		m.navFocus = navFocusContents
-		idx := m.tocCursorEntry()
-		if idx < 0 {
-			idx = 0
+		if !m.restoreNavSelection(tab) {
+			idx := m.tocCursorEntry()
+			if idx < 0 {
+				idx = 0
+			}
+			m.tocSel = idx
 		}
-		m.tocSel = idx
 	}
 	if m.tocSel < 0 {
 		m.tocSel = 0
@@ -472,7 +538,20 @@ func (m pagerModel) navTabBoxRow(row, pw int) string {
 			cells[w] = '┴'
 		}
 		cells[0] = '├'
-		cells[navTabsWidth-1] = '┤'
+		// The rightmost tab's right wall: ┴ while the
+		// panel top border runs right from it (the wall
+		// ends at the junction; ┤ left a vertical stub
+		// below it — Paulo's corner screenshots,
+		// v2.12.1/v2.12.2). At exactly tab width the
+		// wall is the panel's own right border
+		// continuing down, so ┤ stands when TOC is
+		// closed; the showing-TOC case overwrites
+		// below either way.
+		if pw > navTabsWidth {
+			cells[navTabsWidth-1] = '┴'
+		} else {
+			cells[navTabsWidth-1] = '┤'
+		}
 		for t, kind := range kinds {
 			if m.navTab == kind {
 				if t == 0 {
@@ -609,9 +688,9 @@ func (m pagerModel) textColumnWidth() int {
 }
 
 // navButtonRects is the BACK/FORWARD geometry (v2.10.0,
-// correcting v2.9.9/v2.9.10): the pair is left-aligned at
-// the top-left edge of the screen, on its own row above
-// the navbar — never on the breadcrumb bar — BACK first,
+// correcting v2.9.9/v2.9.10; on the breadcrumb line
+// since v2.12.2): the pair is left-aligned at the
+// top-left edge of the screen, BACK first,
 // one blank cell, then FORWARD. Only the text inside
 // FORWARD is right-aligned within its button; the buttons
 // themselves never move right. The slots are stable: a
@@ -624,15 +703,36 @@ func (m pagerModel) navButtonRects() (backX, fwdX int) {
 }
 
 // navButtonsRowHeight is the row the BACK/FORWARD pair
-// takes at the very top of the frame (v2.10.0): present
-// exactly when a button shows, absent in source view
-// (where the buttons never showed), taken from the text
-// viewport like the breadcrumb bar's row.
+// takes at the very top of the frame: present exactly
+// when a button shows and no breadcrumb bar carries
+// them (v2.12.2), absent in source view (where the
+// buttons never showed), taken from the text viewport
+// like the breadcrumb bar's row.
 func (m *pagerModel) navButtonsRowHeight() int {
 	if m.sourceView || m.navButtonsWidth() == 0 {
 		return 0
 	}
+	// With the breadcrumb bar showing, the buttons
+	// stand on its line (v2.12.2) and take no row of
+	// their own; without it they keep their row.
+	if m.breadcrumbVisible() {
+		return 0
+	}
 	return 1
+}
+
+// navButtonsRight is the first cell past the shown
+// BACK/FORWARD pair (0 when neither shows): the
+// breadcrumb chain starts no further left than this.
+func (m pagerModel) navButtonsRight() int {
+	if m.navButtonsWidth() == 0 {
+		return 0
+	}
+	backX, fwdX := m.navButtonRects()
+	if m.forwardAvailable() {
+		return fwdX + navButtonWidth
+	}
+	return backX + navButtonWidth
 }
 
 // topChromeHeight is every frozen row above the text

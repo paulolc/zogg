@@ -293,10 +293,14 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 	// The nearest segment carries its heading's indentation
 	// relative to the text column (v2.2.0), so it sits where
 	// the heading sat; ancestors follow it.
-	// The BACK/FORWARD pair stands on its own row above
-	// the navbar (v2.10.0), not on this bar: the chain
-	// starts at the text column, unshifted by buttons.
+	// The BACK/FORWARD pair stands on this line at the
+	// screen's left edge (v2.12.2): the chain starts at
+	// the text column, shifted right past the buttons
+	// only when the margin is too narrow for both.
 	offset := m.margin + chain[0].indent
+	if right := m.navButtonsRight(); offset < right+1 && right > 0 {
+		offset = right + 1
+	}
 	offset = min(max(offset, 0), width)
 	chainWidth := width - offset
 	pieces := layoutBreadcrumb(chain, idxs, chainWidth)
@@ -355,6 +359,12 @@ func (m *pagerModel) crumbHoverAt(x int) {
 func (m *pagerModel) crumbPressAt(x int) {
 	m.crumbPress = true
 	m.crumbPressRow = m.navButtonsRowHeight()
+	// The BACK/FORWARD buttons share this line at the
+	// left edge (v2.12.2) and claim their cells first.
+	if idx := m.navButtonAtX(x); idx < -1 {
+		m.crumbPressIdx = idx
+		return
+	}
 	m.crumbPressIdx = m.crumbSegmentAt(x)
 }
 

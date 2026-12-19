@@ -92,7 +92,13 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   Walking entries loads nothing; Enter on a document loads it
   and focuses the body, Enter on a directory/notebook/collection
   expands or collapses it in place (`l`/`h` walk the tree),
-  single click selects, double-click loads. No shortcut opens
+  single click selects, double-click loads. There is no `..`
+  entry and no going above the Files/named root. Leaving the
+  body to the left lands on each tab's context (current
+  document revealed in the tree, current section, current
+  stop); switching tabs keeps each tab's selection.
+  BACK/FORWARD stand on the breadcrumb line at the screen's
+  left edge. No shortcut opens
   an external editor. The old flat file listing is disabled —
   startup with no document, Back at the oldest stop, and Delete
   all land in EXPLORE. With Joplin configured, new notes-sidepanel notes go
@@ -100,6 +106,12 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   auto|filesystem|joplin`; existing filesystem notes still open
   locally, snapshots as note resources, offline outbox,
   conflict choice, `M` opens the Joplin notes collection).
+  `joplin server start` does not sync by itself, so the
+  dedicated profile syncs via a systemd timer
+  (`scripts/zogg-joplin-sync.{sh,service,timer}`): every
+  15 minutes it stops the API service, syncs, and restarts
+  it — the service always restarts, even on sync failure;
+  the API downtime window is the sync duration.
 - Site search: when a page has a GET search form, a panel at the
   top of the page (scrolling with it) shows a search box — typing
   with it selected, Enter or click focuses it inline (Enter submits,

@@ -20,12 +20,10 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. The Dec 18, 2026 navbar-semantics corrections —
-  walk loads nothing, Enter loads/expands, Right leaves
-  for the body, EXPLORE middle tab with lowercase `e`,
-  no editor shortcut, tab corner, old listing disabled —
-  shipped in v2.12.1. Joplin-testing findings, when they
-  come, queue here for a later patch.)
+- (Empty. The Dec 18, 2026 corrections — TOC tab corner,
+  `..` removal, walkable context + EXPLORE reveal,
+  BACK/FORWARD on the breadcrumb line, Joplin acceptance
+  defects, Joplin sync timer — shipped in v2.12.2.)
 
 ## Contents
 

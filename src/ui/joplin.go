@@ -268,6 +268,13 @@ func (c *joplinClient) folderNotes(ctx context.Context, folderID string) ([]jopl
 	return joplinList[joplinNote](ctx, c, "/folders/"+url.PathEscape(folderID)+"/notes", q, 100)
 }
 
+// folderNotesWithBody is folderNotes with bodies, for
+// the zogg-note metadata scan (v2.12.2).
+func (c *joplinClient) folderNotesWithBody(ctx context.Context, folderID string) ([]joplinNote, error) {
+	q := url.Values{"fields": {joplinNoteFields}, "order_by": {"user_updated_time"}, "order_dir": {"DESC"}}
+	return joplinList[joplinNote](ctx, c, "/folders/"+url.PathEscape(folderID)+"/notes", q, 100)
+}
+
 func (c *joplinClient) notes(ctx context.Context, orderBy string, limit int) ([]joplinNote, error) {
 	q := url.Values{"fields": {joplinNoteListFields}}
 	if orderBy != "" {
@@ -323,6 +330,13 @@ func (c *joplinClient) tags(ctx context.Context) ([]joplinTag, error) {
 
 func (c *joplinClient) tagNotes(ctx context.Context, tagID string) ([]joplinNote, error) {
 	q := url.Values{"fields": {joplinNoteListFields}, "order_by": {"user_updated_time"}, "order_dir": {"DESC"}}
+	return joplinList[joplinNote](ctx, c, "/tags/"+url.PathEscape(tagID)+"/notes", q, 100)
+}
+
+// tagNotesWithBody is tagNotes with bodies, for the
+// zogg-note metadata scan (v2.12.2).
+func (c *joplinClient) tagNotesWithBody(ctx context.Context, tagID string) ([]joplinNote, error) {
+	q := url.Values{"fields": {joplinNoteFields}, "order_by": {"user_updated_time"}, "order_dir": {"DESC"}}
 	return joplinList[joplinNote](ctx, c, "/tags/"+url.PathEscape(tagID)+"/notes", q, 100)
 }
 

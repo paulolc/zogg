@@ -282,7 +282,7 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 		t.Fatalf("h: tab=%v focus=%v", m.navTab, m.navFocus)
 	}
 	lines = strings.Split(plainOf(m.View()), "\n")
-	if !strings.HasPrefix(lines[3], "│         └─────────┴─────┤") {
+	if !strings.HasPrefix(lines[3], "│         └─────────┴─────┴") {
 		t.Errorf("history line 3 = %q, want junction, HISTORY open", lines[4])
 	}
 	// The tabs are not walk stops: never inverse, and

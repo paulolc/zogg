@@ -8,6 +8,49 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.12.2 — 2026-12-18
+
+- **Tab corner, again:** a closed tab's right wall at the
+  junction row was `┤`, leaving a vertical stub below the
+  junction (Paulo's TOC screenshot; the same defect class
+  as the EXPLORE corner). It is now `┴` while the panel
+  top border runs right from it, for every tab, selected
+  or not, at wide/exact/narrower-than-tabs panel widths.
+- **No `..` in EXPLORE:** the previous-directory entry is
+  removed; there is no going up beyond the provided
+  Files/named root — the root is the top of its tree.
+- **Walkable context:** leaving the body to the left
+  lands on each navbar tab's context — EXPLORE on the
+  current document (tree expanded to reveal it, selected
+  and scrolled into view, filesystem and Joplin alike),
+  TOC on the current section, HISTORY on the current
+  stop. Switching tabs keeps each tab's selection.
+- **BACK/FORWARD on the breadcrumb line**, aligned to
+  the screen's left edge; no dedicated row while the bar
+  shows (headingless documents keep the row). The
+  breadcrumb chain shifts right past the buttons when
+  the margin is too narrow for both.
+- **Joplin/live defects:** typing `o` (or `q`/`i`/Delete)
+  in the EXPLORE filter/search input types instead of
+  firing the global shortcut — the input owns the
+  keyboard, paste included. The snapshot resource is
+  attached recognisably via a hidden `:/<id>` reference
+  in the note body, so it lists among the note's
+  resources; the editor still shows only user text.
+  Zogg-note lookup/cache rebuild scans the `Zogg/Notes`
+  folder and the tag endpoint instead of depending on
+  `tag:zogg-note` search indexing. A Files root of
+  `/tmp` no longer sticks loading: extensionless FIFOs
+  are never opened for sniffing, and directories are
+  not probed with ReadDir during listing.
+- **Joplin periodic sync:** `joplin server start` does
+  not sync (no server sync option in the CLI), so a
+  systemd timer (`scripts/zogg-joplin-sync.*`) stops
+  the API service every 15 minutes, syncs the dedicated
+  profile, and restarts the service — always, even on
+  sync failure. API downtime is the sync duration;
+  notes drafts wait in the outbox meanwhile.
+
 ## v2.12.1 — 2026-12-18
 
 - **One navbar semantics (B33 correction):** HISTORY,

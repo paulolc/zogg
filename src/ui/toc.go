@@ -398,6 +398,7 @@ func (m *pagerModel) resetTocPanel() {
 	}
 	m.tocSel = -1
 	m.tocSavedSel = -1
+	m.navSelValid[navTabContents] = false
 	m.tocOffset = 0
 	m.tocOverride = tocOvrAuto
 	m.tocManual = false
@@ -431,14 +432,17 @@ func (m *pagerModel) toggleTocPanel() {
 	// (headingless documents keep HISTORY, their only
 	// tab). `h` is the HISTORY counterpart.
 	if len(m.toc) > 0 {
+		m.saveNavSelection()
 		m.navTab = navTabContents
 		if m.navFocus == navFocusHistory || m.navFocus == navFocusExplore {
 			m.navFocus = navFocusContents
-			idx := m.tocCursorEntry()
-			if idx < 0 {
-				idx = 0
+			if !m.restoreNavSelection(navTabContents) {
+				idx := m.tocCursorEntry()
+				if idx < 0 {
+					idx = 0
+				}
+				m.tocSel = idx
 			}
-			m.tocSel = idx
 		}
 	}
 	m.tocOverride = tocOvrOpen
@@ -472,6 +476,7 @@ func (m *pagerModel) tocResizeFollowsRule() {
 // entry followed, Esc, a click on the text, the walk leaving —
 // back to its strip.
 func (m *pagerModel) collapseTocPanel() {
+	m.saveNavSelection()
 	m.tocOverride = tocOvrClosed
 	m.tocSel = -1
 	m.navFocus = navFocusBody
@@ -516,6 +521,7 @@ func (m *pagerModel) moveTocSelection(dir linkDir) bool {
 // in overlay mode collapses the panel — a settled trigger.
 func (m *pagerModel) leaveTocPanel() {
 	overlay := m.tocOverlay()
+	m.saveNavSelection()
 	m.tocSel = -1
 	m.navFocus = navFocusBody
 	if overlay {
@@ -555,7 +561,12 @@ func (m *pagerModel) enterTocPanel() {
 	if m.navTab == navTabExplore {
 		m.tocSavedSel = m.selIdx
 		m.selIdx = -1
-		_ = m.switchNavTab(navTabExplore)
+		// Leaving the body to the left lands on the
+		// current document, revealed in the tree
+		// (v2.12.2); async loads ride navCmd out of
+		// the walk entry points.
+		m.navCmd = tea.Batch(m.switchNavTab(navTabExplore),
+			m.revealCurrentInExplore())
 		return
 	}
 	if len(m.toc) == 0 {
@@ -564,7 +575,8 @@ func (m *pagerModel) enterTocPanel() {
 		} else {
 			m.tocSavedSel = m.selIdx
 			m.selIdx = -1
-			_ = m.switchNavTab(navTabExplore)
+			m.navCmd = tea.Batch(m.switchNavTab(navTabExplore),
+				m.revealCurrentInExplore())
 		}
 		return
 	}
@@ -595,6 +607,8 @@ func (m *pagerModel) enterTocPanel() {
 		idx = 0
 	}
 	m.tocSel = idx
+	m.navSelContents = idx
+	m.navSelValid[navTabContents] = true
 	m.tocFree = false
 	m.syncTocPanel()
 	// The text link's highlight comes off; the panel selection
@@ -617,6 +631,8 @@ func (m *pagerModel) followTocEntry(idx int) (tea.Cmd, bool) {
 	// Navigation into folded content reveals it (B2/Q7).
 	m.revealCanonLine(m.toc[idx].canonLine)
 	line := m.toc[idx].line
+	m.navSelContents = idx
+	m.navSelValid[navTabContents] = true
 	if m.tocOverlay() {
 		m.tocOverride = tocOvrClosed
 	}

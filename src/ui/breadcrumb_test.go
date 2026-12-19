@@ -262,24 +262,22 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	m := renderCrumbPager(t, crumbBody, 100, 24)
 	m.hist = append([]histEntry{{path: "/tmp/prev.md"}}, m.hist...)
 	m.histIdx = 1
-	m.applyBreadcrumbSize() // the buttons row appears with BACK
+	m.applyBreadcrumbSize() // BACK appears on the bar line
 	if !m.breadcrumbVisible() {
 		t.Fatal("breadcrumb not visible for a document with headings")
 	}
-	if got := m.viewport.Height(); got != 24-1-3 {
-		t.Errorf("viewport height = %d, want %d (status bar + buttons + breadcrumb + blank rows taken)", got, 20)
+	if got := m.viewport.Height(); got != 24-1-2 {
+		t.Errorf("viewport height = %d, want %d (status bar + breadcrumb + blank rows; buttons share the bar line, v2.12.2)", got, 21)
 	}
 	// The panel keeps its height against the blank row
 	// (v2.1.1): the blank row comes out of the text alone.
-	if got := m.panelHeight(); got != 21 {
-		t.Errorf("panel height = %d, want 21 (unaffected by the blank row)", got)
+	if got := m.panelHeight(); got != 22 {
+		t.Errorf("panel height = %d, want 22 (unaffected by the blank row)", got)
 	}
-	bar := plainOf(strings.Split(m.View(), "\n")[1])
-	if strings.TrimSpace(bar) != "" {
-		t.Errorf("bar before first heading = %q, want blank (buttons on row 0, v2.10.0)", bar)
-	}
-	if row0 := plainOf(strings.Split(m.View(), "\n")[0]); !strings.HasPrefix(row0, "< BACK") {
-		t.Errorf("buttons row = %q, want BACK at top-left edge", row0)
+	bar := plainOf(strings.Split(m.View(), "\n")[0])
+	if !strings.HasPrefix(bar, "< BACK") ||
+		strings.TrimSpace(bar[len("< BACK"):]) != "" {
+		t.Errorf("bar before first heading = %q, want BACK at left edge, chain blank (v2.12.2)", bar)
 	}
 	// Scroll into the deep section: nearest first.
 	deep := -1
@@ -295,12 +293,12 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	// viewport it is visible, so the nearest segment is its
 	// parent — bar and heading never show together.
 	m.viewport.SetYOffset(m.toc[deep].line)
-	bar = plainOf(strings.Split(m.View(), "\n")[1])
+	bar = plainOf(strings.Split(m.View(), "\n")[0])
 	if strings.Contains(bar, "Biographical") {
 		t.Errorf("bar repeats the visible heading: %q", bar)
 	}
-	// The chain starts at the text column; the buttons
-	// stand on their own row above (v2.10.0).
+	// The chain starts at the text column, shifted past
+	// the buttons on the same line when needed (v2.12.2).
 	if !strings.Contains(bar, "Overview and Identity > Complete Guide to Augustine") {
 		t.Errorf("bar with deep heading visible = %q, want parent nearest", bar)
 	}
@@ -309,7 +307,7 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	// indentation (margin 10 at width 100, plus the heading's
 	// own indent relative to the text column).
 	m.viewport.SetYOffset(m.toc[deep].line + 1)
-	bar = plainOf(strings.Split(m.View(), "\n")[1])
+	bar = plainOf(strings.Split(m.View(), "\n")[0])
 	offset := strings.Index(bar, "Biographical")
 	want := "Biographical Nomenclature > Overview and Identity > Complete Gui...o Augustine"
 	if !strings.HasSuffix(bar, want) {
@@ -330,7 +328,7 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	}
 	// Nearest is bold in the default terminal colour; ancestors dimmed and underlined
 	// (v2.2.0), hover bold in the default terminal colour.
-	raw := strings.Split(m.View(), "\n")[1]
+	raw := strings.Split(m.View(), "\n")[0]
 	if !strings.Contains(raw, crumbNearestStyleOn+"Biographical Nomenclature") {
 		t.Errorf("nearest heading not bold in the default terminal colour: %q", raw)
 	}
@@ -342,7 +340,7 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	}
 	parent := deep - 1
 	m.crumbHover = parent
-	raw = strings.Split(m.View(), "\n")[1]
+	raw = strings.Split(m.View(), "\n")[0]
 	if !strings.Contains(raw, crumbHoverStyleOn+"Overview and Identity") {
 		t.Errorf("hovered ancestor not bold in the default terminal colour: %q", raw)
 	}
@@ -381,8 +379,8 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	if !m.breadcrumbVisible() {
 		t.Error("breadcrumb not back after source view")
 	}
-	if got := m.viewport.Height(); got != 20 {
-		t.Errorf("restored viewport height = %d, want 20", got)
+	if got := m.viewport.Height(); got != 21 {
+		t.Errorf("restored viewport height = %d, want 21", got)
 	}
 }
 

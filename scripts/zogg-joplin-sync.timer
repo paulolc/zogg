@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic sync of zogg's dedicated Joplin profile
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+Persistent=true
+Unit=zogg-joplin-sync.service
+
+[Install]
+WantedBy=timers.target

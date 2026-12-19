@@ -314,6 +314,17 @@ type pagerModel struct {
 	navFocus navFocusKind
 	navWidth int // drag-resized navbar width, 0 = margin rule
 	explore  explorerState
+	// Per-tab walk selections (v2.12.2): switching tabs
+	// keeps each tab's selection; entering from the body
+	// lands on the tab's context (current stop/section/
+	// document) instead.
+	navSelHistory  int
+	navSelContents int
+	navSelExplore  string // explore node ID
+	navSelValid    [3]bool
+	// navCmd carries an async command (EXPLORE reveal
+	// loads) out of the bool-only walk entry points.
+	navCmd tea.Cmd
 	// pendingExploreContext is the EXPLORE collection
 	// context of a document Enter just loaded; the
 	// history stop it creates carries it (B34).
@@ -340,23 +351,25 @@ func newPagerModel(common *commonModel) pagerModel {
 	vp := viewport.New()
 
 	m := pagerModel{
-		common:        common,
-		linkUnderline: utils.LinkUnderline(common.cfg.GlamourStyle),
-		state:         pagerStateBrowse,
-		viewport:      vp,
-		selIdx:        -1,
-		histIdx:       -1,
-		tocSel:        -1,
-		tocSavedSel:   -1,
-		tocHover:      -1,
-		tocCur:        -2,
-		crumbPressIdx: -1,
-		crumbHover:    -1,
-		hoverNote:     -1,
-		overlayImage:  -1,
-		loadState:     &loadTracker{},
-		notes:         newNotesPanel(common),
-		navWidth:      common.navWidth,
+		common:         common,
+		linkUnderline:  utils.LinkUnderline(common.cfg.GlamourStyle),
+		state:          pagerStateBrowse,
+		viewport:       vp,
+		selIdx:         -1,
+		histIdx:        -1,
+		tocSel:         -1,
+		tocSavedSel:    -1,
+		tocHover:       -1,
+		tocCur:         -2,
+		crumbPressIdx:  -1,
+		crumbHover:     -1,
+		hoverNote:      -1,
+		navSelHistory:  -1,
+		navSelContents: -1,
+		overlayImage:   -1,
+		loadState:      &loadTracker{},
+		notes:          newNotesPanel(common),
+		navWidth:       common.navWidth,
 	}
 	m.explore.sortFiles = common.sortFiles
 	m.explore.sortJoplin = common.sortJoplin
@@ -1772,6 +1785,15 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.sitePanelEdit != nil {
 			return m, m.sitePanelPaste(msg)
 		}
+		if m.explore.inputMode != exploreInputNone {
+			// The EXPLORE filter/search input owns the
+			// keyboard, paste included (v2.12.2).
+			m.explore.input += msg.Content
+			if m.explore.inputMode == exploreInputFilter {
+				m.explore.filter = m.explore.input
+				m.rebuildExploreRows()
+			}
+		}
 		return m, nil
 	case notesSaveMsg:
 		if msg.gen == m.notes.saveGen && m.notes.dirty {
@@ -2148,7 +2170,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 
 		case "left":
 			if m.moveLink(dirLeft) {
-				return m, nil
+				cmd := m.navCmd
+				m.navCmd = nil
+				return m, cmd
 			}
 			// No links and no panel: the key pans (design B9).
 			m.panStep(dirLeft)
@@ -2571,6 +2595,11 @@ func (m pagerModel) View() string {
 	// took; the chain starts at the text column's left edge.
 	if m.breadcrumbVisible() {
 		bar, _ := m.breadcrumbView()
+		// BACK/FORWARD stand on the breadcrumb line,
+		// aligned to the screen's left edge (v2.12.2);
+		// the chain shifts right past them when the
+		// margin is too narrow to hold both.
+		bar = m.paintNavButtons(bar)
 		fmt.Fprint(&b, bar+"\n")
 	}
 	// The table-of-contents panel is composited over the

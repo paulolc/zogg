@@ -130,6 +130,11 @@ type explorerState struct {
 
 	joplinStatus       string // "", "connected", error text
 	pendingJoplinNotes bool
+	// pendingReveal: returning from the body, expand
+	// the tree until the current document is visible
+	// and selected (v2.12.2); async children loads
+	// advance it.
+	pendingReveal bool
 }
 
 type exploreChildrenMsg struct {
@@ -343,7 +348,7 @@ func (m *pagerModel) onExploreChildren(msg exploreChildrenMsg) tea.Cmd {
 		}
 	}
 	m.rebuildExploreRows()
-	return nil
+	return m.advanceReveal()
 }
 
 func findExploreNode(roots []*exploreNode, id string) *exploreNode {
@@ -381,6 +386,8 @@ func (m *pagerModel) loadExploreSelection() tea.Cmd {
 	}
 	cfg := m.common.cfg
 	m.pendingExploreContext = n.context
+	m.navSelExplore = n.id
+	m.navSelValid[navTabExplore] = true
 	m.navFocus = navFocusBody
 	m.tocSel = -1
 	m.tocSavedSel = -1
@@ -857,4 +864,256 @@ func (m *pagerModel) selectJoplinNotesNode() bool {
 		}
 	}
 	return false
+}
+
+// --- reveal current document (v2.12.2) ---
+
+// revealCurrentInExplore expands the tree until the
+// current document is visible, selected and scrolled
+// into view. Returning to EXPLORE from the body lands
+// on the document, not wherever the walk last stood.
+// Async children loads advance the reveal via
+// advanceReveal from onExploreChildren.
+func (m *pagerModel) revealCurrentInExplore() tea.Cmd {
+	if m.explore.roots == nil {
+		return nil
+	}
+	if m.explore.filter != "" {
+		m.explore.filter = ""
+		m.rebuildExploreRows()
+	}
+	doc := m.renderedPath
+	if doc == "" {
+		doc = m.currentDocument.localPath
+	}
+	if doc == "" || isRemoteURL(doc) {
+		return nil
+	}
+	if _, ok := parseJoplinNoteURI(doc); ok {
+		m.explore.pendingReveal = true
+		return m.advanceReveal()
+	}
+	if isJoplinURI(doc) {
+		return nil // resource document: no tree node
+	}
+	// Filesystem document: it must live under a Files
+	// root. When it does not (loaded via Open/history
+	// from elsewhere), the Files root retargets to the
+	// document's directory — the root is the top of its
+	// tree and there is no going up (v2.12.2).
+	if m.filesRootFor(doc) == nil && !m.common.cfg.ShellMode {
+		dir := filepath.Dir(doc)
+		for _, root := range m.explore.roots {
+			if root.provider == "files" && root.label == "Files" {
+				root.id = "files:" + dir
+				root.detail = dir
+				root.path = dir
+				root.rootPath = dir
+				root.children = nil
+				root.loaded = false
+				root.loading = false
+				root.expanded = true
+				break
+			}
+		}
+		m.rebuildExploreRows()
+	}
+	m.explore.pendingReveal = true
+	return m.advanceReveal()
+}
+
+func (m *pagerModel) filesRootFor(doc string) *exploreNode {
+	var best *exploreNode
+	for _, root := range m.explore.roots {
+		if root.provider != "files" || root.path == "" {
+			continue
+		}
+		if doc == root.path ||
+			strings.HasPrefix(doc, root.path+string(filepath.Separator)) {
+			if best == nil || len(root.path) > len(best.path) {
+				best = root
+			}
+		}
+	}
+	return best
+}
+
+// selectExploreNode expands n's ancestors, rebuilds,
+// selects n and scrolls it into view.
+func (m *pagerModel) selectExploreNode(n *exploreNode) {
+	for p := n.parent; p != nil; p = p.parent {
+		p.expanded = true
+	}
+	m.rebuildExploreRows()
+	for i, row := range m.explore.rows {
+		if row == n {
+			m.tocSel = i
+			break
+		}
+	}
+	m.navSelExplore = n.id
+	m.navSelValid[navTabExplore] = true
+	m.clampNavOffset()
+}
+
+// advanceReveal takes the reveal one step: select the
+// document node when it exists in the tree, else
+// expand/load the next node on the path to it. Returns
+// the load command, or nil when the reveal is done or
+// waiting on a load already in flight.
+func (m *pagerModel) advanceReveal() tea.Cmd {
+	if !m.explore.pendingReveal {
+		return nil
+	}
+	doc := m.renderedPath
+	if doc == "" {
+		doc = m.currentDocument.localPath
+	}
+	if id, ok := parseJoplinNoteURI(doc); ok {
+		return m.advanceRevealJoplin(id)
+	}
+	root := m.filesRootFor(doc)
+	if root == nil {
+		m.explore.pendingReveal = false
+		return nil
+	}
+	// Already in the tree?
+	var found *exploreNode
+	var walk func(n *exploreNode)
+	walk = func(n *exploreNode) {
+		if found != nil {
+			return
+		}
+		if n.kind == exploreFile && n.path == doc {
+			found = n
+			return
+		}
+		// Prefer the real tree path over a virtual
+		// collection's copy (All Markdown/Results):
+		// reveal expands the directory chain.
+		if n.kind == exploreCollection {
+			return
+		}
+		for _, c := range n.children {
+			walk(c)
+		}
+	}
+	walk(root)
+	if found != nil {
+		m.explore.pendingReveal = false
+		m.selectExploreNode(found)
+		return nil
+	}
+	// Walk down the path components, expanding/loading.
+	root.expanded = true
+	if !root.loaded {
+		return m.loadExploreNode(root)
+	}
+	rel, err := filepath.Rel(root.path, doc)
+	if err != nil {
+		m.explore.pendingReveal = false
+		return nil
+	}
+	cur := root
+	parts := strings.Split(rel, string(filepath.Separator))
+	for i, part := range parts {
+		var next *exploreNode
+		for _, c := range cur.children {
+			if c.label == part &&
+				(c.kind == exploreDir || c.kind == exploreFile) {
+				next = c
+				break
+			}
+		}
+		if next == nil {
+			// Hidden/unsupported/withheld: land on the
+			// deepest visible ancestor directory.
+			m.explore.pendingReveal = false
+			m.selectExploreNode(cur)
+			return nil
+		}
+		if i == len(parts)-1 {
+			m.explore.pendingReveal = false
+			m.selectExploreNode(next)
+			return nil
+		}
+		next.expanded = true
+		if !next.loaded {
+			m.rebuildExploreRows()
+			return m.loadExploreNode(next)
+		}
+		cur = next
+	}
+	m.explore.pendingReveal = false
+	return nil
+}
+
+func (m *pagerModel) advanceRevealJoplin(noteID string) tea.Cmd {
+	var joplinRoot, notebooks *exploreNode
+	for _, root := range m.explore.roots {
+		if root.provider == "joplin" {
+			joplinRoot = root
+		}
+	}
+	if joplinRoot == nil {
+		m.explore.pendingReveal = false
+		return nil
+	}
+	joplinRoot.expanded = true
+	for _, c := range joplinRoot.children {
+		if c.id == "joplin:notebooks" {
+			notebooks = c
+		}
+	}
+	if notebooks == nil {
+		m.explore.pendingReveal = false
+		return nil
+	}
+	notebooks.expanded = true
+	if !notebooks.loaded {
+		m.rebuildExploreRows()
+		return m.loadExploreNode(notebooks)
+	}
+	// Notebook path of the current note, e.g.
+	// PROJECTS/ZOGG; without it there is no path to
+	// expand (the note may sit in Recent/Search).
+	notebook := m.currentDocument.joplinNotebook
+	if notebook == "" {
+		m.explore.pendingReveal = false
+		m.rebuildExploreRows()
+		return nil
+	}
+	cur := notebooks
+	for _, part := range strings.Split(notebook, "/") {
+		var next *exploreNode
+		for _, c := range cur.children {
+			if c.kind == exploreNotebook && c.label == part {
+				next = c
+				break
+			}
+		}
+		if next == nil {
+			m.explore.pendingReveal = false
+			m.selectExploreNode(cur)
+			return nil
+		}
+		next.expanded = true
+		if !next.loaded {
+			m.rebuildExploreRows()
+			return m.loadExploreNode(next)
+		}
+		cur = next
+	}
+	for _, c := range cur.children {
+		if c.kind == exploreNote && c.joplinID == noteID {
+			m.explore.pendingReveal = false
+			m.selectExploreNode(c)
+			return nil
+		}
+	}
+	// Notebook loaded but the note is not in it (moved,
+	// trashed): land on the notebook.
+	m.explore.pendingReveal = false
+	m.selectExploreNode(cur)
+	return nil
 }

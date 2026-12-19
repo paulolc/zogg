@@ -1,0 +1,9 @@
+[Unit]
+Description=Sync zogg's dedicated Joplin profile (stops/restarts the API service)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/zogg/zogg-joplin-sync.sh
+TimeoutStartSec=30min

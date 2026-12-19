@@ -54,7 +54,14 @@ func exploreFileSupported(path string) bool {
 	if ext != "" {
 		return false
 	}
-	// Extensionless: sniff a prefix for text.
+	// Extensionless: sniff a prefix for text. Regular
+	// files only — opening a FIFO/socket/device to sniff
+	// it blocks forever, which is how a Files root of
+	// /tmp stayed "loading" for a whole session
+	// (v2.12.2).
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return false
@@ -218,18 +225,10 @@ func listExploreDir(cfg Config, n *exploreNode, sortMode string, showHidden, sho
 	var nodes []*exploreNode
 	hiddenCount, unsupportedCount := 0, 0
 
-	// Parent entry: personal mode can walk to the filesystem
-	// root; shell mode stops at the confinement root.
-	parent := filepath.Dir(dir)
-	if parent != dir && (!cfg.ShellMode || cfg.servedPath(parent)) {
-		if n.kind != exploreRoot || true {
-			nodes = append(nodes, &exploreNode{
-				id: "files:" + parent, provider: "files", kind: exploreDir,
-				label: "..", detail: parent, path: parent, rootPath: root,
-				expandable: true, ancestors: n.ancestors,
-			})
-		}
-	}
+	// No ".." parent entry (v2.12.2, Paulo): its
+	// semantics did not work, and for now there is no
+	// going up beyond the provided root — the Files
+	// root (and each named root) is the top of its tree.
 	// All Markdown virtual collection at a Files root.
 	if n.kind == exploreRoot {
 		nodes = append(nodes, &exploreNode{
@@ -304,14 +303,15 @@ func listExploreDir(cfg Config, n *exploreNode, sortMode string, showHidden, sho
 					}
 				}
 			}
-			if _, err := os.ReadDir(full); err != nil {
-				node.detail = "⚠ unreadable"
-			}
+			// No readability probe: ReadDir on every
+			// subdirectory made large roots (/tmp)
+			// crawl; an unreadable directory shows its
+			// error row when expanded (v2.12.2).
 			nodes = append(nodes, node)
 			continue
 		}
 		node.kind = exploreFile
-		if !exploreFileSupported(full) {
+		if !info.Mode().IsRegular() || !exploreFileSupported(full) {
 			node.unsupported = true
 			if !showUnsupported {
 				unsupportedCount++
@@ -322,16 +322,15 @@ func listExploreDir(cfg Config, n *exploreNode, sortMode string, showHidden, sho
 		nodes = append(nodes, node)
 	}
 	sortExploreFiles(nodes, sortMode)
-	// Keep .. and All Markdown first regardless of sort.
+	// Keep All Markdown first regardless of sort.
 	var head, rest []*exploreNode
 	for _, x := range nodes {
-		if x.label == ".." || x.label == "All Markdown" {
+		if x.label == "All Markdown" {
 			head = append(head, x)
 		} else {
 			rest = append(rest, x)
 		}
 	}
-	sort.SliceStable(head, func(i, j int) bool { return head[i].label == ".." })
 	nodes = append(head, rest...)
 	if hiddenCount > 0 || unsupportedCount > 0 {
 		var parts []string

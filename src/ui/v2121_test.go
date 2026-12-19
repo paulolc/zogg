@@ -34,8 +34,8 @@ func TestNavTabOrderAndJunction(t *testing.T) {
 	// the showing tab is open, its right wall closes into
 	// the panel top border in an aligned corner.
 	for tab, want := range map[navTabKind]string{
-		navTabHistory:  "│         └─────────┴─────┤",
-		navTabExplore:  "├─────────┘         └─────┤",
+		navTabHistory:  "│         └─────────┴─────┴",
+		navTabExplore:  "├─────────┘         └─────┴",
 		navTabContents: "├─────────┴─────────┘     └",
 	} {
 		m.navTab = tab
