@@ -262,8 +262,10 @@ func TestOpenHistoryPersistenceModes(t *testing.T) {
 		t.Errorf("memory history in RAM = %v, want one entry", mem.openHistory)
 	}
 
-	// Shell default is memory: same, without the explicit key.
-	shell := &commonModel{cfg: Config{StateFile: memState, ShellMode: true}}
+	// Anonymous shell default is memory: same, without the
+	// explicit key (v2.13.2: personalized shell persists).
+	shell := &commonModel{cfg: Config{StateFile: memState,
+		ShellMode: true, ShellAnonymous: true}}
 	shell.recordOpenHistory("/a.md")
 	if _, err := os.Stat(memState); !os.IsNotExist(err) {
 		t.Errorf("shell-default mode wrote a state file")

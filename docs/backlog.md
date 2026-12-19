@@ -20,11 +20,13 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. The Dec 19, 2026 docnote editor redesign —
-  atomic passage references, insertion above the cursor
-  line with `Alt+R` re-insert, scroll-to-middle, Esc
-  ladder, `DOCNOTE: <title>` frame title, generated Info
-  panel, bottom path bar — shipped in v2.13.1.)
+- (Empty. The Dec 19, 2026 docnote corrections — Info
+  title with document URL and separator, panel expansion
+  rule with dragged-width memory and double-click reset,
+  history persistence fixes, same-document reference follow
+  without a history entry, hyperlink formatting,
+  select-only walk-in with highlight cleared on deselect —
+  shipped in v2.13.2.)
 
 ## Contents
 
@@ -2285,7 +2287,12 @@ default disk; `memory` reads and writes no state file and
 does not resume — the stack lives in RAM. In shell mode the
 default flips to memory; an explicit `disk` in the account
 config overrides, and explicit `memory` works outside shell
-mode. Invalid values fall back to the mode default. Web and
+mode. Invalid values fall back to the mode default. Amended
+v2.13.2: the memory default applies only to the anonymous
+shared shell (`shell_anonymous: true`); a personalized shell
+account persists history across sessions like a direct start
+— before, every shell defaulted to memory and a personalized
+account silently lost its history. Web and
 mermaid caches are unchanged (content-addressed, no per-user
 state). The default config documents the key commented out,
 so a generated config does not silently pin disk and defeat

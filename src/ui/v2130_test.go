@@ -236,14 +236,14 @@ func TestDocRefRenderFollowBack2130(t *testing.T) {
 		t.Errorf("rendered label missing:\n%s", plainOf(b.content))
 	}
 	// Follow from the panel state: same document, highlight,
-	// then back restores panel cursor/focus.
+	// and no history entry (v2.13.2).
 	ref, ok := parseDocRefLine(strings.TrimPrefix(link.dest, "zoggref:"))
 	if !ok {
 		t.Fatal("link dest not a reference")
 	}
 	m.notes.sidebar.open = true
 	m.notes.sidebar.focused = true
-	cursor := m.notes.cursor
+	histLen, histIdx := len(m.hist), m.histIdx
 	m.followDocRef(ref)
 	if m.refHighlight == nil {
 		t.Fatal("same-document follow set no highlight")
@@ -251,15 +251,9 @@ func TestDocRefRenderFollowBack2130(t *testing.T) {
 	if m.notes.sidebar.focused {
 		t.Error("follow left panel focused")
 	}
-	if _, moved := m.historyMove(-1); !moved {
-		t.Fatal("back did not move")
-	}
-	if m.refHighlight != nil {
-		t.Error("back left highlight")
-	}
-	if !m.notes.sidebar.focused || m.notes.cursor != cursor {
-		t.Errorf("back did not restore docnote state: focused=%v cursor=%d want %d",
-			m.notes.sidebar.focused, m.notes.cursor, cursor)
+	if len(m.hist) != histLen || m.histIdx != histIdx {
+		t.Errorf("same-document follow added history: %d/%d want %d/%d",
+			len(m.hist), m.histIdx, histLen, histIdx)
 	}
 }
 

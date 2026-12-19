@@ -426,8 +426,10 @@ func TestNotesGeometry2100(t *testing.T) {
 	if m.notesOverlay() {
 		t.Fatal("200-wide terminal overlays the panel")
 	}
-	if got := m.notesReservedWidth(); got != notesDefaultWidth {
-		t.Errorf("reserved = %d, want %d", got, notesDefaultWidth)
+	// Default expansion rule (v2.13.2): W=80, room right
+	// of the text column at 200 wide is 70.
+	if got := m.notesReservedWidth(); got != 70 {
+		t.Errorf("reserved = %d, want 70", got)
 	}
 	// Render at the reserved geometry: text column keeps
 	// its width, margin preserved while it fits.
@@ -449,11 +451,12 @@ func TestNotesGeometry2100(t *testing.T) {
 	m.common.width = 200
 	m.setSize(200, 40)
 	m.notes.sidebar.width = 55
+	m.notes.sidebar.manualWidth = true
 	m.notes.sidebar.open = false
 	m.hist = []histEntry{{path: m.currentDocument.localPath}}
 	m.histIdx = 0
 	m.saveSession()
-	w, collapsed := loadNotesPanelState(m.common.cfg)
+	w, _, collapsed := loadNotesPanelState(m.common.cfg)
 	if w != 55 || !collapsed {
 		t.Errorf("persisted geometry = %d/%v, want 55/true", w, collapsed)
 	}

@@ -17,20 +17,24 @@ func TestSessionPersistenceResolution(t *testing.T) {
 	cases := []struct {
 		value string
 		shell bool
+		anon  bool
 		want  string
 	}{
-		{"", false, "disk"},
-		{"", true, "memory"},    // shell default flips
-		{"disk", false, "disk"}, //
-		{"disk", true, "disk"},  // explicit disk overrides shell
-		{"memory", false, "memory"},
-		{"memory", true, "memory"},
-		{"bogus", false, "disk"},  // invalid: mode default
-		{"bogus", true, "memory"}, //
-		{" Memory ", false, "memory"},
+		{"", false, false, "disk"},
+		{"", true, true, "memory"}, // anonymous shell flips
+		{"", true, false, "disk"},  // personalized shell persists (v2.13.2)
+		{"disk", false, false, "disk"},
+		{"disk", true, true, "disk"}, // explicit disk overrides
+		{"memory", false, false, "memory"},
+		{"memory", true, false, "memory"},
+		{"bogus", false, false, "disk"},
+		{"bogus", true, true, "memory"},
+		{"bogus", true, false, "disk"},
+		{" Memory ", false, false, "memory"},
 	}
 	for _, c := range cases {
-		cfg := Config{SessionPersistence: c.value, ShellMode: c.shell}
+		cfg := Config{SessionPersistence: c.value, ShellMode: c.shell,
+			ShellAnonymous: c.anon}
 		if got := cfg.sessionPersistence(); got != c.want {
 			t.Errorf("sessionPersistence(%q, shell=%v) = %q, want %q", c.value, c.shell, got, c.want)
 		}
@@ -57,10 +61,11 @@ func TestMemoryPersistenceDoesNotResume(t *testing.T) {
 			md.state, md.pager.navTab, md.pager.currentDocument.localPath)
 	}
 
-	// Shell mode, unset: memory by default, no resume even
-	// though a state file is present.
+	// Anonymous shell, unset: memory by default, no resume
+	// even though a state file is present.
 	cfg = base
 	cfg.ShellMode = true
+	cfg.ShellAnonymous = true
 	cfg.ShellRoot = f.dir
 	if md := newModel(cfg, "").(model); md.state != stateShowDocument ||
 		md.pager.navTab != navTabExplore || md.pager.currentDocument.localPath != "" {

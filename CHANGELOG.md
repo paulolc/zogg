@@ -8,6 +8,36 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.13.2 — 2026-12-19
+
+- Docnote panel corrections (patch queue, Paulo's readings):
+  the Info unit is titled `DOCNOTE Info: (<document URL or
+  filepath>)` with a separator line below it, collapsed or
+  expanded. Panel expansion: until dragged, the open panel
+  expands up to the configured text width when that fits
+  right of the text column, else only to the text's right
+  edge, never narrower than half the text width even
+  overlapping, recomputed on terminal resize; a dragged
+  width is respected always across sessions, and
+  double-clicking the separator resets to the default rule
+  (a pre-existing persisted width other than the old fixed
+  42 is read as dragged). Passage references render with
+  hyperlink formatting; walking the editor cursor into one
+  selects it and does nothing else — only Enter or click
+  scrolls the passage to the body middle and highlights it,
+  the highlight clearing when the cursor leaves the
+  reference; a same-document follow adds no history entry
+  (a different document or snapshot view adds exactly one).
+- History across sessions fixed: a personalized shell
+  account no longer defaults to ephemeral history (only the
+  anonymous shared shell does, design B21); EXIT/RESTART now
+  save the session as it stands (scroll, history index,
+  panel geometry); consecutive duplicate stops left by
+  same-document reference clicks collapse on load; URL
+  percent-encoding variants (`Apology_(Plato)` /
+  `Apology_%28Plato%29`) are one document, no duplicate stop
+  on reopen.
+
 ## v2.13.1 — 2026-12-19
 
 - Docnote editor redesign (patch queue, Paulo's seven

@@ -223,11 +223,12 @@ type commonModel struct {
 	// notesWidth / notesCollapsed are the notes panel's
 	// remembered geometry (design B38), loaded from the
 	// state file for the pager's initial panel state.
-	notesWidth     int
-	notesCollapsed bool
-	navWidth       int
-	sortFiles      string
-	sortJoplin     string
+	notesWidth       int
+	notesWidthManual bool
+	notesCollapsed   bool
+	navWidth         int
+	sortFiles        string
+	sortJoplin       string
 }
 
 type model struct {
@@ -340,18 +341,19 @@ func armHistoryAppend(m *model, cfg Config) {
 }
 
 func newModel(cfg Config, content string) tea.Model {
-	notesWidth, notesCollapsed := loadNotesPanelState(cfg)
+	notesWidth, notesWidthManual, notesCollapsed := loadNotesPanelState(cfg)
 	navWidth, sortFiles, sortJoplin := loadNavState(cfg)
 	common := commonModel{
-		cfg:            cfg,
-		styles:         newStyles(true),
-		openHistory:    loadOpenHistory(cfg),
-		persistedFolds: loadPersistedFolds(cfg),
-		notesWidth:     notesWidth,
-		notesCollapsed: notesCollapsed,
-		navWidth:       navWidth,
-		sortFiles:      sortFiles,
-		sortJoplin:     sortJoplin,
+		cfg:              cfg,
+		styles:           newStyles(true),
+		openHistory:      loadOpenHistory(cfg),
+		persistedFolds:   loadPersistedFolds(cfg),
+		notesWidth:       notesWidth,
+		notesWidthManual: notesWidthManual,
+		notesCollapsed:   notesCollapsed,
+		navWidth:         navWidth,
+		sortFiles:        sortFiles,
+		sortJoplin:       sortJoplin,
 	}
 
 	m := model{
@@ -1099,9 +1101,15 @@ func (m *model) activateExitButton(i int) tea.Cmd {
 	switch exitButtonsFor(m.common.cfg.ShellMode)[i].label {
 	case "EXIT":
 		m.pager.flushNotes()
+		// Persist where the reader actually is (v2.13.2):
+		// scroll, history index and panel geometry changed
+		// since the last render were lost on exit before,
+		// because only renders and unload saved.
+		m.pager.saveSession()
 		return tea.Quit
 	case "RESTART":
 		m.pager.flushNotes()
+		m.pager.saveSession()
 		m.restart = true
 		return tea.Quit
 	default: // STAY

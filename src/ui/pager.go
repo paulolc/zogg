@@ -1536,12 +1536,38 @@ func sameDocPath(a, b string) bool {
 	if a == b {
 		return true
 	}
+	if isRemoteURL(a) && isRemoteURL(b) {
+		// Percent-encoding variants name one document
+		// (v2.13.2): Apology_(Plato) and
+		// Apology_%28Plato%29 reopened as a duplicate
+		// stop before. Compare decoded, scheme/host
+		// case-insensitively; query stays exact-decoded.
+		return normalizeDocURL(a) == normalizeDocURL(b)
+	}
 	if isRemoteURL(a) || isRemoteURL(b) {
 		return false
 	}
 	aa, errA := filepath.Abs(a)
 	bb, errB := filepath.Abs(b)
 	return errA == nil && errB == nil && aa == bb
+}
+
+// normalizeDocURL is sameDocPath's URL comparison form.
+func normalizeDocURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	path := u.Path
+	if dec, err := url.PathUnescape(path); err == nil {
+		path = dec
+	}
+	query := u.RawQuery
+	if dec, err := url.QueryUnescape(query); err == nil {
+		query = dec
+	}
+	return strings.ToLower(u.Scheme) + "://" +
+		strings.ToLower(u.Host) + path + "?" + query
 }
 
 func splitFragment(dest string) (string, string) {

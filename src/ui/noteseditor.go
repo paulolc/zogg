@@ -609,12 +609,11 @@ func (m *pagerModel) notesKey(msg tea.KeyPressMsg) tea.Cmd {
 	} else {
 		cmd = m.notesMseditKey(msg)
 	}
-	// Cursor landing on an atom scrolls/highlights the
-	// passage (or shows the broken reason).
+	// Cursor leaving a reference clears the body
+	// highlight (v2.13.2); landing on one does nothing
+	// but select it.
 	if np.sidebar.focused && (np.cursor != before || wasInfo != np.infoSelected) {
-		if focus := m.focusAtomIfSelected(); focus != nil {
-			return tea.Batch(cmd, focus)
-		}
+		m.clearRefHighlightIfDeselected()
 	}
 	return cmd
 }
@@ -746,7 +745,7 @@ func (m *pagerModel) notesTypingKey(msg tea.KeyPressMsg, vimInsert bool) (tea.Cm
 			np.infoSelected = false
 			np.cursor = snapAtomCursor(np.editor.Value(), 0, 1)
 			np.ensureCursorVisible(m)
-			return m.focusAtomIfSelected(), true
+			return nil, true
 		}
 		if np.selActive && key == "right" {
 			_, end := np.selectionRange()

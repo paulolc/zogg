@@ -192,14 +192,18 @@ func (m *pagerModel) docnoteInfoFields() docnoteInfo {
 }
 
 // infoLines is the Info panel's display lines: the
-// collapsible header, plus the five fields expanded.
+// collapsible header — DOCNOTE Info with the associated
+// document's URL/filepath in parentheses (v2.13.2; the
+// title already sits in the top frame line) — plus the
+// five fields expanded.
 func (m *pagerModel) infoLines() []string {
+	doc := m.docnoteInfoFields().document
 	if !m.notes.infoExpanded {
-		return []string{"▸ Info"}
+		return []string{"▸ DOCNOTE Info: (" + doc + ")"}
 	}
 	info := m.docnoteInfoFields()
 	return []string{
-		"▾ Info",
+		"▾ DOCNOTE Info: (" + doc + ")",
 		"  Document: " + info.document,
 		"  Hash: " + info.hash,
 		"  Created: " + info.created,
@@ -232,6 +236,11 @@ func (m *pagerModel) editorRows(width int) []editorRow {
 			rows = append(rows, editorRow{text: seg, atomIdx: -1, info: true})
 		}
 	}
+	// Separator below the Info panel (v2.13.2), collapsed
+	// or expanded, across the panel width.
+	rows = append(rows, editorRow{
+		text: strings.Repeat("─", width), atomIdx: -1, info: true,
+	})
 	value := np.editor.Value()
 	if value == "" {
 		return append(rows, editorRow{text: "Notes…", atomIdx: -1})
@@ -448,40 +457,24 @@ func (m *pagerModel) armPendingFromSelection() tea.Cmd {
 	return nil
 }
 
-// --- atom focus side effect ---
+// --- atom selection side effect ---
 
-// focusAtomIfSelected scrolls the body passage to the
-// middle and highlights it when the cursor has landed on
-// an atom; a broken atom shows its reason, no scroll.
-// Returns a command only when a status message is needed.
-func (m *pagerModel) focusAtomIfSelected() tea.Cmd {
-	np := &m.notes
-	a, ok := np.atomSelected()
-	if !ok || !np.sidebar.focused {
-		return nil
+// clearRefHighlightIfDeselected clears the body passage
+// highlight when the editor cursor is no longer on a
+// reference (v2.13.2). Walking into a reference selects
+// it and does nothing else — no scroll, no highlight;
+// only Enter or click follows (scroll to middle and
+// highlight), and that highlight clears when the cursor
+// leaves the reference.
+func (m *pagerModel) clearRefHighlightIfDeselected() {
+	if m.refHighlight == nil {
+		return
 	}
-	res := m.resolveDocRef(a.ref)
-	if res.broken != "" {
-		np.editorMsg = "broken: " + res.broken
-		return nil
+	if _, ok := m.notes.atomSelected(); ok {
+		return
 	}
-	// Same associated document: highlight in the showing
-	// body, finding the passage in its current text.
-	if res.entry != nil && res.entry.hasIdentity &&
-		np.hasIdentity && res.entry.identity == np.identity {
-		plain := extractPlainText(np.sourceBody)
-		if start, end, found := findFragment(plain, a.ref); found {
-			srcLo, srcHi := plain.srcLineRange(start, end)
-			m.applyRefHighlight(refHighlightState{
-				hash: a.ref.hash, srcLo: srcLo, srcHi: srcHi,
-			})
-			return nil
-		}
-		np.editorMsg = "passage not in current document — Enter opens the snapshot"
-		return nil
-	}
-	np.editorMsg = "¶ " + a.ref.openingWords() + " — Enter follows"
-	return nil
+	m.refHighlight = nil
+	m.refreshContent()
 }
 
 // docnoteDirPath is the bottom-bar path: the docnote's

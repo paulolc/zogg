@@ -128,15 +128,10 @@ func (m *pagerModel) followDocRef(ref docRef) tea.Cmd {
 	if entry.hasIdentity && m.notes.hasIdentity &&
 		m.notes.identity == entry.identity &&
 		strings.TrimPrefix(m.notes.docHash, "sha256:") == ref.hash {
-		m.captureCurrentEntry()
-		m.hist = append(m.hist[:m.histIdx+1], histEntry{
-			path: m.renderedPath, note: m.renderedNote,
-			yoff: m.viewport.YOffset(), sel: -1, hoff: m.hoff,
-			anchor: true, folds: copyFolds(m.foldState),
-			title: m.histTitle(),
-		})
-		m.histIdx++
-		m.trimHistory()
+		// Same document (v2.13.2): scroll and highlight
+		// within the current stop — no history entry.
+		// Before, every click appended an identical
+		// anchor stop at the same address.
 		m.applyRefHighlight(highlight)
 		m.notes.sidebar.focused = false
 		m.notes.editor.Blur()

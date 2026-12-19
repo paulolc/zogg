@@ -58,14 +58,15 @@ func TestAtomEditor2131(t *testing.T) {
 	if strings.Contains(joined, "#:~:text=") || !strings.Contains(plainOf(joined), "¶ ") {
 		t.Errorf("focused render not atomic label:\n%s", plainOf(joined))
 	}
-	// Cursor from above selects the whole atom; body
-	// scrolls the passage to the middle and highlights.
+	// Cursor from above selects the whole atom and does
+	// nothing else (v2.13.2): no scroll, no highlight.
+	yoff0 := m.viewport.YOffset()
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if _, ok := m.notes.atomSelected(); !ok {
 		t.Fatalf("down did not select atom, cursor=%d", m.notes.cursor)
 	}
-	if m.refHighlight == nil {
-		t.Fatal("atom select set no highlight")
+	if m.refHighlight != nil || m.viewport.YOffset() != yoff0 {
+		t.Fatal("atom select scrolled/highlighted")
 	}
 	// Right steps over it as one character; Left reselects.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyRight})
@@ -109,8 +110,13 @@ func TestAtomEditor2131(t *testing.T) {
 
 func TestAtomBrokenAndMiddleScroll2131(t *testing.T) {
 	m := seedAtomDocnote(t)
-	// Middle scroll: passage line sits near viewport middle.
+	// Middle scroll on Enter (v2.13.2): passage line sits
+	// near viewport middle; walking in alone did nothing.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyDown})
+	if m.refHighlight != nil {
+		t.Fatal("walk-in highlighted")
+	}
+	m, _ = m.update(kEnter)
 	if m.refHighlight == nil {
 		t.Fatal("no highlight")
 	}
@@ -127,19 +133,20 @@ func TestAtomBrokenAndMiddleScroll2131(t *testing.T) {
 		t.Errorf("YOffset=%d, want middle %d (passage line %d, height %d)",
 			m.viewport.YOffset(), want, line, m.viewport.Height())
 	}
-	// Broken atom: selectable, reason shown, no scroll.
+	// Broken atom: selectable, nothing else happens.
 	broken := docRef{hash: strings.Repeat("ef", 32),
 		textStart: "nothing here at all"}
 	broken.raw = formatDocRef(broken)
 	m.notes.setEditorValue("above\n"+broken.raw+"\nbelow", 0)
+	m.notes.sidebar.focused = true
 	m.refHighlight = nil
 	yoff := m.viewport.YOffset()
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if _, ok := m.notes.atomSelected(); !ok {
 		t.Fatal("broken atom not selected")
 	}
-	if !strings.Contains(m.notes.editorMsg, "broken:") {
-		t.Errorf("broken reason not shown: %q", m.notes.editorMsg)
+	if m.notes.editorMsg != "" {
+		t.Errorf("broken select showed %q, want silence", m.notes.editorMsg)
 	}
 	if m.viewport.YOffset() != yoff || m.refHighlight != nil {
 		t.Error("broken atom scrolled/highlighted")
@@ -259,7 +266,7 @@ func TestDocnoteTitleInfoBottom2131(t *testing.T) {
 	if !strings.Contains(view, "DOCNOTE: The Republic") {
 		t.Errorf("top frame lacks DOCNOTE title:\n%s", view)
 	}
-	if !strings.Contains(view, "▸ Info") {
+	if !strings.Contains(view, "DOCNOTE Info:") {
 		t.Errorf("collapsed Info panel missing:\n%s", view)
 	}
 	// Bottom bar: containing directory, no title, no NOTE.

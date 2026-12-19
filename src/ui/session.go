@@ -19,8 +19,13 @@ import (
 
 // sessionPersistence resolves the configured persistence:
 // an explicit "disk" or "memory" wins in either mode; empty
-// or invalid values select disk normally and memory in shell
-// mode.
+// or invalid values select memory only in the anonymous
+// shared shell (design B21: concurrent ssh users would
+// clobber one state file) and disk everywhere else — a
+// personalized shell account is one reader, whose history
+// persists across sessions like a direct start (v2.13.2;
+// before, every shell defaulted to memory and a
+// personalized account silently lost its history).
 func (c Config) sessionPersistence() string {
 	switch strings.ToLower(strings.TrimSpace(c.SessionPersistence)) {
 	case "disk":
@@ -28,7 +33,7 @@ func (c Config) sessionPersistence() string {
 	case "memory":
 		return "memory"
 	}
-	if c.ShellMode {
+	if c.ShellMode && c.ShellAnonymous {
 		return "memory"
 	}
 	return "disk"
@@ -70,6 +75,15 @@ type sessionState struct {
 	// state) differs from an explicit open.
 	NotesWidth     int   `json:"notesWidth,omitempty"`
 	NotesCollapsed *bool `json:"notesCollapsed,omitempty"`
+	// NotesWidthManual marks NotesWidth as reader-dragged
+	// (v2.13.2): a manual width is respected always; without
+	// it the panel follows the default expansion rule and
+	// no width is stored. State files from before v2.13.2
+	// carry a width with no flag: a value other than the
+	// old fixed default (42) can only have come from a drag,
+	// so it is read as manual; exactly 42 is read as never
+	// dragged and joins the default rule.
+	NotesWidthManual bool `json:"notesWidthManual,omitempty"`
 	// Navbar/explorer state (B33): drag width and sorts.
 	NavWidth   int    `json:"navWidth,omitempty"`
 	SortFiles  string `json:"sortFiles,omitempty"`
@@ -107,6 +121,25 @@ func loadSession(path string) *sessionState {
 	kept := make([]sessionStop, 0, len(s.Stops))
 	newIndex := -1
 	for i, stop := range s.Stops {
+		// Collapse consecutive exact duplicates (v2.13.2):
+		// same-document reference follows before this
+		// release appended an identical anchor stop per
+		// click, and a saved stack can carry a dozen. A
+		// duplicate of the previous kept stop — same
+		// document, offset, selection and anchor — is not
+		// a place back should land twice.
+		if n := len(kept); n > 0 {
+			prev := kept[n-1]
+			if sameDocPath(prev.Path, stop.Path) &&
+				prev.Yoff == stop.Yoff && prev.Sel == stop.Sel &&
+				prev.Anchor == stop.Anchor &&
+				prev.AnchorSlug == stop.AnchorSlug {
+				if i <= s.Index {
+					newIndex = n - 1
+				}
+				continue
+			}
+		}
 		if !isRemoteURL(stop.Path) && !isJoplinURI(stop.Path) {
 			info, err := os.Stat(stop.Path)
 			if err != nil || info.IsDir() {
@@ -148,11 +181,14 @@ func (m *pagerModel) saveSession() {
 	collapsed := !m.notes.rememberedOpen
 	s := sessionState{Version: sessionVersion, Index: m.histIdx,
 		OpenHistory:    m.common.openHistory,
-		NotesWidth:     m.notes.sidebar.width,
 		NotesCollapsed: &collapsed,
 		NavWidth:       m.navWidth,
 		SortFiles:      m.explore.sortFiles,
 		SortJoplin:     m.explore.sortJoplin}
+	if m.notes.sidebar.manualWidth {
+		s.NotesWidth = m.notes.sidebar.width
+		s.NotesWidthManual = true
+	}
 	// Persisted folds (design B2): carry the loaded map and
 	// refresh the current document's entry when enabled.
 	if m.common.cfg.PersistFolds {
@@ -270,26 +306,29 @@ func loadPersistedFolds(cfg Config) map[string]map[string]bool {
 // width/collapsed state (design B38) from the session
 // state file. Memory persistence (design B21) reads
 // nothing: the panel starts collapsed at default width.
-func loadNotesPanelState(cfg Config) (width int, collapsed bool) {
+func loadNotesPanelState(cfg Config) (width int, manual, collapsed bool) {
 	width, collapsed = notesDefaultWidth, true
 	if cfg.sessionPersistence() == "memory" || cfg.StateFile == "" {
-		return width, collapsed
+		return width, manual, collapsed
 	}
 	data, err := os.ReadFile(cfg.StateFile)
 	if err != nil {
-		return width, collapsed
+		return width, manual, collapsed
 	}
 	var s sessionState
 	if err := json.Unmarshal(data, &s); err != nil {
-		return width, collapsed
+		return width, manual, collapsed
 	}
 	if s.NotesWidth > 0 {
 		width = s.NotesWidth
+		// Pre-v2.13.2 files have no flag: only a drag
+		// could move the width off the old fixed default.
+		manual = s.NotesWidthManual || s.NotesWidth != notesDefaultWidth
 	}
 	if s.NotesCollapsed != nil {
 		collapsed = *s.NotesCollapsed
 	}
-	return width, collapsed
+	return width, manual, collapsed
 }
 
 // loadNavState reads navbar width and explorer sorts.

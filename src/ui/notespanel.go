@@ -53,6 +53,13 @@ type rightSidebar struct {
 	focused bool
 	width   int
 	tab     rightTabKind
+	// manualWidth: width was dragged by the reader and is
+	// respected always (v2.13.2); without it the open
+	// width follows the default expansion rule.
+	manualWidth bool
+	// lastBorderClick times separator presses for the
+	// double-click reset to the default width.
+	lastBorderClick time.Time
 }
 
 // notesSaveMsg is the autosave debounce tick; only the
@@ -155,6 +162,7 @@ func newNotesPanel(common *commonModel) notesPanel {
 	np.sidebar.width = notesDefaultWidth
 	if common != nil && common.notesWidth > 0 {
 		np.sidebar.width = clampNotesWidth(common.notesWidth)
+		np.sidebar.manualWidth = common.notesWidthManual
 		np.sidebar.open = !common.notesCollapsed
 		np.rememberedOpen = np.sidebar.open
 	}
@@ -184,14 +192,50 @@ func (np *notesPanel) ensureEditor() {
 	np.ready = true
 }
 
+// defaultNotesWidth is the panel expansion rule
+// (v2.13.2) until the reader drags a width of their own:
+// up to the configured main text width W when that fits
+// right of the text column without overlapping it; when
+// it does not fit, only until the panel's left edge
+// reaches the text's right edge (R cells of room); never
+// narrower than W/2, even overlapping the text.
+// width = min(W, max(R, W/2)), recomputed from the live
+// terminal width, so a resize re-expands the panel.
+func (m pagerModel) defaultNotesWidth() int {
+	w := notesDefaultWidth
+	term := 0
+	if m.common != nil {
+		term = m.common.width
+		w = int(m.common.cfg.GlamourMaxWidth) //nolint:gosec
+		if w <= 0 {
+			w = 80
+		}
+	}
+	if term <= 0 {
+		return w
+	}
+	textWidth := min(w, term)
+	margin := 0
+	if m.common != nil {
+		margin = centredIndent(term, textWidth,
+			int(m.common.cfg.MaxIndent)) //nolint:gosec
+	}
+	room := term - (margin + textWidth)
+	return min(w, max(room, w/2))
+}
+
 // notesPanelWidth is the open panel's width in cells,
-// clamped to the terminal.
+// clamped to the terminal: the reader's dragged width
+// when there is one, else the default expansion rule.
 func (m pagerModel) notesPanelWidth() int {
-	w := clampNotesWidth(m.notes.sidebar.width)
+	w := m.defaultNotesWidth()
+	if m.notes.sidebar.manualWidth {
+		w = clampNotesWidth(m.notes.sidebar.width)
+	}
 	if m.common != nil && m.common.width > 0 {
 		w = min(w, max(m.common.width-notesStripWidth, 10))
 	}
-	return w
+	return max(w, 10)
 }
 
 // notesOverlay reports whether the open panel overlays
@@ -715,8 +759,14 @@ func (np *notesPanel) renderEditorLines(m *pagerModel) []string {
 		if r.atomIdx >= 0 {
 			a := atoms[r.atomIdx]
 			text := r.text
+			// Hyperlink formatting (v2.13.2): the
+			// stylesheet's link underline, as body links
+			// render; a broken reference keeps its
+			// struck-through presentation instead.
 			if m.resolveDocRef(a.ref).broken != "" {
 				text = "\x1b[9m" + text + "\x1b[29m"
+			} else if m.linkUnderline {
+				text = "\x1b[4m" + text + "\x1b[24m"
 			}
 			rev := np.sidebar.focused && hasAtom && selectedAtom.start == a.start ||
 				(selStart >= 0 && a.start >= selStart && a.end <= selEnd)
@@ -898,6 +948,24 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 		return nil, false
 	}
 	if x == x0 {
+		// Double-clicking the separator resets a dragged
+		// width back to the default expansion rule
+		// (v2.13.2), immediately.
+		now := time.Now()
+		if !np.sidebar.lastBorderClick.IsZero() &&
+			now.Sub(np.sidebar.lastBorderClick) < 400*time.Millisecond {
+			np.sidebar.lastBorderClick = time.Time{}
+			np.dragBorder = false
+			if np.sidebar.manualWidth {
+				np.sidebar.manualWidth = false
+				m.saveSession()
+				if m.notesReservedWidth() > 0 {
+					return m.rerenderForNotes(), true
+				}
+			}
+			return nil, true
+		}
+		np.sidebar.lastBorderClick = now
 		np.dragBorder = true
 		return nil, true
 	}
@@ -937,13 +1005,16 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 		np.selActive = false
 		np.cursor = a.start
 		np.ensureCursorVisible(m)
-		return m.focusAtomIfSelected(), true
+		// Selecting only (v2.13.2): no scroll, no
+		// highlight until Enter or a follow click.
+		return nil, true
 	}
 	np.sidebar.focused = true
 	np.ensureEditor()
 	np.syncEditorSize(m)
 	_ = np.editor.Focus()
 	m.notesClickPlaceCursor(x-x0-2, y-y0-1)
+	m.clearRefHighlightIfDeselected()
 	return m.armPendingFromSelection(), true
 }
 
@@ -954,6 +1025,9 @@ func (m *pagerModel) notesMouseMotion(x, y int) bool {
 		return false
 	}
 	np.sidebar.width = clampNotesWidth(m.common.width - x)
+	np.sidebar.manualWidth = true
+	// A drag is not half of a double-click.
+	np.sidebar.lastBorderClick = time.Time{}
 	np.syncEditorSize(m)
 	return true
 }

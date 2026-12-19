@@ -66,8 +66,12 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   multi-line editor (type where the box is, shortcuts mute while
   typing, paste, click to place cursor, wrap); `Esc` returns
   focus to the body, `m` again or the collapsed `<` edge tab
-  collapses it (width and collapsed state remembered, drag the
-  border to resize). One continuous note per document/URL,
+  collapses it (collapsed state remembered; the panel expands
+  by default up to the configured text width when that fits
+  right of the text column, else to the text's right edge,
+  never narrower than half the text width — drag the border
+  to set a width of your own, respected always, and
+  double-click the border to return to the default rule). One continuous note per document/URL,
   autosaved, stored centrally under `~/.local/share/zogg/docnotes/`
   (`notes_dir` overrides) in a mirrored layout —
   `web/<scheme>/<host>/<path>.md`, `file/<absolute path>.md` —
@@ -83,15 +87,18 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   re-inserts the currently selected passage the same way,
   mid-writing included. In the editor the reference is
   atomic — always rendered `¶ opening words — breadcrumb`
-  as a hyperlink, never edited as text; the cursor reaching
-  it selects it whole and scrolls the passage to the middle
-  of the body, highlighted; only Backspace/Delete remove
-  it, as one undo step; Enter or click follows to the
-  highlighted passage — the live document only when its hash
-  still matches, otherwise the marked snapshot view. The
+  with hyperlink formatting, never edited as text; the cursor
+  reaching it selects it whole and does nothing else; only
+  Backspace/Delete remove it, as one undo step; Enter or
+  click scrolls the passage to the middle of the body and
+  highlights it (same document: no history entry; the
+  highlight clears when the cursor leaves the reference) —
+  the live document only when its hash still matches,
+  otherwise the marked snapshot view. The
   panel frame is titled `DOCNOTE: <title>`; a collapsible
-  Info unit at the top of the docnote (generated, not
-  stored) shows the associated document, its hash, created
+  `DOCNOTE Info: (<url or filepath>)` unit at the top of the
+  docnote (generated, not stored, separator line below)
+  shows the associated document, its hash, created
   and updated dates and the note's own location; the bottom
   bar shows the docnote's directory path (Joplin: notebook
   and note ID). Snapshot
@@ -217,8 +224,9 @@ beside it in `zogg-state.json`; caches live under `~/.cache/zogg/`.
 Docnotes live under `~/.local/share/zogg/docnotes/` unless `notes_dir`
 points elsewhere. `session_persistence: memory` keeps the history stack in RAM only —
 no state file read or written, no resume, discarded at exit; unset
-means `disk` normally and `memory` in login-shell mode (below), and
-an explicit `disk` overrides that shell default.
+means `disk` normally and in a personalized login-shell account,
+`memory` only in the anonymous shared shell (below), and an
+explicit value overrides either default.
 
 Upgrading from glowex (pre-2.0.0): on first run, if `~/.config/zogg/`
 does not exist and `~/.config/glow/` does, zogg copies `glow.yml` to
@@ -277,10 +285,11 @@ above) loops on that code and disconnects on any other, so a newly
 installed binary is picked up without dropping the ssh connection.
 EXIT disconnects with code 0. Without the wrapper, RESTART simply
 exits 75. History is
-ephemeral by default in shell mode (`session_persistence` above):
-concurrent ssh users share the one account, so each session's stack
-lives in RAM and is discarded at exit unless the account config
-explicitly selects `disk`.
+ephemeral by default in the anonymous shell
+(`session_persistence` above): concurrent ssh users share the one
+account, so each session's stack lives in RAM and is discarded at
+exit unless the account config explicitly selects `disk`. A
+personalized shell account persists its history across sessions.
 
 Anonymous access is optional and off by default: nothing above
 makes an account anonymous. A shared account is declared with
