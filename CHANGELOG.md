@@ -8,6 +8,40 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.12.1 — 2026-12-18
+
+- **One navbar semantics (B33 correction):** HISTORY,
+  EXPLORE and TOC now behave alike wrt document loading
+  in the body. The cursor walks entries without loading
+  anything — selecting a directory (or any entry) never
+  changes the text body area; Enter on a document loads
+  it as a history stop and focuses the body; Enter on a
+  directory/notebook/collection expands or collapses
+  it in place; Right leaves the navbar for the body,
+  Left walks toward BACK/FORWARD; Esc returns focus to
+  the body. The B33 preview-on-selection-move model is
+  removed. `l`/`h` keep the EXPLORE tree walk; single
+  click selects only, double-click loads, glyph click
+  toggles expansion.
+- **Tab order and shortcut:** tabs are HISTORY |
+  EXPLORE | TOC (EXPLORE middle, TOC rightmost; Tab
+  cycling, mouse mapping and junction geometry follow).
+  Lowercase `e` opens EXPLORE with the e underlined,
+  like `h`/`t`; no shortcut opens an external editor
+  (the `e` editor handoff is gone; uppercase `E` stays
+  expand-all-folds). The tab junction's bottom-right
+  corner now closes into the panel border in one
+  aligned corner for every showing tab and panel width.
+- **Old file listing disabled:** glow's flat listing is
+  no longer accessed or opened in any way. Startup with
+  no document opens EXPLORE over an empty body (a start
+  directory's `index.md`/`README.md` still opens);
+  Back at the oldest stop, Delete, and a cancelled
+  startup load land in EXPLORE; no listing search runs
+  at startup. `All Markdown` remains a collection
+  inside EXPLORE. Shell confinement and the anonymous
+  shell (confined Files, no Joplin) are unchanged.
+
 ## v2.12.0 — 2026-12-18
 
 - **B33 — Navbar file explorer tab:** a third `EXPLORE`

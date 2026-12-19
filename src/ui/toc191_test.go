@@ -257,16 +257,16 @@ func TestToc191OverlayBoxAndPadding(t *testing.T) {
 	if got := plainOf(view[0]); !strings.HasPrefix(got, "< BACK") {
 		t.Errorf("overlay line 0 = %q, want BACK at the top-left edge", got)
 	}
-	if got := plainOf(view[1]); !strings.HasPrefix(got, "┌─────────┬─────┬─────────┐") {
+	if got := plainOf(view[1]); !strings.HasPrefix(got, "┌─────────┬─────────┬─────┐") {
 		t.Errorf("overlay line 1 = %q, want tab tops below the buttons row", got)
 	}
 	if got := plainOf(view[len(view)-2]); !strings.HasPrefix(got, "└─") || !strings.Contains(got, "┘") {
 		t.Errorf("overlay last panel line = %q, want the box's bottom border", got)
 	}
-	if got := plainOf(view[2]); !strings.HasPrefix(got, "│ HISTORY │ TOC │") {
+	if got := plainOf(view[2]); !strings.HasPrefix(got, "│ HISTORY │ EXPLORE │ TOC │") {
 		t.Errorf("overlay line 2 = %q, want the box-tab labels", got)
 	}
-	if got := plainOf(view[3]); !strings.HasPrefix(got, "├─────────┘     └") || !strings.Contains(got, "┐") {
+	if got := plainOf(view[3]); !strings.HasPrefix(got, "├─────────┴─────────┘     └") || !strings.Contains(got, "┐") {
 		t.Errorf("overlay line 3 = %q, want the tab junction / panel top border (v2.9.3)", got)
 	}
 	// The first entry sits two cells in: border + padding.

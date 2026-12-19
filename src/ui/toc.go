@@ -389,8 +389,8 @@ func (m *pagerModel) syncTocAfterScroll(yBefore int) {
 // the offset derives from the anchoring rules.
 func (m *pagerModel) resetTocPanel() {
 	if m.navTab == navTabExplore && m.navFocus == navFocusExplore {
-		// Explorer preview/commit navigation keeps the
-		// EXPLORE tab, focus and selection (B33).
+		// Navigation while walking EXPLORE keeps the
+		// tab, focus and selection.
 		m.tocOverride = tocOvrOpen
 		m.tocHover = -1
 		m.tocCur = -2
@@ -457,6 +457,12 @@ func (m *pagerModel) toggleTocPanel() {
 // the panel is untouched and survives the transition.
 func (m *pagerModel) tocResizeFollowsRule() {
 	if m.tocManual {
+		return
+	}
+	if m.navTab == navTabExplore {
+		// The space rule is TOC's; EXPLORE opened
+		// deliberately (e, startup) stays open across
+		// resizes, overlaying when narrow (v2.12.1).
 		return
 	}
 	m.tocOverride = tocOvrAuto
@@ -750,13 +756,15 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 					m.tocSel = idx
 					m.clampTocOffset()
 					if double {
-						return m.commitExploreSelection(), true
+						return m.loadExploreSelection(), true
 					}
 					// Click on the expand glyph toggles.
 					if node.expandable && x <= 2+node.depth*2 {
 						return m.toggleExploreNode(node), true
 					}
-					return m.scheduleExplorePreview(), true
+					// Single click selects only; the
+					// body does not change (v2.12.1).
+					return nil, true
 				}
 				return m.followTocEntry(idx)
 			}

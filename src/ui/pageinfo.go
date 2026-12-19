@@ -26,8 +26,9 @@ import (
 // conversion route for web pages. Clicking the source row,
 // or Enter, copies it to the clipboard with a confirmation
 // in the dialog. A single CLOSE button; Esc or `i` closes.
-// In the file listing `i` shows root info instead: the
-// directory (relative), file count, and total size.
+// With no document loaded (EXPLORE over an empty body)
+// `i` shows root info instead: the directory (relative),
+// file count, and total size.
 
 type pageInfoRow struct {
 	label string
@@ -46,7 +47,8 @@ var pageInfoButtons = []dialogButton{{"CLOSE"}}
 // openPageInfo builds and shows the dialog for whichever
 // view is current.
 func (m *model) openPageInfo() {
-	if m.state == stateShowDocument {
+	if m.state == stateShowDocument &&
+		(m.pager.renderedPath != "" || m.pager.currentDocument.localPath != "") {
 		m.infoDlg = m.pagerPageInfo()
 	} else {
 		m.infoDlg = m.listingPageInfo()
@@ -293,16 +295,22 @@ func isExternalDest(dest, remoteBase string) bool {
 // listingPageInfo builds the root-info rows for the file
 // listing.
 func (m model) listingPageInfo() *pageInfoState {
+	// Root info from the directory itself (v2.12.1: the
+	// old listing that used to supply the count is gone).
 	var total int64
-	for _, md := range m.stash.markdowns {
-		if info, err := os.Stat(md.localPath); err == nil {
-			total += info.Size()
+	files := 0
+	if entries, err := os.ReadDir(m.infoRoot()); err == nil {
+		for _, e := range entries {
+			if info, err := e.Info(); err == nil && !e.IsDir() {
+				files++
+				total += info.Size()
+			}
 		}
 	}
 	return &pageInfoState{
 		rows: []pageInfoRow{
 			{"Directory", "."},
-			{"Files", fmt.Sprintf("%d", len(m.stash.markdowns))},
+			{"Files", fmt.Sprintf("%d", files)},
 			{"Total size", humanize.Bytes(uint64(total))}, //nolint:gosec
 		},
 		copyRow:   0,

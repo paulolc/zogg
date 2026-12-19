@@ -387,7 +387,7 @@ func loadJoplinDocument(cfg Config, id, contextLabel string) (*markdown, error) 
 	return md, nil
 }
 
-func loadJoplinPreview(cfg Config, n *exploreNode) (*markdown, error) {
+func loadJoplinDocumentNode(cfg Config, n *exploreNode) (*markdown, error) {
 	switch n.kind {
 	case exploreNote:
 		return loadJoplinDocument(cfg, n.joplinID, n.context)
@@ -413,7 +413,7 @@ func loadJoplinPreview(cfg Config, n *exploreNode) (*markdown, error) {
 		if n.context != "" {
 			body += "\n" + n.context + "\n"
 		}
-		body += "\nEnter expands; move to a note to preview it. Press ? for Joplin search.\n"
+		body += "\nEnter expands. Press ? for Joplin search.\n"
 		return &markdown{Note: n.label, Body: body}, nil
 	}
 }

@@ -385,65 +385,101 @@ func TestExploreFilesystemListing(t *testing.T) {
 	if err != nil || len(nodes) != 1 {
 		t.Errorf("search deep: %v %v", nodes, err)
 	}
-	// Bounded preview + binary metadata.
+	// Bounded load + binary metadata.
 	big := filepath.Join(dir, "big.md")
-	_ = os.WriteFile(big, []byte(strings.Repeat("x", explorePreviewLimit+10)), 0o644)
-	md, err := loadFilePreview(Config{}, &exploreNode{
+	_ = os.WriteFile(big, []byte(strings.Repeat("x", exploreLoadLimit+10)), 0o644)
+	md, err := loadFileDocument(Config{}, &exploreNode{
 		provider: "files", kind: exploreFile, label: "big.md", path: big})
-	if err != nil || !strings.Contains(md.Body, "Preview truncated") {
-		t.Errorf("big preview: %v", err)
+	if err != nil || !strings.Contains(md.Body, "Showing first") {
+		t.Errorf("big load: %v", err)
 	}
-	md, err = loadFilePreview(Config{}, &exploreNode{
+	md, err = loadFileDocument(Config{}, &exploreNode{
 		provider: "files", kind: exploreFile, label: "c.bin",
 		path: filepath.Join(dir, "c.bin"), unsupported: true})
 	if err != nil || !strings.Contains(md.Body, "Unsupported file type") {
-		t.Errorf("binary preview: %v %q", err, md.Body)
+		t.Errorf("binary load: %v %q", err, md.Body)
 	}
 }
 
-func TestExplorePreviewCommitEsc(t *testing.T) {
+// v2.12.1 navbar semantics: walking EXPLORE loads
+// nothing; Enter on a directory expands in place; Enter
+// on a document loads it and focuses the body; Right
+// leaves the navbar for the body.
+func TestExploreWalkNoLoadEnterLoads(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText.\n", 200, 40)
 	dir := m.common.cwd
 	other := filepath.Join(dir, "other.md")
 	if err := os.WriteFile(other, []byte("# Other\n\nOther text.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	histBefore := len(m.hist)
-	// Enter EXPLORE and load Files children synchronously.
-	_ = m.switchNavTab(navTabExplore)
-	if m.navTab != navTabExplore || m.navFocus != navFocusExplore {
-		t.Fatalf("explore tab/focus = %v/%v", m.navTab, m.navFocus)
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	histBefore := len(m.hist)
+	renderedBefore := m.renderedPath
+	_ = m.switchNavTab(navTabExplore)
 	root := m.explore.roots[0]
 	children, err := loadExploreChildren(m.common.cfg, root, "name", "updated", false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.onExploreChildren(exploreChildrenMsg{nodeID: root.id, children: children})
-	// Select other.md and preview it.
-	idx := -1
-	for i, row := range m.explore.rows {
-		if row.path == other {
-			idx = i
+	// Walk every row: body and history untouched.
+	for i := range m.explore.rows {
+		m.tocSel = i
+		m.moveExploreSelection(0)
+		if m.renderedPath != renderedBefore || len(m.hist) != histBefore {
+			t.Fatalf("walk loaded something at row %d (%s)", i, m.explore.rows[i].label)
 		}
 	}
-	if idx < 0 {
-		t.Fatal("other.md not in explorer rows")
+	// Enter on the directory expands in place.
+	subIdx := -1
+	otherIdx := -1
+	for i, row := range m.explore.rows {
+		if row.label == "sub" {
+			subIdx = i
+		}
+		if row.path == other {
+			otherIdx = i
+		}
 	}
-	m.tocSel = idx
-	m.explore.previewGen++
-	m.explore.previewNodeID = m.explore.rows[idx].id
-	md, err := loadExplorePreview(m.common.cfg, m.explore.rows[idx])
-	if err != nil {
-		t.Fatal(err)
+	if subIdx < 0 || otherIdx < 0 {
+		t.Fatal("sub/other.md not in explorer rows")
 	}
-	cmd := m.onExplorePreview(explorePreviewMsg{
-		gen: m.explore.previewGen, nodeID: m.explore.rows[idx].id, md: md})
-	if cmd == nil || !m.explore.previewActive {
-		t.Fatal("preview did not start")
+	m.tocSel = subIdx
+	m.loadExploreSelection()
+	if !m.explore.rows[subIdx].expanded || m.navFocus != navFocusExplore {
+		t.Error("Enter on directory did not expand in place")
 	}
-	// Simulate its render landing.
-	b, err := glamourRender(m, md.Body)
+	if m.renderedPath != renderedBefore {
+		t.Error("Enter on directory changed the body")
+	}
+	// Right leaves the navbar for the body.
+	if _, ok := m.exploreKey(tea.KeyPressMsg{Code: tea.KeyRight}); !ok {
+		t.Fatal("right not consumed")
+	}
+	if m.navFocus != navFocusBody {
+		t.Errorf("right: focus=%v, want body", m.navFocus)
+	}
+	// Back in, Enter on the document loads + focuses body.
+	m.navFocus = navFocusExplore
+	for i, row := range m.explore.rows {
+		if row.path == other {
+			otherIdx = i
+		}
+	}
+	m.tocSel = otherIdx
+	cmd := m.loadExploreSelection()
+	if cmd == nil || m.navFocus != navFocusBody {
+		t.Fatal("Enter on document did not load/focus body")
+	}
+	msg := cmd()
+	open, ok := msg.(openDocMsg)
+	if !ok {
+		t.Fatalf("Enter produced %T, want openDocMsg", msg)
+	}
+	m.currentDocument = open.md
+	b, err := glamourRender(m, open.md.Body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,35 +487,8 @@ func TestExplorePreviewCommitEsc(t *testing.T) {
 		content: b.content, links: b.links, anchors: b.anchors,
 		headings: b.headings, margin: b.margin, srcMap: b.srcMap,
 		srcLines: b.srcLines, width: m.bodyAreaWidth()})
-	if len(m.hist) != histBefore {
-		t.Errorf("preview created a history stop: %d -> %d", histBefore, len(m.hist))
-	}
-	if m.renderedPath != other {
-		t.Errorf("preview renderedPath = %q", m.renderedPath)
-	}
-	// Esc abandons: back to the original document.
-	cmd = m.abandonExplorePreview()
-	if cmd == nil || m.explore.previewActive {
-		t.Fatal("abandon failed")
-	}
-	if m.currentDocument.localPath == other {
-		t.Error("abandon kept preview document")
-	}
-	// Preview again and commit with Enter.
-	m.explore.previewGen++
-	m.onExplorePreview(explorePreviewMsg{
-		gen: m.explore.previewGen, nodeID: m.explore.rows[idx].id, md: md})
-	b, _ = glamourRender(m, md.Body)
-	m.onContentRendered(contentRenderedMsg{
-		content: b.content, links: b.links, anchors: b.anchors,
-		headings: b.headings, margin: b.margin, srcMap: b.srcMap,
-		srcLines: b.srcLines, width: m.bodyAreaWidth()})
-	m.commitExploreSelection()
-	if m.explore.previewActive || m.navFocus != navFocusBody {
-		t.Error("commit did not focus body")
-	}
 	if len(m.hist) != histBefore+1 || m.hist[m.histIdx].path != other {
-		t.Errorf("commit history = %+v idx %d", m.hist, m.histIdx)
+		t.Errorf("history after Enter = %+v idx %d", m.hist, m.histIdx)
 	}
 }
 

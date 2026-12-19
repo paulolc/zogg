@@ -435,7 +435,7 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 	if idx := len([]rune(plainLine[:strings.Index(plainLine, "HISTORY")])); idx != 2 {
 		t.Errorf("tabs start at cell %d, want 2 (left-aligned): %q", idx, plainLine)
 	}
-	if !strings.HasPrefix(plainLine, "│ HISTORY │ TOC │") {
+	if !strings.HasPrefix(plainLine, "│ HISTORY │ EXPLORE │ TOC │") {
 		t.Errorf("tab row missing: %q", plainLine)
 	}
 	if strings.Contains(tocTitleStyleOn, "38;") ||
@@ -565,7 +565,7 @@ func TestBreadcrumbBlankRow(t *testing.T) {
 		!strings.Contains(string([]rune(got)[m.tocPanelWidth():]), "╭─") {
 		t.Errorf("blank row = %q, want panel top border + corner arm", got)
 	}
-	if got := plainOf(lines[2]); !strings.HasPrefix(got, "│ HISTORY │ TOC │") {
+	if got := plainOf(lines[2]); !strings.HasPrefix(got, "│ HISTORY │ EXPLORE │ TOC │") {
 		t.Errorf("row 2 = %q, want the box-tab labels beside the first text row", got)
 	}
 	// Panel geometry: full v2.1.0 height, bottom border on

@@ -27,11 +27,13 @@ func TestIndexMdHistoryRoot(t *testing.T) {
 		t.Errorf("dir arg: state %v path %q, want index.md document",
 			m.state, m.pager.currentDocument.localPath)
 	}
-	// No index.md: the file browser.
+	// No index.md: EXPLORE over an empty body (v2.12.1).
 	empty := t.TempDir()
 	m = newModel(Config{Path: empty}, "").(model)
-	if m.state != stateShowStash {
-		t.Errorf("no index: state %v, want file browser", m.state)
+	if m.state != stateShowDocument || m.pager.navTab != navTabExplore ||
+		m.pager.navFocus != navFocusExplore {
+		t.Errorf("no index: state %v tab %v focus %v, want EXPLORE",
+			m.state, m.pager.navTab, m.pager.navFocus)
 	}
 	// Resumed history wins over index.md (bare start in dir).
 	other := filepath.Join(dir, "other.md")
@@ -103,13 +105,13 @@ func TestNavbarTitleUppercaseBlankLine(t *testing.T) {
 	lines := strings.Split(m.View(), "\n")
 	// Panel rows since v2.9.3: box-tab tops, labels,
 	// junction, entries.
-	if !strings.HasPrefix(plainOf(lines[0]), "┌─────────┬─────┬─────────┐") {
+	if !strings.HasPrefix(plainOf(lines[0]), "┌─────────┬─────────┬─────┐") {
 		t.Errorf("row 0 = %q, want square-corner tab tops", plainOf(lines[0]))
 	}
-	if !strings.HasPrefix(plainOf(lines[1]), "│ HISTORY │ TOC │") {
+	if !strings.HasPrefix(plainOf(lines[1]), "│ HISTORY │ EXPLORE │ TOC │") {
 		t.Errorf("row 1 = %q, want box-tab labels", plainOf(lines[1]))
 	}
-	if plain2 := plainOf(lines[2]); !strings.HasPrefix(plain2, "├─────────┘     └") {
+	if plain2 := plainOf(lines[2]); !strings.HasPrefix(plain2, "├─────────┴─────────┘     └") {
 		t.Errorf("row 2 = %q, want tab junction with TOC open into panel", plain2)
 	}
 	if m.tocEntryAtRow(2) != -1 || m.tocEntryAtRow(3) != m.tocOffset {

@@ -253,11 +253,11 @@ func (m *pagerModel) cancelCurrentLoad() (tea.Cmd, bool) {
 		m.pendingSession = nil
 		m.pendingAppend = false
 		m.pendingRemoteResume = ""
-		return func() tea.Msg { return exitPagerMsg{} }, true
+		return func() tea.Msg { return openExploreMsg{} }, true
 	case m.pendingRemoteResume != "":
 		// The startup URL load.
 		m.pendingRemoteResume = ""
-		return func() tea.Msg { return exitPagerMsg{} }, true
+		return func() tea.Msg { return openExploreMsg{} }, true
 	case m.pendingRestore != nil:
 		// A history restore: back to the stop the reader came
 		// from, the target stop kept for a later retry.

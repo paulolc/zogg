@@ -63,8 +63,10 @@ type (
 	reloadMsg struct{}
 )
 
-// exitPagerMsg asks the top-level model to return to the file listing.
-type exitPagerMsg struct{}
+// openExploreMsg asks the top-level model to open the
+// EXPLORE tab (v2.12.1: the old file listing is gone;
+// history exhausted / load cancelled lands in EXPLORE).
+type openExploreMsg struct{}
 
 // exitDialogMsg asks the top-level model to open the exit
 // dialog (v2.9.8: Esc in the pager, after the load-cancel,
@@ -312,6 +314,10 @@ type pagerModel struct {
 	navFocus navFocusKind
 	navWidth int // drag-resized navbar width, 0 = margin rule
 	explore  explorerState
+	// pendingExploreContext is the EXPLORE collection
+	// context of a document Enter just loaded; the
+	// history stop it creates carries it (B34).
+	pendingExploreContext string
 
 	// Notes sidepanel (design B38; ui/notespanel.go).
 	notes notesPanel
@@ -491,7 +497,6 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) tea.Cmd {
 		log.Debug("dropping stale render", "renderedWidth", msg.width, "viewportWidth", m.bodyAreaWidth())
 		return nil
 	}
-	preview := m.explore.previewActive
 
 	path := m.currentDocument.localPath
 	note := m.currentDocument.Note
@@ -550,14 +555,14 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) tea.Cmd {
 			m.histIdx++
 			m.trimHistory()
 		}
-	} else if !preview && m.pendingRestore == nil && !(path == "" && m.renderedPath == "") {
+	} else if m.pendingRestore == nil && !(path == "" && m.renderedPath == "") {
 		switch {
 		case m.histIdx < 0:
-			m.hist = []histEntry{{path: path, note: note, title: documentTitle(m.currentDocument)}}
+			m.hist = []histEntry{{path: path, note: note, title: documentTitle(m.currentDocument), context: m.pendingExploreContext}}
 			m.histIdx = 0
 		case path != m.renderedPath:
 			m.captureCurrentEntry()
-			m.hist = append(m.hist[:m.histIdx+1], histEntry{path: path, note: note, title: documentTitle(m.currentDocument)})
+			m.hist = append(m.hist[:m.histIdx+1], histEntry{path: path, note: note, title: documentTitle(m.currentDocument), context: m.pendingExploreContext})
 			m.histIdx++
 			m.trimHistory()
 		}
@@ -639,7 +644,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) tea.Cmd {
 	// The breadcrumb bar's presence follows the headings
 	// (design B12): take or return its row.
 	m.applyBreadcrumbSize()
-	if navigated && !preview {
+	if navigated {
 		m.resetTocPanel()
 	}
 	if m.navTab == navTabContents && m.tocSel >= len(m.toc) {
@@ -750,11 +755,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) tea.Cmd {
 	// The view is settled: anchor the table-of-contents panel to
 	// it (design B1).
 	m.syncTocPanel()
-	if preview {
-		// Explorer preview (B33): no history stop, no
-		// notes sync, no session save until Enter.
-		return nil
-	}
+	m.pendingExploreContext = ""
 	// Fold the document into the notes state (design
 	// B38/B34): load its note, flag a changed source,
 	// offer reattach for a moved/redirected one.
@@ -1160,9 +1161,6 @@ func scoreLess(a, b [3]int) bool {
 // captureCurrentEntry records the live view state into the current
 // history entry.
 func (m *pagerModel) captureCurrentEntry() {
-	if m.explore.previewActive {
-		return // preview must not overwrite the stop (B33)
-	}
 	if m.histIdx >= 0 && m.histIdx < len(m.hist) {
 		e := histEntry{
 			path:       m.renderedPath,
@@ -1416,7 +1414,7 @@ func (m *pagerModel) handleWebLoadFailure(msg webLoadFailedMsg) tea.Cmd {
 			return cmd
 		}
 		m.pendingSession = nil
-		return func() tea.Msg { return exitPagerMsg{} }
+		return func() tea.Msg { return openExploreMsg{} }
 	}
 	if m.pendingRestore != nil {
 		failed := m.histIdx
@@ -1573,11 +1571,11 @@ func (m *pagerModel) jumpToLine(line int, slug string) (tea.Cmd, bool) {
 }
 
 // historyMove implements back/forward (design F1). Back at the oldest
-// entry returns to the listing.
+// entry opens EXPLORE (v2.12.1).
 func (m *pagerModel) historyMove(dir int) (tea.Cmd, bool) {
 	m.clearTextSelection()
 	if dir < 0 && m.histIdx <= 0 {
-		return func() tea.Msg { return exitPagerMsg{} }, true
+		return func() tea.Msg { return openExploreMsg{} }, true
 	}
 	next := m.histIdx + dir
 	if next < 0 || next >= len(m.hist) {
@@ -1696,19 +1694,6 @@ func (m *pagerModel) openJoplinCmd(id, contextLabel string) tea.Cmd {
 	}
 }
 
-// openPreviewDoc installs an explorer preview (or the
-// document an abandoned preview restores) without the
-// openDocMsg history path; onContentRendered suppresses
-// history/session/notes while previewActive.
-func (m *pagerModel) openPreviewDoc(md *markdown) tea.Cmd {
-	prev := m.currentDocument
-	prevBase := m.remoteBase
-	m.currentDocument = *md
-	m.remoteBase = ""
-	body := string(utils.RemoveFrontmatter([]byte(md.Body)))
-	return m.renderCmd(body, &prev, prevBase, true)
-}
-
 // followJoplinLink handles Joplin internal destinations:
 // :/<id> and joplin://note/<id> (B34). The ID may name a
 // note or a resource; notes win, resources download or
@@ -1752,7 +1737,7 @@ func (m *pagerModel) followJoplinLink(link docLink) (tea.Cmd, bool) {
 			label: res.displayName(), joplinID: id,
 			resource: &res, context: ctxLabel,
 		}
-		md, err = loadJoplinPreview(cfg, node)
+		md, err = loadJoplinDocumentNode(cfg, node)
 		if err != nil {
 			return webLoadFailedMsg{url: dest, err: err}
 		}
@@ -1796,14 +1781,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 
 	case exploreChildrenMsg:
 		cmd := m.onExploreChildren(msg)
-		if m.selectJoplinNotesNode() {
-			cmd = tea.Batch(cmd, m.scheduleExplorePreview())
-		}
+		m.selectJoplinNotesNode()
 		return m, cmd
-	case explorePreviewTickMsg:
-		return m, m.onExplorePreviewTick(msg)
-	case explorePreviewMsg:
-		return m, m.onExplorePreview(msg)
 	case exploreSearchMsg:
 		return m, m.onExploreSearch(msg)
 	case exploreDownloadMsg:
@@ -1833,7 +1812,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, m.conflictKey(msg)
 		}
 		// EXPLORE focus (B33/B34): its own key set; Tab
-		// cycles panels, t/m/M keep their global meaning.
+		// cycles panels; t/e/m/M/q/o/i/b/f keep their
+		// global meaning (h is the tree collapse here).
 		if m.navFocus == navFocusExplore && m.tocOpen() &&
 			!m.notesFocused() && m.saveAs == nil && m.siteSearchDlg == nil &&
 			(m.search == nil || !m.search.editing) && !m.sourceView {
@@ -1852,7 +1832,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				if cmd, ok := m.exploreKey(msg); ok {
 					return m, cmd
 				}
-			case "t", "m", "M":
+			case "t", "e", "m", "M", "q", "o", "i", "b", "f":
 				// Fall through to the global keys — but
 				// never while typing in the filter/search
 				// input, where they are text.
@@ -2023,26 +2003,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			m.viewport.HalfPageUp()
 
 		case "e":
-			if m.currentDocument.joplinID != "" {
-				return m, m.showStatusMessage(pagerStatusMessage{"Joplin notes are read-only here; m edits the zogg note", true})
-			}
-			if m.common.cfg.ShellMode {
-				// The editor is a shell escape (design B17).
-				return m, m.showStatusMessage(pagerStatusMessage{"Editing is disabled in shell mode", true})
-			}
-			if m.remoteBase != "" {
-				return m, m.showStatusMessage(pagerStatusMessage{"Cannot edit a remote document", true})
-			}
-			lineno := int(math.RoundToEven(float64(m.viewport.TotalLineCount()) * m.viewport.ScrollPercent()))
-			if m.viewport.AtTop() {
-				lineno = 0
-			}
-			log.Info(
-				"opening editor",
-				"file", m.currentDocument.localPath,
-				"line", fmt.Sprintf("%d/%d", lineno, m.viewport.TotalLineCount()),
-			)
-			return m, openEditor(m.currentDocument.localPath, lineno)
+			// EXPLORE tab (v2.12.1). No shortcut opens
+			// an external editor.
+			return m, m.openExploreTab()
 
 		case "c":
 			// Copy using OSC 52
@@ -2067,7 +2030,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 
 		case "r", "f5", "ctrl+r":
-			if m.currentDocument.joplinID != "" && !m.explore.previewActive {
+			if m.currentDocument.joplinID != "" {
 				return m, m.openJoplinCmd(m.currentDocument.joplinID, m.currentDocument.joplinContext)
 			}
 			// Reloading a remote document re-fetches and
@@ -2523,15 +2486,6 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 		return m, loadLocalMarkdown(m.common.cfg, &m.currentDocument)
 
-	// We've finished editing the document, potentially making changes. Let's
-	// retrieve the latest version of the document so that we display
-	// up-to-date contents.
-	case editorFinishedMsg:
-		if m.currentDocument.joplinID != "" {
-			return m, nil
-		}
-		return m, loadLocalMarkdown(m.common.cfg, &m.currentDocument)
-
 	// We've received terminal dimensions, either for the first time or
 	// after a resize
 	case tea.WindowSizeMsg:
@@ -2872,7 +2826,7 @@ func (m pagerModel) helpView() (s string) {
 		"g/home  go to top",
 		"G/end   go to bottom",
 		"c       copy contents",
-		"e       edit this document",
+		"e       explore panel",
 		"r/F5    reload this document",
 		"esc/q   exit",
 		"q       exit",
@@ -2898,8 +2852,8 @@ func (m pagerModel) helpView() (s string) {
 	s += "t        toc panel           " + "h       history panel" + "\n"
 	s += "m        notes panel         " + "M       notes index" + "\n"
 	s += "ctrl+alt+d  delete Joplin zogg note (to trash)" + "\n"
-	s += "tab      history/toc/explore " + "shift+wheel pan sideways" + "\n"
-	s += "explore  j/k preview · enter open · esc back · / filter · ? search\n"
+	s += "tab      history/explore/toc " + "shift+wheel pan sideways" + "\n"
+	s += "explore  j/k walk · enter open/expand · → body · / filter · ? search\n"
 	s += "         s sort · . hidden · u unsupported · r refresh\n"
 	s += "v        view source         " + "esc      cancel loading" + "\n"
 	s += "s        save as             " + "tab      toggle save form" + "\n"

@@ -358,21 +358,27 @@ func TestExitDialogBothModes(t *testing.T) {
 
 func TestExitDialogEscFilterFirst(t *testing.T) {
 	m := exitFixture(t, false)
-	// While filtering, Esc clears the filter first.
-	m.stash.filterState = filtering
+	// Startup lands in EXPLORE (v2.12.1). While its
+	// filter input is open, Esc cancels the input first.
+	if m.pager.navFocus != navFocusExplore {
+		t.Fatalf("startup focus = %v, want EXPLORE", m.pager.navFocus)
+	}
+	m.pager.explore.inputMode = exploreInputFilter
+	m.pager.explore.input = "x"
+	m.pager.explore.filter = "x"
 	m2, _ := m.Update(kEsc)
 	m = m2.(model)
 	if m.exitDlg {
 		t.Error("Esc while filtering opened the exit dialog")
 	}
-	if m.stash.filterState == filtering {
+	if m.pager.explore.inputMode != exploreInputNone || m.pager.explore.filter != "" {
 		t.Error("Esc while filtering did not clear the filter")
 	}
-	// A second Esc, filter gone, stays in the listing
-	// (v2.9.0: no last document to return to).
+	// A second Esc leaves the navbar for the body; no dialog.
 	m2, _ = m.Update(kEsc)
-	if m2.(model).exitDlg {
-		t.Error("Esc after filter clear opened the dialog")
+	m = m2.(model)
+	if m.exitDlg || m.pager.navFocus != navFocusBody {
+		t.Error("Esc after filter clear opened the dialog or stayed in navbar")
 	}
 }
 

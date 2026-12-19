@@ -17,12 +17,13 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
 
 ## What it does
 
-- Opens a file, a directory (file listing), a URL, or piped Markdown.
+- Opens a file, a directory (EXPLORE over an empty body, or its
+  `index.md`/`README.md`), a URL, or piped Markdown.
   With no argument it resumes the previous session, history included;
   an explicit file/URL argument (or a start directory's `index.md`,
   else `README.md`) appends to the saved history instead of
   replacing it. `r`, F5 or Ctrl+R reloads the document. Local
-  `.html`/`.htm`/`.xhtml` files — in the listing, the Open dialog, a
+  `.html`/`.htm`/`.xhtml` files — in EXPLORE, the Open dialog, a
   followed link, or as the argument — open through the same HTML
   conversion route as web pages; view source always shows the
   Markdown source, never the document source.
@@ -36,12 +37,12 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   to Markdown natively (readability extraction, no external tools),
   or by an external converter command you configure.
 - A table-of-contents side panel tracks the visible section and is
-  itself walkable; it carries HISTORY, TOC and EXPLORE box tabs
-  attached to its top edge (`t` opens it on TOC, `h` on HISTORY,
-  Tab cycles the three, and entering from the body lands on the
-  last-used tab — the tabs themselves are not walk stops, the
-  unselected tab is dim, and each tab's focus-key letter (H/T)
-  is underlined; collapsed, the panel is a vertical line with
+  itself walkable; it carries HISTORY, EXPLORE and TOC box tabs
+  in that order attached to its top edge (`h` opens it on
+  HISTORY, `e` on EXPLORE, `t` on TOC, Tab cycles the three,
+  and entering from the body lands on the last-used tab — the
+  tabs themselves are not walk stops, the unselected tab is
+  dim, and each tab's shortcut letter (h/e/t) is underlined; collapsed, the panel is a vertical line with
   a `>` handle — entries
   newest first with the current stop marked) and a walkable
   `< BACK` / `FORWARD >` buttons on their own row at the
@@ -54,8 +55,11 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   (Esc there closes it); selecting
   a TOC section focuses the body in that section. A breadcrumb bar at the top shows the heading
   chain governing the visible text, nearest heading first
-  (`breadcrumb: false` disables it). Esc in the file listing
-  returns to the last open document.
+  (`breadcrumb: false` disables it). All navbar tabs share one
+  semantics: the cursor walks entries without loading anything
+  into the body, Enter selects and loads (focus to the body),
+  Right leaves the navbar for the body, Left walks toward
+  BACK/FORWARD.
 - Notes sidepanel: `m` opens a right-hand panel with a real
   multi-line editor (type where the box is, shortcuts mute while
   typing, paste, click to place cursor, wrap); `Esc` returns
@@ -85,8 +89,13 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   disabled in the anonymous shell), over Joplin: Notebooks/Tags
   trees, Recent/Todos/Search/Conflicts/Trash collections, `?`
   Joplin query search, internal `:/<id>` links, attachments.
-  Selection previews without a history stop; Enter commits, Esc
-  restores. With Joplin configured, new notes-sidepanel notes go
+  Walking entries loads nothing; Enter on a document loads it
+  and focuses the body, Enter on a directory/notebook/collection
+  expands or collapses it in place (`l`/`h` walk the tree),
+  single click selects, double-click loads. No shortcut opens
+  an external editor. The old flat file listing is disabled —
+  startup with no document, Back at the oldest stop, and Delete
+  all land in EXPLORE. With Joplin configured, new notes-sidepanel notes go
   to Joplin's `Zogg/Notes` notebook (`notes_backend:
   auto|filesystem|joplin`; existing filesystem notes still open
   locally, snapshots as note resources, offline outbox,
@@ -138,7 +147,7 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   alt text.
 - Page info on `i`: title, source (URL, or path relative to the
   root), counts, reading time and times in a dialog; the source row
-  copies on click or Enter. In the file listing, `i` shows root info.
+  copies on click or Enter. With no document loaded, `i` shows root info.
 - Loading spinner with Esc-to-cancel for web fetches and conversions.
 - `o` opens a dialog for a file path or URL, with Tab completion
   and history recall; URLs are sanitised to browser limits
@@ -215,11 +224,11 @@ sudo useradd -m -s /usr/local/bin/zogg-shell reader
 
 In shell mode navigation cannot leave the root (`shell_root` in the
 user's `zogg.yml`, default their home; symlinks are resolved and
-checked, hidden files are not shown), the editor and Save As are
+checked, hidden files are not shown), Save As is
 disabled, OS-opener hand-offs are inert, external renderers are off
 unless `shell_renderers: true`, and web fetching is off unless
 `shell_web: true`. `shell_start` names a document to open on login
-instead of the file listing. Paths outside the served root and
+instead of EXPLORE over the root. Paths outside the served root and
 `file://` URLs are refused everywhere — deep links, followed links
 and the Open dialog alike.
 

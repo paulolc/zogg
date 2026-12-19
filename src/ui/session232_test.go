@@ -51,8 +51,10 @@ func TestMemoryPersistenceDoesNotResume(t *testing.T) {
 	// Explicit memory outside shell mode: no resume.
 	cfg := base
 	cfg.SessionPersistence = "memory"
-	if md := newModel(cfg, "").(model); md.state != stateShowStash {
-		t.Errorf("memory start state = %v, want the file browser (no resume)", md.state)
+	if md := newModel(cfg, "").(model); md.state != stateShowDocument ||
+		md.pager.navTab != navTabExplore || md.pager.currentDocument.localPath != "" {
+		t.Errorf("memory start = state %v tab %v doc %q, want EXPLORE over empty body (no resume)",
+			md.state, md.pager.navTab, md.pager.currentDocument.localPath)
 	}
 
 	// Shell mode, unset: memory by default, no resume even
@@ -60,8 +62,10 @@ func TestMemoryPersistenceDoesNotResume(t *testing.T) {
 	cfg = base
 	cfg.ShellMode = true
 	cfg.ShellRoot = f.dir
-	if md := newModel(cfg, "").(model); md.state != stateShowStash {
-		t.Errorf("shell default start state = %v, want the file browser (no resume)", md.state)
+	if md := newModel(cfg, "").(model); md.state != stateShowDocument ||
+		md.pager.navTab != navTabExplore || md.pager.currentDocument.localPath != "" {
+		t.Errorf("shell default start = state %v tab %v doc %q, want EXPLORE over empty body (no resume)",
+			md.state, md.pager.navTab, md.pager.currentDocument.localPath)
 	}
 
 	// Shell mode, explicit disk: resume as before.
@@ -108,30 +112,24 @@ func TestMemoryPersistenceWritesNoStateFile(t *testing.T) {
 // A document start (file argument) must still populate the
 // listing, rooted at the file's directory, so Esc back does
 // not land on an empty stash.
-func TestListingPopulatedOnDocumentStart(t *testing.T) {
+// v2.12.1: no file-listing search runs at startup; the
+// old listing is disabled and EXPLORE loads its own roots.
+func TestNoListingSearchOnDocumentStart(t *testing.T) {
 	dir := t.TempDir()
 	start := filepath.Join(dir, "start.md")
-	other := filepath.Join(dir, "other.md")
-	for _, p := range []string{start, other} {
-		if err := os.WriteFile(p, []byte("# Title\n\nText.\n"), 0o644); err != nil {
+	for _, name := range []string{"start.md", "other.md"} {
+		if err := os.WriteFile(filepath.Join(dir, name),
+			[]byte("# T\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-
 	cfg := Config{
 		GlamourEnabled: true, GlamourStyle: "dark", GlamourMaxWidth: 80,
 		MaxIndent: 50, Path: start,
 	}
 	md := newModel(cfg, "").(model)
-	if md.state != stateShowDocument {
-		t.Fatalf("file start state = %v, want the document view", md.state)
-	}
 	tm, _ := md.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	md = tm.(model)
-
-	// Execute Init's commands concurrently (spinner ticks and
-	// renders may lag) and feed messages back until the file
-	// search reports finished.
 	msgs := make(chan tea.Msg, 64)
 	var exec func(cmd tea.Cmd)
 	exec = func(cmd tea.Cmd) {
@@ -151,27 +149,25 @@ func TestListingPopulatedOnDocumentStart(t *testing.T) {
 		}()
 	}
 	exec(md.Init())
-
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(3 * time.Second)
 	for {
 		select {
 		case msg := <-msgs:
-			if init, ok := msg.(initLocalFileSearchMsg); ok {
-				if resolved, err := filepath.EvalSymlinks(dir); err == nil && init.cwd != resolved && init.cwd != dir {
-					t.Errorf("listing root = %q, want the file's directory %q", init.cwd, dir)
-				}
+			if _, ok := msg.(initLocalFileSearchMsg); ok {
+				t.Fatal("Init started the disabled file-listing search")
 			}
 			tm, cmd := md.Update(msg)
 			md = tm.(model)
 			exec(cmd)
-			if _, ok := msg.(localFileSearchFinished); ok {
-				if len(md.stash.markdowns) != 2 {
-					t.Fatalf("listing holds %d files, want 2 (start.md, other.md)", len(md.stash.markdowns))
+			if md.pager.renderedPath == start {
+				if len(md.stash.markdowns) != 0 {
+					t.Fatalf("listing holds %d files, want 0 (disabled)",
+						len(md.stash.markdowns))
 				}
 				return
 			}
 		case <-deadline:
-			t.Fatalf("file search never finished; listing holds %d files", len(md.stash.markdowns))
+			t.Fatal("document never rendered")
 		}
 	}
 }

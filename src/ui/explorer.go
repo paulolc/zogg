@@ -12,10 +12,15 @@ import (
 
 // EXPLORE tab (designs B33+B34, v2.12.0): one virtual
 // explorer engine over two providers — the filesystem and
-// Joplin. Moving the selection previews the document in the
-// body without a history stop; Enter commits it to history
-// and focuses the body; Esc abandons the preview and
-// restores the previous document exactly.
+// Joplin. Navbar semantics are one for all tabs
+// (v2.12.1, superseding the B33 preview-on-selection-move
+// model): the cursor walks entries without loading
+// anything into the body; Enter on a document loads it
+// and focuses the body, Enter on a directory/notebook/
+// collection expands or collapses it in place; Right
+// leaves the navbar for the body, Left walks toward the
+// BACK/FORWARD buttons. l/h keep the tree walk
+// (expand/child, collapse/parent).
 
 type exploreKind int
 
@@ -58,8 +63,8 @@ type exploreNode struct {
 	size        int64
 	updated     int64 // unix ms
 
-	// Joplin note rows carry the list record so preview and
-	// badges need no extra fetch; attachments likewise.
+	// Joplin note rows carry the list record so badges
+	// need no extra fetch; attachments likewise.
 	note     *joplinNote
 	resource *joplinResource
 	notebook string
@@ -104,22 +109,6 @@ const (
 	exploreInputSearch
 )
 
-// previewSaved is the committed document/view an explorer
-// preview temporarily displaced; Esc restores it.
-type previewSaved struct {
-	doc          markdown
-	hasDoc       bool
-	remoteBase   string
-	renderedPath string
-	renderedNote string
-	histIdx      int
-	yoff         int
-	selIdx       int
-	hoff         int
-	folds        map[string]bool
-	navTab       navTabKind
-}
-
 type explorerState struct {
 	roots []*exploreNode
 	rows  []*exploreNode
@@ -136,11 +125,6 @@ type explorerState struct {
 	showUnsupported bool
 	status          string
 
-	previewGen    int
-	previewNodeID string
-	previewActive bool
-	saved         *previewSaved
-
 	lastClickNode string
 	lastClickAt   time.Time
 
@@ -152,15 +136,6 @@ type exploreChildrenMsg struct {
 	nodeID   string
 	children []*exploreNode
 	err      error
-}
-
-type explorePreviewTickMsg struct{ gen int }
-
-type explorePreviewMsg struct {
-	gen    int
-	nodeID string
-	md     *markdown
-	err    error
 }
 
 type exploreSearchMsg struct {
@@ -383,81 +358,13 @@ func findExploreNode(roots []*exploreNode, id string) *exploreNode {
 	return nil
 }
 
-// scheduleExplorePreview debounces preview loads while the
-// selection moves.
-func (m *pagerModel) scheduleExplorePreview() tea.Cmd {
-	n := m.exploreSelected()
-	if n == nil {
-		return nil
-	}
-	m.explore.previewGen++
-	gen := m.explore.previewGen
-	m.explore.previewNodeID = n.id
-	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg {
-		return explorePreviewTickMsg{gen: gen}
-	})
-}
-
-func (m *pagerModel) onExplorePreviewTick(msg explorePreviewTickMsg) tea.Cmd {
-	if msg.gen != m.explore.previewGen || m.navTab != navTabExplore {
-		return nil
-	}
-	n := m.explore.byID[m.explore.previewNodeID]
-	if n == nil {
-		return nil
-	}
-	if n.documentPath() != "" && n.documentPath() == m.renderedPath && !m.explore.previewActive {
-		return nil // already showing it
-	}
-	cfg := m.common.cfg
-	gen := msg.gen
-	return func() tea.Msg {
-		md, err := loadExplorePreview(cfg, n)
-		return explorePreviewMsg{gen: gen, nodeID: n.id, md: md, err: err}
-	}
-}
-
-func (m *pagerModel) onExplorePreview(msg explorePreviewMsg) tea.Cmd {
-	if msg.gen != m.explore.previewGen || m.navTab != navTabExplore {
-		return nil
-	}
-	if msg.err != nil {
-		m.explore.status = msg.err.Error()
-		return nil
-	}
-	if msg.md == nil {
-		return nil
-	}
-	if !m.explore.previewActive {
-		m.explore.saved = &previewSaved{
-			doc: m.currentDocument, hasDoc: m.renderedPath != "", remoteBase: m.remoteBase,
-			renderedPath: m.renderedPath, renderedNote: m.renderedNote,
-			histIdx: m.histIdx, yoff: m.viewport.YOffset(),
-			selIdx: m.selIdx, hoff: m.hoff,
-			folds: cloneFoldState(m.foldState), navTab: m.navTab,
-		}
-		m.explore.previewActive = true
-	}
-	m.explore.status = ""
-	return m.openPreviewDoc(msg.md)
-}
-
-func cloneFoldState(in map[string]bool) map[string]bool {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]bool, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
-}
-
-// commitExplorePreview turns the preview into a history
-// stop and focuses the body. When no preview is showing
-// (selection moved faster than the debounce), it loads the
-// selected document directly as a commit.
-func (m *pagerModel) commitExploreSelection() tea.Cmd {
+// loadExploreSelection is Enter in EXPLORE, with the
+// navbar semantics every tab shares (v2.12.1): a
+// directory/notebook/collection expands or collapses in
+// place, staying in the navbar; a document loads into
+// the body as an ordinary history stop and focus moves
+// to the body; a non-image attachment downloads.
+func (m *pagerModel) loadExploreSelection() tea.Cmd {
 	n := m.exploreSelected()
 	if n == nil {
 		return nil
@@ -468,95 +375,22 @@ func (m *pagerModel) commitExploreSelection() tea.Cmd {
 	case exploreInfo:
 		return nil
 	case exploreAttachment:
-		if n.resource != nil && n.resource.isImage() {
-			// fall through to document commit
-		} else {
+		if n.resource == nil || !n.resource.isImage() {
 			return m.downloadExploreAttachment(n)
 		}
 	}
-	if m.explore.previewActive && m.explore.previewNodeID == n.id {
-		m.explore.previewActive = false
-		saved := m.explore.saved
-		m.explore.saved = nil
-		// Record the displaced document as the previous
-		// stop, then the preview as the current stop.
-		if saved != nil && saved.hasDoc && saved.renderedPath != "" {
-			m.fixPreviewHistory(saved, n)
-		} else {
-			// No displaced document: the preview becomes
-			// the first/only stop.
-			m.hist = []histEntry{{path: m.renderedPath, note: m.renderedNote,
-				title: documentTitle(m.currentDocument), context: n.context}}
-			m.histIdx = 0
-		}
-		m.navFocus = navFocusBody
-		m.tocSavedSel = m.selIdx
-		cmd := m.syncNotesForDocument()
-		m.saveSession()
-		return cmd
-	}
-	// No preview yet: abandon any stale preview state and
-	// load as an ordinary navigation.
-	m.explore.previewActive = false
-	m.explore.saved = nil
 	cfg := m.common.cfg
+	m.pendingExploreContext = n.context
 	m.navFocus = navFocusBody
+	m.tocSel = -1
+	m.tocSavedSel = -1
 	return func() tea.Msg {
-		md, err := loadExplorePreview(cfg, n)
+		md, err := loadExploreDocument(cfg, n)
 		if err != nil {
 			return errMsg{err: err}
 		}
 		return openDocMsg{md: *md}
 	}
-}
-
-// fixPreviewHistory rewrites the history stack after a
-// preview commit: [.., saved, preview] with the preview
-// current. captureHistoryStop has already appended/updated
-// a stop for the preview document.
-func (m *pagerModel) fixPreviewHistory(saved *previewSaved, n *exploreNode) {
-	previewPath := m.renderedPath
-	// Remove any stop captureHistoryStop just made for the
-	// preview at the saved index, then rebuild the tail.
-	if saved.histIdx >= 0 && saved.histIdx < len(m.hist) {
-		m.hist = m.hist[:saved.histIdx+1]
-		m.hist[saved.histIdx] = histEntry{
-			path: saved.renderedPath, note: saved.renderedNote,
-			title: documentTitle(saved.doc), yoff: saved.yoff,
-			sel: saved.selIdx, hoff: saved.hoff, folds: saved.folds,
-		}
-		m.histIdx = saved.histIdx
-	}
-	title := documentTitle(m.currentDocument)
-	m.hist = append(m.hist, histEntry{
-		path: previewPath, note: m.renderedNote, title: title,
-		context: n.context,
-	})
-	m.histIdx = len(m.hist) - 1
-}
-
-// abandonExplorePreview restores the committed document a
-// preview displaced.
-func (m *pagerModel) abandonExplorePreview() tea.Cmd {
-	if !m.explore.previewActive || m.explore.saved == nil {
-		m.explore.previewActive = false
-		m.explore.saved = nil
-		return nil
-	}
-	saved := m.explore.saved
-	m.explore.previewActive = false
-	m.explore.saved = nil
-	m.explore.previewGen++ // cancel pending preview loads
-	if !saved.hasDoc {
-		return nil
-	}
-	m.pendingRestore = &histEntry{
-		path: saved.renderedPath, note: saved.renderedNote,
-		yoff: saved.yoff, sel: saved.selIdx, hoff: saved.hoff,
-		folds: saved.folds,
-	}
-	m.histIdx = saved.histIdx
-	return m.openPreviewDoc(&saved.doc)
 }
 
 func (m *pagerModel) toggleExploreNode(n *exploreNode) tea.Cmd {
@@ -566,9 +400,9 @@ func (m *pagerModel) toggleExploreNode(n *exploreNode) tea.Cmd {
 	n.expanded = !n.expanded
 	m.rebuildExploreRows()
 	if n.expanded {
-		return tea.Batch(m.loadExploreNode(n), m.scheduleExplorePreview())
+		return m.loadExploreNode(n)
 	}
-	return m.scheduleExplorePreview()
+	return nil
 }
 
 func (m *pagerModel) moveExploreSelection(delta int) tea.Cmd {
@@ -577,7 +411,7 @@ func (m *pagerModel) moveExploreSelection(delta int) tea.Cmd {
 	}
 	m.tocSel = min(max(0, m.tocSel+delta), len(m.explore.rows)-1)
 	m.clampTocOffset()
-	return m.scheduleExplorePreview()
+	return nil
 }
 
 func (m *pagerModel) pageExploreSelection(delta int) tea.Cmd {
@@ -600,7 +434,7 @@ func (m *pagerModel) refreshExplore() tea.Cmd {
 	target.loading = false
 	target.children = nil
 	cmd := m.loadExploreNode(target)
-	if m.currentDocument.joplinID != "" && !m.explore.previewActive {
+	if m.currentDocument.joplinID != "" {
 		id := m.currentDocument.joplinID
 		ctx := m.currentDocument.joplinContext
 		cfg := m.common.cfg
@@ -775,7 +609,7 @@ func (m *pagerModel) onExploreSearch(msg exploreSearchMsg) tea.Cmd {
 			}
 		}
 		m.clampTocOffset()
-		return m.scheduleExplorePreview()
+		return nil
 	}
 	return nil
 }
@@ -792,7 +626,7 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 				m.explore.filter = ""
 				m.rebuildExploreRows()
 			}
-			return m.scheduleExplorePreview(), true
+			return nil, true
 		case keyEnter:
 			mode := m.explore.inputMode
 			value := strings.TrimSpace(m.explore.input)
@@ -806,7 +640,7 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			}
 			m.explore.filter = value
 			m.rebuildExploreRows()
-			return m.scheduleExplorePreview(), true
+			return nil, true
 		case "backspace":
 			runes := []rune(m.explore.input)
 			if len(runes) > 0 {
@@ -842,12 +676,12 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "g", "home":
 		m.tocSel = 0
 		m.clampTocOffset()
-		return m.scheduleExplorePreview(), true
+		return nil, true
 	case "G", "end":
 		m.tocSel = max(0, len(m.explore.rows)-1)
 		m.clampTocOffset()
-		return m.scheduleExplorePreview(), true
-	case "l", "right":
+		return nil, true
+	case "l":
 		n := m.exploreSelected()
 		if n != nil && n.expandable && !n.expanded {
 			return m.toggleExploreNode(n), true
@@ -856,7 +690,7 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return m.moveExploreSelection(1), true
 		}
 		return nil, true
-	case "h", "left":
+	case "h":
 		n := m.exploreSelected()
 		if n != nil && n.expandable && n.expanded && n.kind != exploreRoot {
 			return m.toggleExploreNode(n), true
@@ -869,19 +703,26 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 				}
 			}
 			m.clampTocOffset()
-			return m.scheduleExplorePreview(), true
+			return nil, true
 		}
 		return nil, true
+	case "right":
+		// Navbar walk (v2.12.1): no rightward stop
+		// inside the tab, so Right leaves for the body,
+		// as in TOC/HISTORY. l expands the tree.
+		m.leaveTocPanel()
+		return nil, true
+	case "left":
+		// Toward BACK/FORWARD, as in TOC/HISTORY.
+		m.moveNavSelection(dirLeft)
+		return nil, true
 	case keyEnter:
-		return m.commitExploreSelection(), true
+		return m.loadExploreSelection(), true
 	case keyEsc:
 		if m.explore.filter != "" {
 			m.explore.filter = ""
 			m.rebuildExploreRows()
-			return m.scheduleExplorePreview(), true
-		}
-		if m.explore.previewActive {
-			return m.abandonExplorePreview(), true
+			return nil, true
 		}
 		m.leaveTocPanel()
 		return nil, true
@@ -905,7 +746,7 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.reloadExploreFiles(), true
 	case "r":
 		return m.refreshExplore(), true
-	case "t", "m", "M":
+	case "t", "e", "m", "M", "q", "o", "i", "b", "f":
 		return nil, false
 	}
 	if msg.Text != "" {
@@ -947,8 +788,7 @@ func (m *pagerModel) exploreStatusLine() string {
 // Joplin/Notebooks/Zogg/Notes (the M index when Joplin is
 // the notes backend, design B34 item 18).
 func (m *pagerModel) openExplorerAtJoplinNotes() tea.Cmd {
-	cmd := m.ensureExplorer()
-	_ = m.switchNavTab(navTabExplore)
+	cmd := tea.Batch(m.ensureExplorer(), m.switchNavTab(navTabExplore))
 	m.tocOverride = tocOvrOpen
 	m.tocFree = false
 	m.syncTocPanel()

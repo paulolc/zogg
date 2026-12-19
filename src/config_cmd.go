@@ -68,7 +68,7 @@ sidenotes: tooltip
 #   w: "https://en.wikipedia.org/w/index.php?search=%s"
 # login-shell mode (zogg as an SSH login shell, browse-only): confinement
 # root (empty means the home directory), a document to open on login
-# (empty means the file listing over the root), web fetching, and the
+# (empty means EXPLORE over the root), web fetching, and the
 # external renderer commands — the last two default off in shell mode
 shell_root: ""
 shell_start: ""
@@ -89,7 +89,7 @@ notes_editor_keys: msedit
 # access itself also needs sshd none-auth for the account; neither
 # is enabled by default
 shell_anonymous: false
-# EXPLORE tab (Tab cycles HISTORY/TOC/EXPLORE): Files tree
+# EXPLORE tab (e opens it; Tab cycles HISTORY/EXPLORE/TOC): Files tree
 # plus, when Joplin is configured, a Joplin provider
 # (Notebooks/Tags/Recent/Todos/Search/Conflicts/Trash).
 # Extra named filesystem roots for EXPLORE:

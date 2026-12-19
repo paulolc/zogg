@@ -138,7 +138,7 @@ func TestPageInfoDialogWeb(t *testing.T) {
 	}
 }
 
-// v2.7.4 B27: i in the listing shows root info.
+// v2.7.4 B27: i with no document loaded shows root info.
 func TestPageInfoDialogListing(t *testing.T) {
 	m := exitFixture(t, false)
 	root := m.common.cfg.Path
@@ -147,8 +147,6 @@ func TestPageInfoDialogListing(t *testing.T) {
 			[]byte("# T\n\nhello world\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		m.stash.markdowns = append(m.stash.markdowns,
-			&markdown{localPath: filepath.Join(root, name)})
 	}
 	m2, _ := m.Update(key('i'))
 	m = m2.(model)

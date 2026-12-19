@@ -384,8 +384,8 @@ func TestEscCancelsStartupURLLoad(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("Esc on the startup load returned no command, want exit to the listing")
 	}
-	if _, isExit := cmd().(exitPagerMsg); !isExit {
-		t.Fatalf("Esc on the startup load produced %T, want exitPagerMsg", cmd())
+	if _, isExit := cmd().(openExploreMsg); !isExit {
+		t.Fatalf("Esc on the startup load produced %T, want openExploreMsg", cmd())
 	}
 	if m.pendingRemoteResume != "" {
 		t.Errorf("pendingRemoteResume = %q, want cleared", m.pendingRemoteResume)

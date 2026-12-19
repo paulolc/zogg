@@ -205,11 +205,13 @@ func TestNewModelResumeStart(t *testing.T) {
 		t.Error("the pager does not hold the session to adopt")
 	}
 
-	// The switch off: the same state file opens the browser.
+	// The switch off: EXPLORE over an empty body (v2.12.1).
 	cfg.Resume = false
 	tm = newModel(cfg, "")
 	md, _ = tm.(model)
-	if md.state != stateShowStash {
-		t.Errorf("resume-off start state = %v, want the file browser", md.state)
+	if md.state != stateShowDocument || md.pager.navTab != navTabExplore ||
+		md.pager.currentDocument.localPath != "" {
+		t.Errorf("resume-off start = state %v tab %v doc %q, want EXPLORE/empty",
+			md.state, md.pager.navTab, md.pager.currentDocument.localPath)
 	}
 }

@@ -20,9 +20,12 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. The notes-panel-collapsed-when-no-note and
-  note-storage-as-directory adjustments rode v2.11.0
-  with B40, Dec 18, 2026.)
+- (Empty. The Dec 18, 2026 navbar-semantics corrections —
+  walk loads nothing, Enter loads/expands, Right leaves
+  for the body, EXPLORE middle tab with lowercase `e`,
+  no editor shortcut, tab corner, old listing disabled —
+  shipped in v2.12.1. Joplin-testing findings, when they
+  come, queue here for a later patch.)
 
 ## Contents
 
@@ -366,16 +369,24 @@ with providers, while remaining separate backlog
 items. The two-release delivery split in item 30 was
 superseded by Paulo's direct v2.12.0 build approval.
 
-Explorer surface: one `EXPLORE` navbar tab beside
-`HISTORY` and `TOC`, Tab cycling the three, with `Files`
+Explorer surface: one `EXPLORE` navbar tab between
+`HISTORY` and `TOC` (order corrected v2.12.1; lowercase
+`e` opens it), Tab cycling the three, with `Files`
 and, when configured, `Joplin` roots. It uses the
 existing navbar width and drag-resize behaviour,
 remembered across tabs, overlaying on narrow terminals
 rather than crushing the body below its minimum width.
-Selection previews after a short debounce without creating
-a history stop; Enter commits the document to history and
-focuses the body; Esc abandons the preview and restores
-the previous document. `/` filters the current
+Selection originally previewed after a short debounce
+without creating a history stop, Enter committing and
+Esc restoring; that preview model was superseded
+Dec 18, 2026 (v2.12.1) by one navbar semantics for all
+tabs: the cursor walks without loading anything into
+the body, Enter loads a document (focus to body) or
+expands/collapses a directory/collection in place,
+Right leaves the navbar for the body. The old flat
+file listing was disabled in the same release; startup
+with no document opens EXPLORE over an empty body.
+`/` filters the current
 collection; `?` is provider search (recursive filename
 search in `Files`, Joplin query search in `Joplin`).
 
@@ -397,7 +408,7 @@ entries are dimmed when shown. Directories sort first,
 name by default, with a name/updated/size sort toggle
 remembered per provider. Markdown/HTML preview rendered,
 text/code as source, images through the image modal;
-very large text previews a bounded prefix and binary
+very large text loads a bounded prefix and binary
 files metadata only. Symlinked directories are followed
 with cycle detection; broken symlinks and unreadable
 directories stay visible with an error badge. Phase 1 is

@@ -26,7 +26,7 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 		t.Fatalf("h: tab=%v focus=%v", m.navTab, m.navFocus)
 	}
 	view := plainOf(m.View())
-	for _, want := range []string{"│ HISTORY │ TOC │", "Forward Doc", "Title › alpha", "First Doc", "< BACK", "FORWARD >"} {
+	for _, want := range []string{"│ HISTORY │ EXPLORE │ TOC │", "Forward Doc", "Title › alpha", "First Doc", "< BACK", "FORWARD >"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("history view missing %q", want)
 		}
@@ -57,9 +57,10 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 	if m.navFocus != navFocusBody {
 		t.Fatalf("right from history entries: focus=%v, want body", m.navFocus)
 	}
+	// Tab order HISTORY -> EXPLORE -> TOC (v2.12.1).
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if m.navFocus != navFocusContents || m.navTab != navTabContents {
-		t.Fatalf("tab to TOC: focus=%v tab=%v", m.navFocus, m.navTab)
+	if m.navFocus != navFocusExplore || m.navTab != navTabExplore {
+		t.Fatalf("tab to EXPLORE: focus=%v tab=%v", m.navFocus, m.navTab)
 	}
 	// [ ] switches tabs.
 	m, _ = m.update(tea.KeyPressMsg{Code: '[', Text: "["})
@@ -160,26 +161,31 @@ func TestListHeavyReadabilityFallback(t *testing.T) {
 	}
 }
 
-func TestEscListingReturnsToLastDocument(t *testing.T) {
+// v2.12.1: startup lands in EXPLORE over an empty body;
+// Esc leaves the navbar for the body, no dialog, and no
+// route reaches the old listing.
+func TestEscExploreLeavesToBody(t *testing.T) {
 	m := exitFixture(t, false)
-	// No last document: Esc stays, no dialog.
+	if m.state != stateShowDocument || m.pager.navTab != navTabExplore ||
+		m.pager.navFocus != navFocusExplore {
+		t.Fatalf("startup = state %v tab %v focus %v, want EXPLORE",
+			m.state, m.pager.navTab, m.pager.navFocus)
+	}
 	m2, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	m = m2.(model)
-	if m.exitDlg || m.state != stateShowStash {
-		t.Fatal("Esc with no document left the listing or opened dialog")
+	if m.exitDlg || m.state != stateShowDocument ||
+		m.pager.navFocus != navFocusBody {
+		t.Fatal("Esc in EXPLORE opened dialog or stayed in navbar")
 	}
-	// With a last document: Esc reopens it.
-	doc := m.common.cfg.Path + "/doc.md"
-	m.pager.currentDocument = markdown{localPath: doc, Note: "doc.md"}
-	m.pager.hist = []histEntry{{path: doc, note: "doc.md"}}
+	// Back at the oldest stop opens EXPLORE, not a listing.
+	m.pager.hist = []histEntry{{path: "/tmp/a.md", note: "a.md"}}
 	m.pager.histIdx = 0
-	m2, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	m = m2.(model)
-	if cmd == nil {
-		t.Fatal("Esc did not issue a reopen command")
+	cmd, ok := m.pager.historyMove(-1)
+	if !ok || cmd == nil {
+		t.Fatal("back at oldest stop not consumed")
 	}
-	if m.pager.pendingRestore == nil {
-		t.Error("restore stop not armed")
+	if _, isExplore := cmd().(openExploreMsg); !isExplore {
+		t.Fatalf("back at oldest stop produced %T, want openExploreMsg", cmd())
 	}
 }
 

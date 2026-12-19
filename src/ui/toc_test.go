@@ -149,7 +149,7 @@ func TestTocWideMarginOpenByDefault(t *testing.T) {
 	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK") {
 		t.Errorf("view line 0 = %q, want BACK at the top-left edge (v2.10.0)", first)
 	}
-	if got := plainOf(view[1]); !strings.HasPrefix(got, "┌─────────┬─────┬─────────┐") {
+	if got := plainOf(view[1]); !strings.HasPrefix(got, "┌─────────┬─────────┬─────┐") {
 		t.Errorf("view line 1 = %q, want tab tops below the buttons row", got)
 	}
 	if got := plainOf(view[4]); !strings.HasPrefix(got, "│   Title") {
@@ -630,7 +630,7 @@ func TestTocPanLeavesPanelFixed(t *testing.T) {
 	if first := plainOf(view[0]); !strings.HasPrefix(first, "< BACK") {
 		t.Errorf("panned view line 0 = %q, want BACK at the top-left edge (v2.10.0)", first)
 	}
-	if got := plainOf(view[1]); !strings.HasPrefix(got, "┌─────────┬─────┬─────────┐") {
+	if got := plainOf(view[1]); !strings.HasPrefix(got, "┌─────────┬─────────┬─────┐") {
 		t.Errorf("panned view line 1 = %q, want panel fixed at column 0", got)
 	}
 	if entry := plainOf(view[4]); !strings.HasPrefix(entry, "│   Title") {

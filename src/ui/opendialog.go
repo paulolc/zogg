@@ -380,7 +380,7 @@ func (m *model) submitOpenDialog() tea.Cmd {
 	// #anchor: a jump in the current document.
 	if strings.HasPrefix(input, "#") {
 		slug := strings.TrimPrefix(input, "#")
-		if st.fromStash || m.state != stateShowDocument {
+		if st.fromStash || m.state != stateShowDocument || m.pager.renderedPath == "" && m.pager.currentDocument.localPath == "" {
 			return reject("#anchor needs an open document")
 		}
 		if slug == "" {

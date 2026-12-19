@@ -117,10 +117,16 @@ func TestShellRestrictions(t *testing.T) {
 	root, _ := shellFixture(t)
 	m := shellPager(t, root)
 
-	// Editor and Save As disabled.
+	// e opens EXPLORE (v2.12.1; no editor shortcut);
+	// e again collapses it back to the body. Save As
+	// stays disabled in shell mode.
 	m, _ = m.update(key('e'))
-	if !strings.Contains(m.statusMessage, "Editing is disabled") {
-		t.Errorf("e status = %q", m.statusMessage)
+	if m.navTab != navTabExplore || m.navFocus != navFocusExplore {
+		t.Errorf("e: tab=%v focus=%v, want EXPLORE", m.navTab, m.navFocus)
+	}
+	m, _ = m.update(key('e'))
+	if m.navFocus != navFocusBody {
+		t.Errorf("e again: focus=%v, want body", m.navFocus)
 	}
 	m, _ = m.update(key('s'))
 	if m.saveAs != nil || !strings.Contains(m.statusMessage, "Save As is disabled") {

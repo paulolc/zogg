@@ -453,20 +453,20 @@ func searchFileNodes(cfg Config, root, query string, showHidden bool) ([]*explor
 	return nodes, err
 }
 
-// --- preview loading ---
+// --- document loading (Enter) ---
 
-const explorePreviewLimit = 1 << 20 // 1 MiB bounded prefix
+const exploreLoadLimit = 1 << 20 // 1 MiB bounded prefix
 
-func loadExplorePreview(cfg Config, n *exploreNode) (*markdown, error) {
+func loadExploreDocument(cfg Config, n *exploreNode) (*markdown, error) {
 	switch n.provider {
 	case "joplin":
-		return loadJoplinPreview(cfg, n)
+		return loadJoplinDocumentNode(cfg, n)
 	default:
-		return loadFilePreview(cfg, n)
+		return loadFileDocument(cfg, n)
 	}
 }
 
-func loadFilePreview(cfg Config, n *exploreNode) (*markdown, error) {
+func loadFileDocument(cfg Config, n *exploreNode) (*markdown, error) {
 	switch n.kind {
 	case exploreRoot, exploreDir, exploreCollection:
 		body := fmt.Sprintf("# %s\n\n%s\n", n.label, n.path)
@@ -474,7 +474,7 @@ func loadFilePreview(cfg Config, n *exploreNode) (*markdown, error) {
 			body += "\n" + n.detail + "\n"
 		}
 		if entries, err := os.ReadDir(n.path); err == nil {
-			body += fmt.Sprintf("\n%d entries. Enter expands; move to a file to preview it.\n", len(entries))
+			body += fmt.Sprintf("\n%d entries. Enter expands.\n", len(entries))
 		}
 		return &markdown{localPath: n.path, Note: n.label, Body: body}, nil
 	case exploreInfo:
@@ -506,13 +506,13 @@ func loadFilePreview(cfg Config, n *exploreNode) (*markdown, error) {
 			info.ModTime().Format("2006-01-02 15:04"))
 		return &markdown{localPath: n.path, Note: n.label, Body: body, Modtime: info.ModTime()}, nil
 	}
-	if info.Size() > explorePreviewLimit && !utils.IsHTMLFile(n.path) {
+	if info.Size() > exploreLoadLimit && !utils.IsHTMLFile(n.path) {
 		f, err := os.Open(n.path)
 		if err != nil {
 			return nil, err
 		}
 		defer func() { _ = f.Close() }()
-		data, err := io.ReadAll(io.LimitReader(f, explorePreviewLimit))
+		data, err := io.ReadAll(io.LimitReader(f, exploreLoadLimit))
 		if err != nil {
 			return nil, err
 		}
@@ -520,8 +520,8 @@ func loadFilePreview(cfg Config, n *exploreNode) (*markdown, error) {
 		if !utils.IsMarkdownFile(n.path) {
 			body = utils.WrapCodeBlock(body, strings.TrimPrefix(ext, "."))
 		}
-		body += fmt.Sprintf("\n\n---\n\nPreview truncated at %s of %s.\n",
-			humanSize(explorePreviewLimit), humanSize(info.Size()))
+		body += fmt.Sprintf("\n\n---\n\nShowing first %s of %s.\n",
+			humanSize(exploreLoadLimit), humanSize(info.Size()))
 		return &markdown{localPath: n.path, Note: n.label, Body: body, Modtime: info.ModTime()}, nil
 	}
 	body, err := loadLocalDocumentBody(cfg, n.path)

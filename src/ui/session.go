@@ -134,9 +134,6 @@ func loadSession(path string) *sessionState {
 // next start opens the file browser. The current stop is captured
 // first, so the saved offset and selection are the live ones.
 func (m *pagerModel) saveSession() {
-	if m.explore.previewActive {
-		return // preview is not a stop (B33)
-	}
 	if m.common.cfg.sessionPersistence() == "memory" {
 		return // ephemeral history (design B21): never written
 	}

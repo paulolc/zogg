@@ -84,8 +84,8 @@ func TestPagerLinksFound(t *testing.T) {
 	want := map[string]int{
 		"bible-books/Books of the Bible/Jeremiah.md": 2, // prose + diagram
 		"bible-books/Books of the Bible/Genesis.md":  2,
-		"other.md":    1,
-		"missing.md":  1,
+		"other.md":            1,
+		"missing.md":          1,
 		"#books-of-the-bible": 1,
 	}
 	for d, n := range want {
@@ -422,8 +422,8 @@ func TestPagerFollowAndHistory(t *testing.T) {
 	if !ok || cmd == nil {
 		t.Fatal("back at oldest entry should emit the exit command")
 	}
-	if _, isExit := cmd().(exitPagerMsg); !isExit {
-		t.Fatalf("expected exitPagerMsg, got %T", cmd())
+	if _, isExit := cmd().(openExploreMsg); !isExit {
+		t.Fatalf("expected openExploreMsg, got %T", cmd())
 	}
 }
 

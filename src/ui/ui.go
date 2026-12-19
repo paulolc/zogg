@@ -91,8 +91,9 @@ func ExitCode(final tea.Model) int {
 
 // exitLocation computes the B20 line from the final state: the
 // current document's absolute path or final URL (with
-// #fragment on an anchor stop), or the browsed directory's
-// absolute path when quitting from the file listing.
+// #fragment on an anchor stop), or the start directory's
+// absolute path when quitting from EXPLORE with no
+// document loaded.
 func (m model) exitLocation() string {
 	if m.common.cfg.ShellMode || !m.common.cfg.PrintLocationOnExit {
 		return ""
@@ -282,40 +283,15 @@ type model struct {
 	localFileFinder chan gitcha.SearchResult
 }
 
-// unloadDocument unloads a document from the pager. Note that while this
-// method alters the model we also need to send along any commands returned.
-// returnToLastDocument reopens the last document from
-// the file listing (v2.9.0): Esc there is not a pit. The
-// pager kept its history and current document through
-// unload; the stop restores scroll/selection/folds.
-func (m *model) returnToLastDocument() (tea.Cmd, bool) {
-	path := m.pager.currentDocument.localPath
-	if path == "" || m.pager.histIdx < 0 || m.pager.histIdx >= len(m.pager.hist) {
-		return nil, false
-	}
-	stop := m.pager.hist[m.pager.histIdx]
-	m.pager.pendingRestore = &stop
-	m.stash.viewState = stashStateLoadingDocument
-	if isRemoteURL(path) {
-		return m.pager.openRemoteCmd(path, false), true
-	}
-	if id, ok := parseJoplinNoteURI(path); ok {
-		return m.pager.openJoplinCmd(id, stop.context), true
-	}
-	return m.pager.openFileCmd(path, stop.note), true
-}
-
-func (m *model) unloadDocument() []tea.Cmd {
-	m.state = stateShowStash
-	m.stash.viewState = stashStateReady
-	m.pager.unload()
-	m.pager.showHelp = false
-
-	var batch []tea.Cmd
-	if !m.stash.shouldSpin() {
-		batch = append(batch, m.stash.spinner.Tick)
-	}
-	return batch
+// openExplore lands in the EXPLORE tab (v2.12.1): the
+// old flat file listing is disabled and no route opens
+// it — startup with no document, history exhausted,
+// Delete, and a cancelled startup load all land here,
+// over whatever body is showing (empty at startup).
+func (m *model) openExplore() tea.Cmd {
+	m.state = stateShowDocument
+	m.pager.selIdx = -1
+	return m.pager.switchNavTab(navTabExplore)
 }
 
 // armHistoryAppend loads the saved history stack for an
@@ -376,7 +352,7 @@ func newModel(cfg Config, content string) tea.Model {
 
 	m := model{
 		common: &common,
-		state:  stateShowStash,
+		state:  stateShowDocument,
 		pager:  newPagerModel(&common),
 		stash:  newStashModel(&common),
 	}
@@ -486,9 +462,9 @@ func newModel(cfg Config, content string) tea.Model {
 		// README v2.6.0, index priority): with no resumed
 		// document (handled above), a start directory
 		// containing one opens it as the first history
-		// stop; the file browser shows only when no file
-		// is loaded. Esc from the root reaches the listing
-		// as from any oldest stop. Shell confinement
+		// stop. Without one, EXPLORE opens over an empty
+		// body rooted at the directory (v2.12.1; the old
+		// flat listing is disabled). Shell confinement
 		// applies to it as to any file.
 		for _, name := range []string{"index.md", "README.md"} {
 			index := filepath.Join(path, name)
@@ -517,7 +493,24 @@ func newModel(cfg Config, content string) tea.Model {
 			armHistoryAppend(&m, cfg)
 			return m
 		}
-		m.state = stateShowStash
+		m.state = stateShowDocument
+		if abs, err := filepath.Abs(path); err == nil {
+			m.common.cwd = abs
+		} else {
+			m.common.cwd = path
+		}
+		m.pager.navTab = navTabExplore
+		m.pager.navFocus = navFocusExplore
+		m.pager.tocOverride = tocOvrOpen
+		m.pager.tocSel = 0
+		// Build the roots here: Init's value receiver
+		// cannot keep them; Init issues the children load.
+		_ = m.pager.ensureExplorer()
+		if len(m.pager.explore.roots) > 0 {
+			// Its load command is discarded here; Init
+			// re-issues it.
+			m.pager.explore.roots[0].loading = false
+		}
 	} else {
 		cwd, _ := os.Getwd()
 		m.state = stateShowDocument
@@ -540,12 +533,13 @@ func newModel(cfg Config, content string) tea.Model {
 }
 
 func (m model) Init() tea.Cmd {
-	// The file listing is populated whatever the initial state
-	// (v2.3.2): a session that resumes into a document, or
-	// opens a file or URL directly, must still find the
-	// listing full when Esc returns to it. The search is
-	// async and runs once here; 'r' in the listing re-runs it.
-	cmds := []tea.Cmd{m.stash.spinner.Tick, tea.RequestBackgroundColor, findLocalFiles(*m.common)}
+	// No file-listing search runs at startup (v2.12.1):
+	// the old flat listing is disabled; EXPLORE loads its
+	// own roots on entry.
+	cmds := []tea.Cmd{tea.RequestBackgroundColor}
+	if m.pager.navTab == navTabExplore && len(m.pager.explore.roots) > 0 {
+		cmds = append(cmds, m.pager.loadExploreNode(m.pager.explore.roots[0]))
+	}
 
 	switch m.state {
 	case stateShowDocument:
@@ -815,92 +809,24 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		switch msg.String() {
-		case "esc":
-			if m.stash.viewState == stashStateLoadingDocument {
-				batch := m.unloadDocument()
-				return m, tea.Batch(batch...)
-			}
-			if m.state == stateShowStash &&
-				m.stash.viewState == stashStateReady &&
-				!m.stash.filterApplied() {
-				// Esc in the file listing returns to the
-				// last open document (v2.9.0); with none
-				// it stays in the listing. A filter clears
-				// first (the stash routing below).
-				if cmd, ok := m.returnToLastDocument(); ok {
-					return m, cmd
-				}
-				return m, nil
-			}
-			// In the document view Esc belongs to the pager: it is
-			// history Previous there, and the pager asks to return
-			// to the listing via exitPagerMsg at the oldest stop
-			// (design B6). Fall through to the pager routing below.
-		case "r", "f5", "ctrl+r":
-			var cmd tea.Cmd
-			if m.state == stateShowStash {
-				// pass through all keys if we're editing the filter
-				if m.stash.filterState == filtering {
-					m.stash, cmd = m.stash.update(msg)
-					return m, cmd
-				}
-				m.stash.markdowns = nil
-				return m, m.Init()
-			}
-
 		case "q":
-			var cmd tea.Cmd
-
-			switch m.state { //nolint:exhaustive
-			case stateShowStash:
-				// pass through all keys if we're editing the filter
-				if m.stash.filterState == filtering {
-					m.stash, cmd = m.stash.update(msg)
-					return m, cmd
-				}
-			}
-
 			// q opens the exit dialog in both modes
 			// (v2.4.5); it never exits directly.
 			m.openExitDialog()
 			return m, nil
 
 		case "delete":
+			// Delete opens EXPLORE (v2.12.1; it used to
+			// unload to the file listing).
 			if m.state == stateShowDocument {
-				cmds = append(cmds, m.unloadDocument()...)
-				return m, tea.Batch(cmds...)
+				return m, m.openExplore()
 			}
 
 		case "o":
-			// Open dialog (design B22), from pager or
-			// listing. While filtering the listing the
-			// key is filter text; the pager's modal
-			// inputs already claimed it above.
-			if m.state == stateShowStash && m.stash.filterState == filtering {
-				var cmd tea.Cmd
-				m.stash, cmd = m.stash.update(msg)
-				return m, cmd
-			}
-			if m.state == stateShowStash &&
-				m.stash.viewState == stashStateShowingError {
-				break // any key leaves the error view
-			}
 			m.openOpenDialog()
 			return m, nil
 
 		case "i":
-			// Page info dialog (design B27), from pager
-			// or listing. While filtering the listing
-			// the key is filter text.
-			if m.state == stateShowStash && m.stash.filterState == filtering {
-				var cmd tea.Cmd
-				m.stash, cmd = m.stash.update(msg)
-				return m, cmd
-			}
-			if m.state == stateShowStash &&
-				m.stash.viewState == stashStateShowingError {
-				break // any key leaves the error view
-			}
 			m.openPageInfo()
 			return m, nil
 
@@ -1053,12 +979,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.openExitDialog()
 		return m, nil
 
-	case exitPagerMsg:
-		// The pager's history is exhausted; return to the listing.
-		if m.state == stateShowDocument {
-			batch := m.unloadDocument()
-			return m, tea.Batch(batch...)
-		}
+	case openExploreMsg:
+		// History exhausted / startup load cancelled:
+		// land in EXPLORE (v2.12.1).
+		return m, m.openExplore()
 
 	case localFileSearchFinished:
 		// Always pass these messages to the stash so we can keep it updated
