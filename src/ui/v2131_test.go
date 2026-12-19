@@ -266,8 +266,11 @@ func TestDocnoteTitleInfoBottom2131(t *testing.T) {
 	if !strings.Contains(view, "DOCNOTE: The Republic") {
 		t.Errorf("top frame lacks DOCNOTE title:\n%s", view)
 	}
-	if !strings.Contains(view, "DOCNOTE Info:") {
-		t.Errorf("collapsed Info panel missing:\n%s", view)
+	if strings.Contains(view, "DOCNOTE Info:") {
+		t.Errorf("inner Info title line still present (v2.13.3):\n%s", view)
+	}
+	if !strings.Contains(view, "▸ DOCNOTE: The Republic") {
+		t.Errorf("frame title lacks collapse arrow (v2.13.3):\n%s", view)
 	}
 	// Bottom bar: containing directory, no title, no NOTE.
 	status := m.notesStatusText()

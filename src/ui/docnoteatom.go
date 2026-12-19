@@ -191,19 +191,17 @@ func (m *pagerModel) docnoteInfoFields() docnoteInfo {
 	return info
 }
 
-// infoLines is the Info panel's display lines: the
-// collapsible header — DOCNOTE Info with the associated
-// document's URL/filepath in parentheses (v2.13.2; the
-// title already sits in the top frame line) — plus the
+// infoLines is the Info panel's display lines: nothing
+// collapsed — the frame's top title carries the collapse
+// arrow and is the toggle (v2.13.3; the inner DOCNOTE
+// Info title line was redundant against it) — and the
 // five fields expanded.
 func (m *pagerModel) infoLines() []string {
-	doc := m.docnoteInfoFields().document
 	if !m.notes.infoExpanded {
-		return []string{"▸ DOCNOTE Info: (" + doc + ")"}
+		return nil
 	}
 	info := m.docnoteInfoFields()
 	return []string{
-		"▾ DOCNOTE Info: (" + doc + ")",
 		"  Document: " + info.document,
 		"  Hash: " + info.hash,
 		"  Created: " + info.created,
@@ -236,11 +234,14 @@ func (m *pagerModel) editorRows(width int) []editorRow {
 			rows = append(rows, editorRow{text: seg, atomIdx: -1, info: true})
 		}
 	}
-	// Separator below the Info panel (v2.13.2), collapsed
-	// or expanded, across the panel width.
-	rows = append(rows, editorRow{
-		text: strings.Repeat("─", width), atomIdx: -1, info: true,
-	})
+	// Separator below the expanded Info fields (v2.13.3):
+	// collapsed, the note text starts immediately under
+	// the frame title, with no separator.
+	if np.infoExpanded {
+		rows = append(rows, editorRow{
+			text: strings.Repeat("─", width), atomIdx: -1, info: true,
+		})
+	}
 	value := np.editor.Value()
 	if value == "" {
 		return append(rows, editorRow{text: "Notes…", atomIdx: -1})

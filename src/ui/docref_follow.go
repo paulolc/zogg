@@ -20,13 +20,28 @@ import (
 // docnote cursor and panel state.
 
 // refHighlightState is the followed passage's highlight:
-// source lines in the showing document.
+// source lines in the showing document, plus the exact
+// passage and its context, from which the painted span
+// is computed against the rendered text (v2.13.3: only
+// the passage paints — one word, a few letters, even one
+// character — never the whole line or block).
 type refHighlightState struct {
 	hash        string
 	srcLo       int
 	srcHi       int
 	snapshot    bool // showing the snapshot view
 	changedFlag bool
+	passage     string // normalised plain passage text
+	prefix      string // reference context, for disambiguation
+	suffix      string
+	spans       []refSpan // canonical rendered spans, computed on apply
+}
+
+// refSpan is one canonical-line piece of the exact
+// passage highlight, in cell columns.
+type refSpan struct {
+	canon        int
+	cstart, cend int
 }
 
 // pendingRefFollow carries a follow across the target
@@ -122,6 +137,9 @@ func (m *pagerModel) followDocRef(ref docRef) tea.Cmd {
 	srcLo, srcHi := res.plain.srcLineRange(res.start, res.end)
 	highlight := refHighlightState{
 		hash: ref.hash, srcLo: srcLo, srcHi: srcHi,
+		passage: normalisePlain(string(res.plain.runes[res.start:res.end])),
+		prefix:  ref.prefix,
+		suffix:  ref.suffix,
 	}
 	// Already-open document, hash matches: scroll and
 	// highlight without reloading.
@@ -285,16 +303,195 @@ func (m *pagerModel) followDocRefLive(dest string) (tea.Cmd, bool) {
 	}
 }
 
+// computeRefSpans locates the exact passage in the
+// canonical rendered text (v2.13.3): whitespace-flexible
+// matching over the lines whose source overlaps the
+// passage, the reference's prefix/suffix context scoring
+// repeated candidates (a one-word or one-character
+// passage repeats often), a case-folded pass for
+// uppercased headings. Nil when the passage cannot be
+// located in the rendering (table borders or sidenote
+// marks inside it, say) — the painter then falls back
+// to the pre-v2.13.3 whole-line highlight.
+func (m *pagerModel) computeRefSpans(hl *refHighlightState) []refSpan {
+	if hl.passage == "" || m.canonContent == "" {
+		return nil
+	}
+	plainLines := strings.Split(buildPlainMap(m.canonContent).plain, "\n")
+	lo, hi := -1, -1
+	for ln, r := range m.canonSrcMap {
+		if r.hi >= hl.srcLo && r.lo <= hl.srcHi && r.lo >= 0 {
+			if lo < 0 {
+				lo = ln
+			}
+			hi = ln
+		}
+	}
+	if lo < 0 {
+		return nil
+	}
+	// Rune stream over the candidate lines plus a little
+	// context either side for prefix/suffix scoring.
+	var stream []refCell
+	for ln := max(lo-4, 0); ln <= min(hi+4, len(plainLines)-1); ln++ {
+		col := 0
+		for _, r := range plainLines[ln] {
+			w := runeCellWidth(r)
+			stream = append(stream, refCell{r, ln, col, w})
+			col += w
+		}
+		stream = append(stream, refCell{'\n', ln, col, 0})
+	}
+	pattern := []rune(hl.passage)
+	matchAt := func(from int, fold bool) (int, bool) {
+		s, p := from, 0
+		for p < len(pattern) {
+			if pattern[p] == ' ' {
+				if s >= len(stream) || !isSpaceRune(stream[s].r) {
+					return 0, false
+				}
+				for s < len(stream) && isSpaceRune(stream[s].r) {
+					s++
+				}
+				p++
+				continue
+			}
+			if s >= len(stream) || isSpaceRune(stream[s].r) {
+				return 0, false
+			}
+			if fold {
+				if !strings.EqualFold(string(stream[s].r), string(pattern[p])) {
+					return 0, false
+				}
+			} else if stream[s].r != pattern[p] {
+				return 0, false
+			}
+			s++
+			p++
+		}
+		return s, true
+	}
+	contextScore := func(start, end int) int {
+		score := 0
+		if hl.prefix != "" {
+			before := normalisePlain(streamText(stream[max(start-160, 0):start]))
+			score += trailingWordMatch(before, normalisePlain(hl.prefix))
+		}
+		if hl.suffix != "" {
+			after := normalisePlain(streamText(stream[end:min(end+160, len(stream))]))
+			score += leadingWordMatch(after, normalisePlain(hl.suffix))
+		}
+		return score
+	}
+	for _, fold := range []bool{false, true} {
+		bestStart, bestEnd, bestScore := -1, -1, -1
+		for i := 0; i < len(stream); i++ {
+			if isSpaceRune(stream[i].r) {
+				continue
+			}
+			end, ok := matchAt(i, fold)
+			if !ok {
+				continue
+			}
+			// The occurrence itself must sit on the
+			// passage's source lines, not in the context
+			// margin.
+			if stream[i].line < lo || stream[i].line > hi {
+				continue
+			}
+			if score := contextScore(i, end); score > bestScore {
+				bestStart, bestEnd, bestScore = i, end, score
+			}
+		}
+		if bestStart < 0 {
+			continue
+		}
+		var spans []refSpan
+		for i := bestStart; i < bestEnd; i++ {
+			c := stream[i]
+			if isSpaceRune(c.r) {
+				continue
+			}
+			if n := len(spans); n > 0 && spans[n-1].canon == c.line {
+				spans[n-1].cend = c.col + c.width
+			} else {
+				spans = append(spans, refSpan{
+					canon: c.line, cstart: c.col, cend: c.col + c.width})
+			}
+		}
+		if len(spans) > 0 {
+			return spans
+		}
+	}
+	return nil
+}
+
+func isSpaceRune(r rune) bool {
+	return r == ' ' || r == '\n' || r == '\t' || r == '\r'
+}
+
+// refCell is one rune of the rendered text with its
+// canonical line and cell column.
+type refCell struct {
+	r         rune
+	line, col int
+	width     int
+}
+
+func streamText(cells []refCell) string {
+	var b strings.Builder
+	for _, c := range cells {
+		b.WriteRune(c.r)
+	}
+	return b.String()
+}
+
+// trailingWordMatch counts how many of want's trailing
+// words match text's trailing words (context scoring).
+func trailingWordMatch(text, want string) int {
+	tw, ww := strings.Fields(text), strings.Fields(want)
+	n := 0
+	for n < len(tw) && n < len(ww) &&
+		strings.EqualFold(tw[len(tw)-1-n], ww[len(ww)-1-n]) {
+		n++
+	}
+	// A partial-word prefix (a one-character passage
+	// inside a word) matches as a suffix, not a word.
+	if n == 0 && want != "" && strings.HasSuffix(text, want) {
+		return 1
+	}
+	return n * 10
+}
+
+// leadingWordMatch is trailingWordMatch at the head.
+func leadingWordMatch(text, want string) int {
+	tw, ww := strings.Fields(text), strings.Fields(want)
+	n := 0
+	for n < len(tw) && n < len(ww) &&
+		strings.EqualFold(tw[n], ww[n]) {
+		n++
+	}
+	if n == 0 && want != "" && strings.HasPrefix(text, want) {
+		return 1
+	}
+	return n * 10
+}
+
 // applyRefHighlight installs the highlight and scrolls
 // the passage into view, revealing folded content.
 func (m *pagerModel) applyRefHighlight(hl refHighlightState) {
+	hl.spans = m.computeRefSpans(&hl)
 	m.refHighlight = &hl
 	// First canonical line mapping into the passage.
 	canon := -1
-	for ln, r := range m.canonSrcMap {
-		if r.hi >= hl.srcLo && r.lo <= hl.srcHi {
-			canon = ln
-			break
+	if len(hl.spans) > 0 {
+		canon = hl.spans[0].canon
+	} else {
+		for ln, r := range m.canonSrcMap {
+			if r.hi >= hl.srcLo && r.lo <= hl.srcHi {
+				canon = ln
+				break
+			}
 		}
 	}
 	if canon < 0 {
@@ -317,7 +514,10 @@ func (m *pagerModel) applyRefHighlight(hl refHighlightState) {
 
 // paintRefHighlight overlays the followed passage's
 // reverse video on the painted rows, like the text
-// selection overlay.
+// selection overlay. Exact spans paint only the passage
+// (v2.13.3); the whole-line form below is the fallback
+// when the passage could not be located in the
+// rendering.
 func (m pagerModel) paintRefHighlight(content string) string {
 	hl := m.refHighlight
 	if hl == nil || m.sourceView {
@@ -327,6 +527,37 @@ func (m pagerModel) paintRefHighlight(content string) string {
 	bottom := top + m.viewport.Height()
 	rowBase := m.topChromeHeight()
 	lines := strings.Split(content, "\n")
+	if len(hl.spans) > 0 {
+		for _, sp := range hl.spans {
+			if sp.canon < 0 || sp.canon >= len(m.canonToDisp) {
+				continue
+			}
+			disp := m.canonToDisp[sp.canon]
+			if disp < top || disp >= bottom {
+				continue
+			}
+			row := rowBase + disp - top
+			if row < 0 || row >= len(lines) {
+				continue
+			}
+			pl, ok := m.plainLineAt(disp)
+			if !ok {
+				continue
+			}
+			shift := m.lineShift[sp.canon]
+			x0 := sp.cstart + shift - m.hoff
+			x1 := sp.cend + shift - m.hoff
+			x0 = max(x0, m.tocOcclusion(), 0)
+			x1 = min(x1, m.viewport.Width())
+			if x0 >= x1 {
+				continue
+			}
+			text := cellSlice(pl, x0+m.hoff, x1+m.hoff)
+			lines[row] = replaceCells(lines[row], x0, x1,
+				revVideoOn+text+revVideoOff)
+		}
+		return strings.Join(lines, "\n")
+	}
 	for disp := top; disp < bottom && disp < len(m.dispToCanon); disp++ {
 		canon := m.dispToCanon[disp]
 		if canon < 0 || canon >= len(m.canonSrcMap) {

@@ -20,13 +20,14 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. The Dec 19, 2026 docnote corrections — Info
-  title with document URL and separator, panel expansion
-  rule with dragged-width memory and double-click reset,
-  history persistence fixes, same-document reference follow
-  without a history entry, hyperlink formatting,
-  select-only walk-in with highlight cleared on deselect —
-  shipped in v2.13.2.)
+- (Empty. The Dec 19, 2026 docnote quirks — Info
+  collapses from the frame title (inner Info title line
+  removed), Down exits a wrapped passage reference,
+  editor status-bar Esc hint replacing b/f and ? Help,
+  unselected reference formatted as a resting hyperlink,
+  exact-passage highlight down to one character, and
+  sidepanel exit focusing the main text — shipped in
+  v2.13.3.)
 
 ## Contents
 

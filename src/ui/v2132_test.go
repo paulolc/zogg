@@ -16,29 +16,24 @@ import (
 // walk-in, highlight cleared on deselect.
 
 func TestInfoTitleSeparator2132(t *testing.T) {
-	m, dir := notesPager(t, "# Book\n\nText.\n", 200, 40)
+	// v2.13.3 supersedes the inner Info title line: the
+	// frame title carries the arrow, collapsed Info has
+	// no lines and no separator, expanded fields sit
+	// above a separator. Full coverage in v2133 tests.
+	m, _ := notesPager(t, "# Book\n\nText.\n", 200, 40)
 	m = typeNotesKeys(m, "m")
 	m = typeNotesKeys(m, "note")
-	lines := m.infoLines()
-	want := "▸ DOCNOTE Info: (" + filepath.Join(dir, "doc.md") + ")"
-	if len(lines) != 1 || lines[0] != want {
-		t.Errorf("collapsed info = %q, want %q", lines, want)
+	if lines := m.infoLines(); len(lines) != 0 {
+		t.Errorf("collapsed info lines = %q, want none", lines)
 	}
 	rows := m.editorRows(60)
-	sepAt := -1
-	for i, r := range rows {
-		if r.info && r.text == strings.Repeat("─", 60) {
-			sepAt = i
-		}
+	if len(rows) == 0 || rows[0].info {
+		t.Errorf("collapsed first row is Info, want note: %+v", rows)
 	}
-	if sepAt < 1 || rows[sepAt+1].info {
-		t.Errorf("separator row missing/misplaced: %+v", rows)
-	}
-	// Expanded: same title, separator below the fields.
 	m.notes.infoExpanded = true
-	lines = m.infoLines()
-	if !strings.HasPrefix(lines[0], "▾ DOCNOTE Info: (") {
-		t.Errorf("expanded info title = %q", lines[0])
+	lines := m.infoLines()
+	if len(lines) != 5 || !strings.Contains(lines[0], "Document:") {
+		t.Errorf("expanded info lines = %q", lines)
 	}
 	rows = m.editorRows(60)
 	sep := -1
@@ -49,20 +44,6 @@ func TestInfoTitleSeparator2132(t *testing.T) {
 	}
 	if sep < 0 || rows[sep+1].info {
 		t.Errorf("expanded separator at %d, rows %+v", sep, rows)
-	}
-	// Web identity: URL in the parentheses; Joplin
-	// identity: the note reference.
-	m.notes.identity = noteIdentity{kind: noteSourceWeb,
-		source: "https://example.com/book"}
-	if got := m.infoLines()[0]; !strings.Contains(got,
-		"(https://example.com/book)") {
-		t.Errorf("web info title = %q", got)
-	}
-	m.notes.identity = noteIdentity{kind: noteSourceJoplin,
-		source: "joplin://note/abc123"}
-	if got := m.infoLines()[0]; !strings.Contains(got,
-		"(joplin://note/abc123)") {
-		t.Errorf("joplin info title = %q", got)
 	}
 }
 
@@ -312,8 +293,8 @@ func TestReferenceHyperlinkFormat2132(t *testing.T) {
 	m := seedAtomDocnote(t)
 	m.linkUnderline = true
 	joined := strings.Join(m.notes.renderEditorLines(&m), "\n")
-	if !strings.Contains(joined, "\x1b[4m¶ ") {
-		t.Errorf("atom lacks link underline:\n%q", joined)
+	if !strings.Contains(joined, m.linkStyleOn+"\x1b[4m¶ ") {
+		t.Errorf("atom lacks link style+underline:\n%q", joined)
 	}
 	// Selected atom: reverse video over the link format.
 	atoms := editorAtoms(m.notes.editor.Value())
@@ -334,11 +315,15 @@ func TestReferenceHyperlinkFormat2132(t *testing.T) {
 		strings.Contains(joined, "\x1b[4m") {
 		t.Errorf("broken atom format wrong:\n%q", joined)
 	}
-	// Stylesheet without link underline: plain label.
+	// Stylesheet without link underline: link colour
+	// and attributes remain, no underline (v2.13.3).
 	m2 := seedAtomDocnote(t)
 	m2.linkUnderline = false
 	joined = strings.Join(m2.notes.renderEditorLines(&m2), "\n")
 	if strings.Contains(joined, "\x1b[4m") {
 		t.Errorf("underline despite stylesheet off:\n%q", joined)
+	}
+	if !strings.Contains(joined, m2.linkStyleOn+"¶ ") {
+		t.Errorf("atom lacks link colour without underline:\n%q", joined)
 	}
 }

@@ -136,9 +136,15 @@ type pagerModel struct {
 	// zogg link state for the rendered document.
 	links         []docLink
 	linkUnderline bool // stylesheet link underline (v2.6.0)
-	anchors       map[string]int
-	selIdx        int // selected link index, -1 for none
-	cleanContent  string
+	// linkStyleOn/Off: the stylesheet link_text SGR a
+	// resting body link carries (v2.13.3), for formatting
+	// docnote passage references as hyperlinks.
+	linkStyleOn        string
+	linkStyleOff       string
+	linkStyleUnderline bool
+	anchors            map[string]int
+	selIdx             int // selected link index, -1 for none
+	cleanContent       string
 
 	// Horizontal panning (design B9): hoff is the live pan
 	// offset in cells; maxLineWidth is the widest rendered
@@ -357,26 +363,30 @@ func newPagerModel(common *commonModel) pagerModel {
 	// Init viewport
 	vp := viewport.New()
 
+	linkOn, linkOff, linkUl := utils.LinkTextStyleANSI(common.cfg.GlamourStyle)
 	m := pagerModel{
-		common:         common,
-		linkUnderline:  utils.LinkUnderline(common.cfg.GlamourStyle),
-		state:          pagerStateBrowse,
-		viewport:       vp,
-		selIdx:         -1,
-		histIdx:        -1,
-		tocSel:         -1,
-		tocSavedSel:    -1,
-		tocHover:       -1,
-		tocCur:         -2,
-		crumbPressIdx:  -1,
-		crumbHover:     -1,
-		hoverNote:      -1,
-		navSelHistory:  -1,
-		navSelContents: -1,
-		overlayImage:   -1,
-		loadState:      &loadTracker{},
-		notes:          newNotesPanel(common),
-		navWidth:       common.navWidth,
+		common:             common,
+		linkUnderline:      utils.LinkUnderline(common.cfg.GlamourStyle),
+		linkStyleOn:        linkOn,
+		linkStyleOff:       linkOff,
+		linkStyleUnderline: linkUl,
+		state:              pagerStateBrowse,
+		viewport:           vp,
+		selIdx:             -1,
+		histIdx:            -1,
+		tocSel:             -1,
+		tocSavedSel:        -1,
+		tocHover:           -1,
+		tocCur:             -2,
+		crumbPressIdx:      -1,
+		crumbHover:         -1,
+		hoverNote:          -1,
+		navSelHistory:      -1,
+		navSelContents:     -1,
+		overlayImage:       -1,
+		loadState:          &loadTracker{},
+		notes:              newNotesPanel(common),
+		navWidth:           common.navWidth,
 	}
 	m.explore.sortFiles = common.sortFiles
 	m.explore.sortJoplin = common.sortJoplin
@@ -791,6 +801,11 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) tea.Cmd {
 	} else if navigated {
 		m.refHighlight = nil
 		m.pendingRefFollow = nil
+	} else if m.refHighlight != nil {
+		// Same-document re-render (resize, panel
+		// geometry): the exact highlight spans recompute
+		// against the fresh rendering (v2.13.3).
+		m.refHighlight.spans = m.computeRefSpans(m.refHighlight)
 	}
 
 	// Fold the document into the notes state (design
@@ -2817,7 +2832,10 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	if spin, ok := m.loads().spinnerText(time.Now()); ok {
 		percent := math.Max(minPercent, math.Min(maxPercent, m.viewport.ScrollPercent()))
 		scrollPercent := styles.statusBarScrollPosStyle(fmt.Sprintf(" %3.f%% ", percent*percentToStringMagnitude))
-		helpNote := styles.statusBarHelpStyle(" ? Help ")
+		helpNote := ""
+		if !m.notesFocused() {
+			helpNote = styles.statusBarHelpStyle(" ? Help ")
+		}
 		note := truncate.StringWithTail(" "+spin+" ", uint(max(0, //nolint:gosec
 			m.common.width-
 				ansi.PrintableRuneWidth(scrollPercent)-
@@ -2851,18 +2869,35 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		scrollPercent = styles.statusBarScrollPosStyle(scrollPercent)
 	}
 
-	// "Help" note
+	// "Help" note — hidden while the docnote editor has
+	// focus, where ? types a letter (v2.13.3).
 	var helpNote string
-	if showStatusMessage {
-		helpNote = styles.statusBarMessageHelpStyle(" ? Help ")
-	} else {
-		helpNote = styles.statusBarHelpStyle(" ? Help ")
+	if !m.notesFocused() {
+		if showStatusMessage {
+			helpNote = styles.statusBarMessageHelpStyle(" ? Help ")
+		} else {
+			helpNote = styles.statusBarHelpStyle(" ? Help ")
+		}
 	}
 
 	// zogg: history-navigation hint, left-anchored after the logo
-	// (design F1).
+	// (design F1). While the docnote editor has focus it is
+	// replaced by the editor's Esc hint (v2.13.3): b/f type
+	// letters there, and the hint says what Esc actually
+	// does — leave to the text, or, in Vim insert/visual
+	// mode, return to normal mode; a find/replace prompt
+	// cancels.
 	histHintText := " b - Back  f - Forward "
-	if m.siteSearch != nil {
+	if m.notesFocused() {
+		switch {
+		case m.notes.promptKind != notesPromptNone:
+			histHintText = " Esc - Cancel "
+		case m.notesVimKeys() && m.notes.vimMode != vimNormal:
+			histHintText = " Esc - Normal mode "
+		default:
+			histHintText = " Esc - Leave editor to text "
+		}
+	} else if m.siteSearch != nil {
 		histHintText += "S - Site search "
 	}
 	var histHint string

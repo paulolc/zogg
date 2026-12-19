@@ -8,6 +8,36 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.13.3 — 2026-12-19
+
+- Docnote quirks (patch queue, Paulo's readings): the Info
+  fields collapse from the frame title — `╭─ ▸ DOCNOTE:
+  <title>` collapsed (note text immediately, no
+  separator), `▾` expanded (fields, separator, note) —
+  the inner `DOCNOTE Info:` title line removed; clicking
+  the arrow/title toggles, as do Enter/Space with the
+  frame title selected (Up from the first note line,
+  Down returns). Cursor Down exits a selected passage
+  reference to the next line even when its label wraps
+  (column preserved, highlight cleared; last line stays),
+  Vim `j`/`k` likewise. While the docnote editor has
+  focus the status bar shows `Esc - Leave editor to
+  text` (`Esc - Normal mode` in Vim insert/visual,
+  `Esc - Cancel` in a prompt) instead of `b - Back  f -
+  Forward`, and `? Help` hides; both return on body
+  focus. An unselected reference formats exactly as a
+  non-selected body hyperlink (stylesheet `link_text`
+  colour/attributes plus resting underline where
+  allowed); broken references keep their marking.
+  Enter/click highlights exactly the passage — one word,
+  a few letters, even one character/symbol, repeated
+  occurrences disambiguated by context — never the whole
+  line (whole-line only as fallback when the passage
+  cannot be located in the rendering). Exiting any
+  sidepanel (Esc/`m` docnote, Esc/`h`/`e`/`t` navbar;
+  `h` now toggles HISTORY closed like `e`/`t`) focuses
+  the main text, never the other panel.
+
 ## v2.13.2 — 2026-12-19
 
 - Docnote panel corrections (patch queue, Paulo's readings):

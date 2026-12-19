@@ -91,15 +91,17 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   reaching it selects it whole and does nothing else; only
   Backspace/Delete remove it, as one undo step; Enter or
   click scrolls the passage to the middle of the body and
-  highlights it (same document: no history entry; the
+  highlights exactly it — one word, a few letters, even one
+  character (same document: no history entry; the
   highlight clears when the cursor leaves the reference) —
   the live document only when its hash still matches,
   otherwise the marked snapshot view. The
-  panel frame is titled `DOCNOTE: <title>`; a collapsible
-  `DOCNOTE Info: (<url or filepath>)` unit at the top of the
-  docnote (generated, not stored, separator line below)
-  shows the associated document, its hash, created
-  and updated dates and the note's own location; the bottom
+  panel frame is titled `─ ▸ DOCNOTE: <title>`; the arrow
+  on the frame title collapses/expands the generated Info
+  fields (associated document, its hash, created and
+  updated dates and the note's own location; not stored,
+  separator line below when expanded) — click the title,
+  or Up from the first note line and Enter/Space; the bottom
   bar shows the docnote's directory path (Joplin: notebook
   and note ID). Snapshot
   files are read-only `SNAPSHOT-<16HEX>`, no extension. `M` opens the generated

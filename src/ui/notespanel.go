@@ -143,9 +143,13 @@ type notesPanel struct {
 
 	// Info panel (v2.13.1): generated, non-editable,
 	// collapsed by default; infoSelected is the cursor
-	// standing on it as one unit.
+	// standing on the frame title as one unit (v2.13.3).
 	infoExpanded bool
 	infoSelected bool
+	// atomGoalCol is the cell column the cursor carried
+	// into a selected reference atom, restored when Down
+	// exits it to the next line (v2.13.3).
+	atomGoalCol int
 
 	declined map[string]bool
 	// reattach is the orphaned note awaiting the reader's
@@ -269,6 +273,19 @@ func (m pagerModel) bodyAreaWidth() int {
 func (m pagerModel) notesFocused() bool {
 	return m.notes.sidebar.open && m.notes.sidebar.focused &&
 		m.notes.reattach == nil && m.notes.conflict == nil
+}
+
+// focusBody puts keyboard focus on the main text area
+// (v2.13.3): exiting any sidepanel — docnote or navbar,
+// by Esc, toggle key or click — lands here, body keys
+// live immediately, never in the other panel.
+func (m *pagerModel) focusBody() {
+	m.navFocus = navFocusBody
+	if m.notes.sidebar.focused {
+		m.notes.sidebar.focused = false
+		m.notes.ensureEditor()
+		m.notes.editor.Blur()
+	}
 }
 
 // documentIdentity resolves the current document's notes
@@ -556,6 +573,7 @@ func (m *pagerModel) openNotesPanel() tea.Cmd {
 
 // collapseNotesPanel folds the sidebar to its edge strip,
 // flushing the note and returning the width to the text.
+// Focus lands on the main text (v2.13.3).
 func (m *pagerModel) collapseNotesPanel() tea.Cmd {
 	np := &m.notes
 	np.pendingRef = nil
@@ -564,9 +582,7 @@ func (m *pagerModel) collapseNotesPanel() tea.Cmd {
 	np.sidebar.open = false
 	np.explicitOpen = false
 	np.rememberedOpen = false
-	np.sidebar.focused = false
-	np.ensureEditor()
-	np.editor.Blur()
+	m.focusBody()
 	m.saveSession()
 	if reserved > 0 {
 		return m.rerenderForNotes()
@@ -749,24 +765,29 @@ func (np *notesPanel) renderEditorLines(m *pagerModel) []string {
 	for vi := np.scroll; vi < len(rows) && len(out) < height; vi++ {
 		r := rows[vi]
 		if r.info {
-			if np.infoSelected && np.sidebar.focused {
-				out = append(out, revVideoOn+r.text+revVideoOff)
-			} else {
-				out = append(out, r.text)
-			}
+			// Info fields are plain; the selected unit
+			// is the frame title itself (v2.13.3).
+			out = append(out, r.text)
 			continue
 		}
 		if r.atomIdx >= 0 {
 			a := atoms[r.atomIdx]
 			text := r.text
-			// Hyperlink formatting (v2.13.2): the
-			// stylesheet's link underline, as body links
-			// render; a broken reference keeps its
+			// Hyperlink formatting (v2.13.3): exactly a
+			// non-selected body link — the stylesheet's
+			// link_text colour/attributes plus the
+			// resting underline when the stylesheet
+			// allows it. A broken reference keeps its
 			// struck-through presentation instead.
 			if m.resolveDocRef(a.ref).broken != "" {
 				text = "\x1b[9m" + text + "\x1b[29m"
-			} else if m.linkUnderline {
-				text = "\x1b[4m" + text + "\x1b[24m"
+			} else {
+				on, off := m.linkStyleOn, m.linkStyleOff
+				if m.linkUnderline && !m.linkStyleUnderline {
+					on += "\x1b[4m"
+					off = "\x1b[24m" + off
+				}
+				text = on + text + off
 			}
 			rev := np.sidebar.focused && hasAtom && selectedAtom.start == a.start ||
 				(selStart >= 0 && a.start >= selStart && a.end <= selEnd)
@@ -802,21 +823,40 @@ func (np *notesPanel) renderEditorLines(m *pagerModel) []string {
 	return out
 }
 
+// docnoteFrameTitle is the panel frame's top title
+// segment (v2.13.3): the Info collapse arrow rides on
+// it — ╭─ ▸ DOCNOTE: <title> ─...╮ collapsed, ▾
+// expanded — and clicking the arrow or title toggles
+// the Info fields. inner is the width between corners.
+func (m pagerModel) docnoteFrameTitle(inner int) string {
+	arrow := "▸"
+	if m.notes.infoExpanded {
+		arrow = "▾"
+	}
+	title := "─ " + arrow + " DOCNOTE: " + m.notes.title + " "
+	if runewidth.StringWidth(title) > inner {
+		title = cellSlice(title, 0, max(inner-1, 0)) + "…"
+	}
+	return title
+}
+
 // notesPanelRow renders one panel row: top border with
-// the NOTES title, the editor rows, the status line at
-// the BOTTOM of the editor box (v2.11.0, consistent with
-// the status bar / Vim statusline), and the bottom
+// the DOCNOTE title, the editor rows, the status line
+// at the BOTTOM of the editor box (v2.11.0, consistent
+// with the status bar / Vim statusline), and the bottom
 // border. The left border is the drag handle.
 func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 	inner := max(w-2, 0)
 	switch {
 	case r == 0:
-		// DOCNOTE: <title> on the top edge (v2.13.1).
-		title := " DOCNOTE: " + m.notes.title + " "
-		if runewidth.StringWidth(title) > inner {
-			title = cellSlice(title, 0, max(inner-1, 0)) + "…"
-		}
+		title := m.docnoteFrameTitle(inner)
 		dashes := max(inner-runewidth.StringWidth(title), 0)
+		if m.notes.infoSelected && m.notes.sidebar.focused {
+			// The frame title is the selected unit
+			// (v2.13.3): reverse video over the arrow
+			// and title, Enter/Space toggles.
+			title = revVideoOn + title + revVideoOff
+		}
 		return "\x1b[0m╭" + title + strings.Repeat("─", dashes) + "╮\x1b[0m"
 	case r == h-1:
 		return "\x1b[0m╰" + strings.Repeat("─", inner) + "╯\x1b[0m"
@@ -939,13 +979,31 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 	x0, _, w, _ := m.notesPanelRect()
 	if x < x0 || x >= x0+w {
 		// A click in the body while the editor is focused
-		// returns focus there; the click itself proceeds.
+		// returns focus to the main text (v2.13.3); the
+		// click itself proceeds.
 		if np.sidebar.focused {
 			m.flushNotes()
-			np.sidebar.focused = false
-			np.editor.Blur()
+			m.focusBody()
 		}
 		return nil, false
+	}
+	if y == y0 {
+		// The frame's top title (v2.13.3): clicking the
+		// arrow or title toggles the Info fields and
+		// selects the title unit; the rest of the top
+		// border is inert.
+		titleW := runewidth.StringWidth(m.docnoteFrameTitle(max(w-2, 0)))
+		if x > x0 && x < x0+1+titleW {
+			np.sidebar.focused = true
+			np.ensureEditor()
+			np.syncEditorSize(m)
+			_ = np.editor.Focus()
+			np.infoSelected = true
+			np.selActive = false
+			np.infoExpanded = !np.infoExpanded
+			np.ensureCursorVisible(m)
+		}
+		return nil, true
 	}
 	if x == x0 {
 		// Double-clicking the separator resets a dragged
@@ -971,9 +1029,10 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 	}
 	// Inside: a click on a reference atom follows it when
 	// unfocused or already selected; otherwise it focuses
-	// and selects the atom (scrolling/highlighting the
-	// passage). A click on the Info panel focuses and
-	// toggles it. Anywhere else focuses and places the
+	// and selects the atom. A click on the Info fields
+	// focuses and selects the frame title unit without
+	// toggling — the toggle is the title itself
+	// (v2.13.3). Anywhere else focuses and places the
 	// cursor, arming a pending reference from a body
 	// selection made after the panel opened (v2.13.1).
 	row := m.notes.scroll + (y - y0 - 1)
@@ -986,7 +1045,6 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 		_ = np.editor.Focus()
 		np.infoSelected = true
 		np.selActive = false
-		np.infoExpanded = !np.infoExpanded
 		np.ensureCursorVisible(m)
 		return nil, true
 	}
@@ -1004,6 +1062,7 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 		np.infoSelected = false
 		np.selActive = false
 		np.cursor = a.start
+		np.atomGoalCol = max(x-x0-2, 0)
 		np.ensureCursorVisible(m)
 		// Selecting only (v2.13.2): no scroll, no
 		// highlight until Enter or a follow click.

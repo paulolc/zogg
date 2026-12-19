@@ -102,9 +102,16 @@ func (m *pagerModel) historyLabel(e histEntry) string {
 }
 
 // openHistoryTab implements `h`: panel open on HISTORY,
-// walk on the current stop.
+// walk on the current stop; `h` again while the walk is
+// in HISTORY collapses the panel, as `e`/`t` do for
+// their tabs, focus landing on the main text (v2.13.3).
 func (m *pagerModel) openHistoryTab() {
 	if len(m.hist) == 0 {
+		return
+	}
+	if m.tocOpen() && m.navTab == navTabHistory &&
+		m.navFocus == navFocusHistory {
+		m.collapseTocPanel()
 		return
 	}
 	m.tocSavedSel = m.selIdx
@@ -199,6 +206,15 @@ func (m *pagerModel) restoreNavSelection(tab navTabKind) bool {
 // none is remembered (v2.12.2). EXPLORE builds its
 // roots on first entry, hence the command.
 func (m *pagerModel) switchNavTab(tab navTabKind) tea.Cmd {
+	// The navbar takes keyboard focus; a mouse tab click
+	// while the docnote editor was focused leaves the
+	// editor (v2.13.3 focus coherence).
+	if m.notes.sidebar.focused {
+		m.flushNotes()
+		m.notes.sidebar.focused = false
+		m.notes.ensureEditor()
+		m.notes.editor.Blur()
+	}
 	m.saveNavSelection()
 	m.navTab = tab
 	m.tocOverride = tocOvrOpen

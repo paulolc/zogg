@@ -160,6 +160,91 @@ func LinkUnderline(style string) bool {
 	return cfg.Link.Underline == nil || *cfg.Link.Underline
 }
 
+// LinkTextStyleANSI returns the on/off SGR sequences a
+// non-selected body link's text carries under the style
+// (v2.13.3): the stylesheet's link_text colour and
+// attributes, converted the way glamour's styleText
+// converts them, so the docnote editor can format a
+// passage reference exactly as a resting hyperlink.
+// underline reports whether link_text itself underlines
+// (the pager's resting underline is separate, above).
+func LinkTextStyleANSI(style string) (on, off string, underline bool) {
+	cfg, err := styleConfigFor(style, false)
+	if err != nil {
+		return "", "", false
+	}
+	rules := cfg.LinkText
+	var onCodes, offCodes []string
+	if rules.Color != nil {
+		if c := sgrColor(*rules.Color, false); c != "" {
+			onCodes = append(onCodes, c)
+			offCodes = append(offCodes, "39")
+		}
+	}
+	if rules.BackgroundColor != nil {
+		if c := sgrColor(*rules.BackgroundColor, true); c != "" {
+			onCodes = append(onCodes, c)
+			offCodes = append(offCodes, "49")
+		}
+	}
+	attr := func(set *bool, onCode, offCode string) {
+		if set != nil && *set {
+			onCodes = append(onCodes, onCode)
+			offCodes = append(offCodes, offCode)
+		}
+	}
+	attr(rules.Bold, "1", "22")
+	attr(rules.Italic, "3", "23")
+	attr(rules.Underline, "4", "24")
+	attr(rules.Blink, "5", "25")
+	attr(rules.Inverse, "7", "27")
+	attr(rules.CrossedOut, "9", "29")
+	underline = rules.Underline != nil && *rules.Underline
+	if len(onCodes) > 0 {
+		on = "\x1b[" + strings.Join(onCodes, ";") + "m"
+	}
+	if len(offCodes) > 0 {
+		off = "\x1b[" + strings.Join(offCodes, ";") + "m"
+	}
+	return on, off, underline
+}
+
+// sgrColor converts a stylesheet colour — an ANSI 256
+// number ("35") or a hex value ("#ff5f87", "#f58") — to
+// its SGR parameter, foreground or background.
+func sgrColor(color string, background bool) string {
+	base := "38"
+	if background {
+		base = "48"
+	}
+	color = strings.TrimSpace(color)
+	if strings.HasPrefix(color, "#") {
+		hex := color[1:]
+		if len(hex) == 3 {
+			hex = string([]byte{hex[0], hex[0], hex[1], hex[1], hex[2], hex[2]})
+		}
+		if len(hex) != 6 {
+			return ""
+		}
+		var r, g, b int
+		if _, err := fmt.Sscanf(hex, "%02x%02x%02x", &r, &g, &b); err != nil {
+			return ""
+		}
+		return fmt.Sprintf("%s;2;%d;%d;%d", base, r, g, b)
+	}
+	n := 0
+	for _, c := range color {
+		if c < '0' || c > '9' {
+			return ""
+		}
+		n = n*10 + int(c-'0')
+	}
+	if color == "" || n > 255 {
+		return ""
+	}
+	return fmt.Sprintf("%s;5;%d", base, n)
+}
+
 // HeadingUpperFlags resolves the style the pager renders with and
 // reports, for heading levels 1–6 (indexed by level; index 0 is
 // unused), whether that level's text is rendered in ALL CAPS.

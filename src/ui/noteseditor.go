@@ -401,14 +401,84 @@ func (np *notesPanel) ensureCursorVisible(m *pagerModel) {
 	}
 }
 
+// visualRowTarget resolves a vertical move of delta
+// display rows from the cursor to a buffer offset.
+// Atom labels and the Info fields are single units
+// (v2.13.3): Down from a selected reference exits it to
+// the next line even when its label wraps over several
+// rows — before, Down landed on the label's next wrapped
+// row, mapped back to the atom start, and nothing moved.
+// info reports the move landing on the frame-title unit
+// (Up from the first note line, or onto the Info
+// fields); stay reports no move (Down on a reference on
+// the last line creates no text).
+func (m *pagerModel) visualRowTarget(delta int) (off int, info, stay bool) {
+	np := &m.notes
+	inner := max(m.notesPanelWidth()-4, 1)
+	rows := m.editorRows(inner)
+	row, col := np.cursorRowCol(m)
+	firstBuffer := 0
+	for i, r := range rows {
+		if !r.info {
+			firstBuffer = i
+			break
+		}
+	}
+	if np.infoSelected {
+		if delta < 0 {
+			return 0, true, false
+		}
+		off, _ = np.offsetAtRowCol(m, firstBuffer+(delta-1), col)
+		return off, false, false
+	}
+	if delta > 0 && row < len(rows) && rows[row].atomIdx >= 0 {
+		// Exit the atom whole: first row after its label,
+		// remaining steps continue from there, at the
+		// column the cursor carried into the atom.
+		atomIdx := rows[row].atomIdx
+		target := row
+		for target < len(rows) && rows[target].atomIdx == atomIdx {
+			target++
+		}
+		if target >= len(rows) {
+			return np.cursor, false, true
+		}
+		off, _ = np.offsetAtRowCol(m, target+(delta-1), np.atomGoalCol)
+		return off, false, false
+	}
+	if delta < 0 && row <= firstBuffer {
+		// Up from the first note line selects the frame
+		// title (v2.13.3), collapsed or expanded.
+		return 0, true, false
+	}
+	target := row + delta
+	off, info = np.offsetAtRowCol(m, target, col)
+	if delta > 0 && target < len(rows) && rows[target].atomIdx >= 0 &&
+		rows[row].atomIdx == rows[target].atomIdx {
+		// A page move landing inside the same atom's
+		// wrapped label still exits it.
+		for target < len(rows) && rows[target].atomIdx == rows[row].atomIdx {
+			target++
+		}
+		if target >= len(rows) {
+			return np.cursor, false, true
+		}
+		off, _ = np.offsetAtRowCol(m, target, np.atomGoalCol)
+		return off, false, false
+	}
+	return off, info, false
+}
+
 // moveVisualRows moves the cursor by display rows,
-// keeping its cell column. The Info panel and atom
+// keeping its cell column. The frame title and atom
 // labels are single units: landing on one selects it.
 func (m *pagerModel) notesMoveVisualRows(delta int, extend bool) {
 	np := &m.notes
-	row, col := np.cursorRowCol(m)
-	target := row + delta
-	off, info := np.offsetAtRowCol(m, target, col)
+	_, col := np.cursorRowCol(m)
+	off, info, stay := m.visualRowTarget(delta)
+	if stay && !extend {
+		return
+	}
 	if info && !extend {
 		np.infoSelected = true
 		np.selActive = false
@@ -417,21 +487,13 @@ func (m *pagerModel) notesMoveVisualRows(delta int, extend bool) {
 		np.ensureCursorVisible(m)
 		return
 	}
-	wasInfo := np.infoSelected
 	np.infoSelected = false
-	if wasInfo && delta > 0 && !extend {
-		// Down from the Info unit lands on the first
-		// buffer row, not delta rows into the note.
-		inner := max(m.notesPanelWidth()-4, 1)
-		rows := m.editorRows(inner)
-		for i, r := range rows {
-			if !r.info {
-				off, _ = np.offsetAtRowCol(m, i, col)
-				break
-			}
-		}
-	}
 	m.notesMoveCursor(off, extend)
+	if _, ok := np.atomSelected(); ok {
+		// Remember the column carried into the atom, so
+		// Down exits at that column (v2.13.3).
+		np.atomGoalCol = col
+	}
 }
 
 // --- clipboard ---
@@ -579,7 +641,10 @@ func (m *pagerModel) notesKey(msg tea.KeyPressMsg) tea.Cmd {
 	if msg.String() == "alt+r" {
 		return m.insertSelectedDocRef()
 	}
-	if msg.String() == "enter" && np.infoSelected {
+	if (msg.String() == "enter" || msg.String() == "space") &&
+		np.infoSelected {
+		// Enter/Space on the frame title toggles the Info
+		// fields (v2.13.3).
 		np.infoExpanded = !np.infoExpanded
 		np.ensureCursorVisible(m)
 		return nil
@@ -595,7 +660,7 @@ func (m *pagerModel) notesKey(msg tea.KeyPressMsg) tea.Cmd {
 	// visual, operators).
 	if np.infoSelected {
 		switch msg.String() {
-		case "enter", keyEsc, "up", "down", "left", "right",
+		case "enter", "space", keyEsc, "up", "down", "left", "right",
 			"ctrl+p", "ctrl+n", "ctrl+b":
 		default:
 			np.infoSelected = false
@@ -866,10 +931,12 @@ func (m *pagerModel) notesTypingKey(msg tea.KeyPressMsg, vimInsert bool) (tea.Cm
 func (m *pagerModel) notesMseditKey(msg tea.KeyPressMsg) tea.Cmd {
 	np := &m.notes
 	if msg.String() == keyEsc {
+		// Esc leaves the editor to the main text, panel
+		// open (Esc ladder); focus is the body even if
+		// the navbar walk was last in a panel (v2.13.3).
 		m.flushNotes()
-		np.sidebar.focused = false
 		np.selActive = false
-		np.editor.Blur()
+		m.focusBody()
 		return nil
 	}
 	cmd, _ := m.notesTypingKey(msg, false)
@@ -912,11 +979,11 @@ func (m *pagerModel) vimMotionTarget(key string) (target int, linewise bool, ok 
 	case "l", "right":
 		return np.cursor + 1, false, true
 	case "j", "down":
-		row, col := np.visualRowCol(m, np.cursor)
-		return np.offsetAtVisualRowCol(m, row+1, col), false, true
+		off, _, _ := m.visualRowTarget(1)
+		return off, false, true
 	case "k", "up":
-		row, col := np.visualRowCol(m, np.cursor)
-		return np.offsetAtVisualRowCol(m, row-1, col), false, true
+		off, _, _ := m.visualRowTarget(-1)
+		return off, false, true
 	case "w":
 		return wordForwardOffset(runes, np.cursor), false, true
 	case "b":
@@ -1063,11 +1130,11 @@ func (m *pagerModel) notesVimNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	switch key {
 	case keyEsc:
-		// Normal -> body focus, panel stays open.
+		// Normal -> main text focus, panel stays open
+		// (v2.13.3).
 		m.flushNotes()
-		np.sidebar.focused = false
 		np.selActive = false
-		np.editor.Blur()
+		m.focusBody()
 		return nil
 	case "i":
 		np.vimMode = vimInsert
@@ -1166,6 +1233,12 @@ func (m *pagerModel) notesVimNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "ctrl+z":
 		return m.notesUndo()
+	case "j", "down":
+		m.notesMoveVisualRows(1, false)
+		return nil
+	case "k", "up":
+		m.notesMoveVisualRows(-1, false)
+		return nil
 	}
 	if target, _, ok := m.vimMotionTarget(key); ok {
 		m.notesMoveCursor(target, false)
@@ -1264,6 +1337,12 @@ func (m *pagerModel) notesVimVisualKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.vimApplyOperator(op, start, end, false)
 	case "g":
 		np.vimG = true
+		return nil
+	case "j", "down":
+		m.notesMoveVisualRows(1, true)
+		return nil
+	case "k", "up":
+		m.notesMoveVisualRows(-1, true)
 		return nil
 	}
 	if target, _, ok := m.vimMotionTarget(key); ok {

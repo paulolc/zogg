@@ -424,7 +424,7 @@ func (m *pagerModel) toggleTocPanel() {
 	if m.tocOpen() && m.navTab == navTabContents {
 		m.tocOverride = tocOvrClosed
 		m.tocSel = -1
-		m.navFocus = navFocusBody
+		m.focusBody()
 		return
 	}
 	// `t` opens the navbar on the TOC tab (v2.9.5):
@@ -474,12 +474,13 @@ func (m *pagerModel) tocResizeFollowsRule() {
 
 // collapseTocPanel closes the panel from overlay mode — an
 // entry followed, Esc, a click on the text, the walk leaving —
-// back to its strip.
+// back to its strip. Focus lands on the main text
+// (v2.13.3), never in the docnote editor.
 func (m *pagerModel) collapseTocPanel() {
 	m.saveNavSelection()
 	m.tocOverride = tocOvrClosed
 	m.tocSel = -1
-	m.navFocus = navFocusBody
+	m.focusBody()
 }
 
 // scrollTocPanel scrolls the panel by delta entries (the mouse
@@ -523,7 +524,7 @@ func (m *pagerModel) leaveTocPanel() {
 	overlay := m.tocOverlay()
 	m.saveNavSelection()
 	m.tocSel = -1
-	m.navFocus = navFocusBody
+	m.focusBody()
 	if overlay {
 		m.tocOverride = tocOvrClosed
 	}
@@ -638,7 +639,7 @@ func (m *pagerModel) followTocEntry(idx int) (tea.Cmd, bool) {
 	}
 	m.tocSel = -1
 	m.tocSavedSel = -1
-	m.navFocus = navFocusBody
+	m.focusBody()
 	m.selIdx = -1
 	cmd, ok := m.jumpToLine(line, m.slugForLine(line))
 	// jumpToLine is a no-op when the heading already tops

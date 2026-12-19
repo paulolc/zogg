@@ -709,6 +709,19 @@ func (m *pagerModel) selectionPlainRange(p *plainDoc) (int, int, bool) {
 	if len(cands) == 0 {
 		return 0, 0, false
 	}
+	// Rendered context around the selection, for choosing
+	// among repeated candidates on the same source lines
+	// — a one-word or one-character selection repeats
+	// within its own paragraph (v2.13.3).
+	beforeCtx, afterCtx := "", ""
+	if pl, ok := m.plainLineAt(start.line); ok {
+		beforeCtx = normalisePlain(stripRenderedOnly(
+			cellSlice(pl, 0, max(start.col, 0))))
+	}
+	if pl, ok := m.plainLineAt(end.line); ok {
+		afterCtx = normalisePlain(stripRenderedOnly(
+			cellSlice(pl, end.col+1, plainWidth(pl))))
+	}
 	best := cands[0]
 	bestScore := -1 << 30
 	for _, c := range cands {
@@ -722,6 +735,27 @@ func (m *pagerModel) selectionPlainRange(p *plainDoc) (int, int, bool) {
 				score = -(lo - srcHi)
 			default:
 				score = 1000 // overlaps the selection's source
+			}
+		}
+		if beforeCtx != "" {
+			plainBefore := normalisePlain(string(
+				p.runes[max(c.start-160, 0):c.start]))
+			score += trailingWordMatch(beforeCtx, plainBefore)
+			// The rendered line's tail should end where
+			// the plain candidate begins, partial word
+			// included.
+			if strings.HasSuffix(beforeCtx, plainBefore) ||
+				strings.HasSuffix(plainBefore, beforeCtx) {
+				score += 5
+			}
+		}
+		if afterCtx != "" {
+			plainAfter := normalisePlain(string(
+				p.runes[c.end:min(c.end+160, len(p.runes))]))
+			score += leadingWordMatch(afterCtx, plainAfter)
+			if strings.HasPrefix(afterCtx, plainAfter) ||
+				strings.HasPrefix(plainAfter, afterCtx) {
+				score += 5
 			}
 		}
 		if score > bestScore {
