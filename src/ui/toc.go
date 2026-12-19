@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	runewidth "github.com/mattn/go-runewidth"
@@ -146,6 +147,8 @@ const (
 	// tocPressTab is a press on a HISTORY/TOC box tab
 	// (v2.9.3): claimed; the release switches panels.
 	tocPressTab
+	// tocPressBorder drags the panel width (B33).
+	tocPressBorder
 )
 
 // tocMinMargin resolves the panel's default-open threshold:
@@ -197,6 +200,11 @@ func (m *pagerModel) tocOverlay() bool {
 func (m *pagerModel) tocPanelWidth() int {
 	if !m.tocOpen() {
 		return 0
+	}
+	if m.navWidth > 0 {
+		// Drag-resized width, remembered across tabs
+		// (B33); capped so the body keeps a minimum.
+		return min(m.navWidth, max(10, m.viewport.Width()-10))
 	}
 	if m.tocRoomy() {
 		return max(0, m.margin-1)
@@ -334,6 +342,10 @@ func (m *pagerModel) clampTocOffset() {
 // offset then follows the walk selection when there is one,
 // else the highlighted entry, keeping it visible.
 func (m *pagerModel) syncTocPanel() {
+	if m.navTab == navTabExplore {
+		m.clampTocOffset()
+		return
+	}
 	if len(m.toc) == 0 || m.navTab == navTabHistory {
 		return
 	}
@@ -365,6 +377,9 @@ func (m *pagerModel) syncTocAfterScroll(yBefore int) {
 	if m.viewport.YOffset() == yBefore {
 		return
 	}
+	if m.navFocus == navFocusExplore {
+		return
+	}
 	m.tocSel = -1
 	m.syncTocPanel()
 }
@@ -373,6 +388,14 @@ func (m *pagerModel) syncTocAfterScroll(yBefore int) {
 // defaults: the space rule decides, nothing is selected, and
 // the offset derives from the anchoring rules.
 func (m *pagerModel) resetTocPanel() {
+	if m.navTab == navTabExplore && m.navFocus == navFocusExplore {
+		// Explorer preview/commit navigation keeps the
+		// EXPLORE tab, focus and selection (B33).
+		m.tocOverride = tocOvrOpen
+		m.tocHover = -1
+		m.tocCur = -2
+		return
+	}
 	m.tocSel = -1
 	m.tocSavedSel = -1
 	m.tocOffset = 0
@@ -397,7 +420,7 @@ func (m *pagerModel) toggleTocPanel() {
 		return
 	}
 	m.tocManual = true
-	if m.tocOpen() && (m.navTab == navTabContents || len(m.toc) == 0) {
+	if m.tocOpen() && m.navTab == navTabContents {
 		m.tocOverride = tocOvrClosed
 		m.tocSel = -1
 		m.navFocus = navFocusBody
@@ -409,7 +432,7 @@ func (m *pagerModel) toggleTocPanel() {
 	// tab). `h` is the HISTORY counterpart.
 	if len(m.toc) > 0 {
 		m.navTab = navTabContents
-		if m.navFocus == navFocusHistory {
+		if m.navFocus == navFocusHistory || m.navFocus == navFocusExplore {
 			m.navFocus = navFocusContents
 			idx := m.tocCursorEntry()
 			if idx < 0 {
@@ -523,10 +546,20 @@ func (m *pagerModel) enterTocPanel() {
 	if !m.navAvailable() {
 		return
 	}
+	if m.navTab == navTabExplore {
+		m.tocSavedSel = m.selIdx
+		m.selIdx = -1
+		_ = m.switchNavTab(navTabExplore)
+		return
+	}
 	if len(m.toc) == 0 {
-		// Headingless: the walk enters HISTORY, the
-		// only tab with entries (design B30).
-		m.openHistoryTab()
+		if len(m.hist) > 0 {
+			m.openHistoryTab()
+		} else {
+			m.tocSavedSel = m.selIdx
+			m.selIdx = -1
+			_ = m.switchNavTab(navTabExplore)
+		}
 		return
 	}
 	if m.navTab == navTabHistory && len(m.hist) > 0 {
@@ -659,6 +692,8 @@ func (m *pagerModel) tocPressAt(x, y int) bool {
 		case m.tocPanelWidth() >= 5 && y <= 1 && m.navTabAtX(x, m.tocPanelWidth()) >= 0:
 			// A box tab (v2.9.3): claimed; release switches.
 			m.tocPress = tocPressTab
+		case m.tocPanelWidth() >= 5 && x == m.tocPanelWidth()-1 && y > 2:
+			m.tocPress = tocPressBorder
 		case m.tocPanelWidth() >= 5 && (x == 0 || x == m.tocPanelWidth()-1):
 			// The box's border columns are empty area even
 			// on an entry's row (v1.9.2); the entry's row
@@ -705,6 +740,24 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 					m.navFocus = navFocusHistory
 					return m.followNavSelection()
 				}
+				if m.navTab == navTabExplore {
+					m.navFocus = navFocusExplore
+					node := m.explore.rows[idx]
+					double := m.explore.lastClickNode == node.id &&
+						time.Since(m.explore.lastClickAt) < 500*time.Millisecond
+					m.explore.lastClickNode = node.id
+					m.explore.lastClickAt = time.Now()
+					m.tocSel = idx
+					m.clampTocOffset()
+					if double {
+						return m.commitExploreSelection(), true
+					}
+					// Click on the expand glyph toggles.
+					if node.expandable && x <= 2+node.depth*2 {
+						return m.toggleExploreNode(node), true
+					}
+					return m.scheduleExplorePreview(), true
+				}
 				return m.followTocEntry(idx)
 			}
 		}
@@ -733,8 +786,12 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 		if tab := m.navTabAtX(x, m.tocPanelWidth()); tab >= 0 {
 			m.tocSavedSel = m.selIdx
 			m.selIdx = -1
-			m.switchNavTab(navTabKind(tab))
+			return m.switchNavTab(navTabKind(tab)), true
 		}
+		return nil, true
+	case tocPressBorder:
+		m.navWidth = min(max(x+1, 20), max(20, m.viewport.Width()-10))
+		m.saveSession()
 		return nil, true
 	}
 	return nil, false
@@ -779,7 +836,7 @@ func (m *pagerModel) tocHoverAt(x, y int) {
 	if !m.tocOpen() || x < 0 || x >= m.tocPanelWidth() || y < 0 || y >= m.panelHeight() {
 		return
 	}
-	if m.navTab == navTabContents {
+	if m.navTab == navTabContents || m.navTab == navTabExplore {
 		m.tocHover = m.tocEntryAtRow(y)
 	}
 }
@@ -792,6 +849,8 @@ func (m *pagerModel) tocHoverAt(x, y int) {
 // the text layout is identical whether the panel is open or
 // closed.
 func (m pagerModel) paintTocPanel(view string) string {
+	// Headingless with the panel closed: no strip, even
+	// though HISTORY/EXPLORE are reachable by Tab (B33).
 	if (len(m.toc) == 0 && !m.tocOpen()) || m.sourceView {
 		// The panel describes the rendering; it is hidden
 		// while the source shows (design B19).

@@ -27,6 +27,18 @@ type markdown struct {
 	Note    string
 	Modtime time.Time
 
+	// Joplin identity/context (design B34). localPath is
+	// joplin://note/<id> for a Joplin document; Note is its
+	// display title/context. Attachments are the note's
+	// resources, for page info and the explorer.
+	joplinID          string
+	joplinContext     string
+	joplinNotebook    string
+	joplinUpdated     int64
+	joplinSourceURL   string
+	joplinAttachments []joplinResource
+	joplinIsZoggNote  bool
+
 	// searchForm is the page's detected search form
 	// (design B32), set by the web loader for HTML pages.
 	searchForm *siteSearchForm

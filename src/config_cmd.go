@@ -89,6 +89,23 @@ notes_editor_keys: msedit
 # access itself also needs sshd none-auth for the account; neither
 # is enabled by default
 shell_anonymous: false
+# EXPLORE tab (Tab cycles HISTORY/TOC/EXPLORE): Files tree
+# plus, when Joplin is configured, a Joplin provider
+# (Notebooks/Tags/Recent/Todos/Search/Conflicts/Trash).
+# Extra named filesystem roots for EXPLORE:
+# explorer_roots:
+#   dev: "~/dev"
+# Joplin Data API of a dedicated profile running
+# "joplin server start" (localhost by default). The token
+# comes from ZOGG_JOPLIN_TOKEN or this file (mode 600) —
+# never put the token itself in this config.
+#joplin_api_url: "http://127.0.0.1:41185"
+#joplin_token_file: "~/.config/zogg/joplin-token"
+# Where new zogg notes go: auto (Joplin when configured,
+# else filesystem), filesystem, or joplin. With Joplin,
+# new notes are created in Joplin's Zogg/Notes notebook;
+# existing filesystem notes still open locally.
+notes_backend: auto
 `
 
 var configCmd = &cobra.Command{

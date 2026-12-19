@@ -36,9 +36,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   to Markdown natively (readability extraction, no external tools),
   or by an external converter command you configure.
 - A table-of-contents side panel tracks the visible section and is
-  itself walkable; it carries HISTORY and TOC box tabs attached to
-  its top edge (`t` opens it on TOC, `h` on HISTORY, Tab toggles
-  between the panels, and entering from the body lands on the
+  itself walkable; it carries HISTORY, TOC and EXPLORE box tabs
+  attached to its top edge (`t` opens it on TOC, `h` on HISTORY,
+  Tab cycles the three, and entering from the body lands on the
   last-used tab — the tabs themselves are not walk stops, the
   unselected tab is dim, and each tab's focus-key letter (H/T)
   is underlined; collapsed, the panel is a vertical line with
@@ -75,6 +75,22 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   `index.md` (newest-updated first, source-missing marked).
   Pinned sidenotes fall back to tooltips while the panel is
   open.
+- EXPLORE tab: a virtual explorer over the filesystem (directory
+  tree from the current document's directory, `All Markdown`
+  collection, previewable files only by default with unsupported
+  hidden behind a count/`u` toggle, `/` filter, `?` recursive
+  filename search, `s` sort, `.` hidden) and, when a Joplin Data
+  API token is configured (`joplin_api_url` + `joplin_token_file`
+  or `ZOGG_JOPLIN_TOKEN`, dedicated Joplin profile service,
+  disabled in the anonymous shell), over Joplin: Notebooks/Tags
+  trees, Recent/Todos/Search/Conflicts/Trash collections, `?`
+  Joplin query search, internal `:/<id>` links, attachments.
+  Selection previews without a history stop; Enter commits, Esc
+  restores. With Joplin configured, new notes-sidepanel notes go
+  to Joplin's `Zogg/Notes` notebook (`notes_backend:
+  auto|filesystem|joplin`; existing filesystem notes still open
+  locally, snapshots as note resources, offline outbox,
+  conflict choice, `M` opens the Joplin notes collection).
 - Site search: when a page has a GET search form, a panel at the
   top of the page (scrolling with it) shows a search box — typing
   with it selected, Enter or click focuses it inline (Enter submits,

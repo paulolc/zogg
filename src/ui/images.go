@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"context"
 	"crypto/md5"
 	"fmt"
 	"image"
@@ -103,6 +104,14 @@ func transformImages(md string) (string, []docImage) {
 // shell mode fetches only with shell_web.
 func (m pagerModel) loadImageBytes(src string) ([]byte, error) {
 	cfg := m.common.cfg
+	if strings.HasPrefix(src, ":/") {
+		// Joplin resource image (B34), through the API.
+		if !joplinConfigured(cfg) {
+			return nil, fmt.Errorf("Joplin is not configured")
+		}
+		return newJoplinClient(cfg).resourceFile(
+			context.Background(), strings.TrimPrefix(src, ":/"))
+	}
 	resolveRemote := func(raw string) (string, error) {
 		if isRemoteURL(raw) {
 			return raw, nil

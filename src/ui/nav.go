@@ -36,6 +36,7 @@ type navTabKind int
 const (
 	navTabContents navTabKind = iota
 	navTabHistory
+	navTabExplore
 )
 
 type navFocusKind int
@@ -46,18 +47,25 @@ const (
 	navFocusHistory
 	navFocusBack
 	navFocusForward
+	navFocusExplore
 )
 
-// navAvailable reports whether the navbar can show at
-// all: headings for CONTENTS, or history stops.
+// navAvailable reports whether the navbar strip/panel
+// shows: headings, history stops, or EXPLORE selected.
+// EXPLORE is always reachable by Tab even on a
+// headingless document with no history (B33), but the
+// collapsed strip does not newly occlude such documents.
 func (m *pagerModel) navAvailable() bool {
-	return len(m.toc) > 0 || len(m.hist) > 0
+	return len(m.toc) > 0 || len(m.hist) > 0 || m.navTab == navTabExplore
 }
 
 // navEntryCount is the showing tab's entry count.
 func (m *pagerModel) navEntryCount() int {
-	if m.navTab == navTabHistory {
+	switch m.navTab {
+	case navTabHistory:
 		return len(m.hist)
+	case navTabExplore:
+		return len(m.explore.rows)
 	}
 	return len(m.toc)
 }
@@ -83,6 +91,9 @@ func (m *pagerModel) historyLabel(e histEntry) string {
 			title = filepath.Base(e.path)
 		}
 	}
+	if isJoplinURI(e.path) && title == "" {
+		title = "Joplin note"
+	}
 	if e.anchor && e.anchorSlug != "" {
 		title += " › " + strings.ReplaceAll(e.anchorSlug, "-", " ")
 	}
@@ -107,15 +118,25 @@ func (m *pagerModel) openHistoryTab() {
 }
 
 // switchNavTab switches tabs (Tab, [ ], tab clicks),
-// landing the walk on the tab's current entry.
-func (m *pagerModel) switchNavTab(tab navTabKind) {
+// landing the walk on the tab's current entry. EXPLORE
+// builds its roots on first entry, hence the command.
+func (m *pagerModel) switchNavTab(tab navTabKind) tea.Cmd {
 	m.navTab = tab
 	m.tocOverride = tocOvrOpen
 	m.tocOffset = 0
-	if tab == navTabHistory {
+	var cmd tea.Cmd
+	switch tab {
+	case navTabHistory:
 		m.navFocus = navFocusHistory
 		m.tocSel = len(m.hist) - 1 - m.histIdx
-	} else {
+	case navTabExplore:
+		m.navFocus = navFocusExplore
+		cmd = m.ensureExplorer()
+		if m.tocSel < 0 || m.tocSel >= len(m.explore.rows) {
+			m.tocSel = 0
+		}
+		cmd = tea.Batch(cmd, m.scheduleExplorePreview())
+	default:
 		m.navFocus = navFocusContents
 		idx := m.tocCursorEntry()
 		if idx < 0 {
@@ -128,28 +149,44 @@ func (m *pagerModel) switchNavTab(tab navTabKind) {
 	}
 	m.clampNavOffset()
 	m.refreshContent()
+	return cmd
 }
 
-// toggleNavTab switches between the HISTORY and TOC
-// panels (Tab, and the [ ] alias; v2.9.3): the panel
-// opens on the other tab with the walk on its current
-// entry. A tab with no entries is not toggled to.
-func (m *pagerModel) toggleNavTab() {
-	if m.navTab == navTabHistory {
-		if len(m.toc) == 0 {
-			return
+// cycleNavTab is Tab / shift+Tab / [ ]: cycle
+// HISTORY -> TOC -> EXPLORE, skipping tabs with no
+// entries (EXPLORE always has Files). Direction +1/-1.
+func (m *pagerModel) cycleNavTab(dir int) tea.Cmd {
+	order := []navTabKind{navTabHistory, navTabContents, navTabExplore}
+	cur := 0
+	for i, t := range order {
+		if t == m.navTab {
+			cur = i
+		}
+	}
+	for step := 1; step <= len(order); step++ {
+		next := order[(cur+dir*step%len(order)+len(order))%len(order)]
+		switch next {
+		case navTabHistory:
+			if len(m.hist) == 0 {
+				continue
+			}
+		case navTabContents:
+			if len(m.toc) == 0 {
+				continue
+			}
 		}
 		if m.selIdx >= 0 {
 			m.tocSavedSel = m.selIdx
 		}
 		m.selIdx = -1
-		m.switchNavTab(navTabContents)
-		return
+		return m.switchNavTab(next)
 	}
-	if len(m.hist) == 0 {
-		return
-	}
-	m.openHistoryTab()
+	return nil
+}
+
+// toggleNavTab kept for callers/tests: forward cycle.
+func (m *pagerModel) toggleNavTab() tea.Cmd {
+	return m.cycleNavTab(1)
 }
 
 func (m *pagerModel) clampNavOffset() {
@@ -223,9 +260,12 @@ func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 		case navFocusForward:
 			// Right returns to the showing panel's
 			// entries.
-			if m.navTab == navTabHistory {
+			switch m.navTab {
+			case navTabHistory:
 				m.navFocus = navFocusHistory
-			} else {
+			case navTabExplore:
+				m.navFocus = navFocusExplore
+			default:
 				m.navFocus = navFocusContents
 			}
 			if !m.tocOpen() {
@@ -233,7 +273,7 @@ func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 			}
 			m.clampNavOffset()
 			m.refreshContent()
-		case navFocusHistory, navFocusContents:
+		case navFocusHistory, navFocusContents, navFocusExplore:
 			m.leaveTocPanel()
 		}
 	}
@@ -248,9 +288,12 @@ func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 // ends, as the arrow walk does.
 func (m *pagerModel) pageNavSelection(dir int) {
 	if m.navFocus == navFocusBack || m.navFocus == navFocusForward {
-		if m.navTab == navTabHistory {
+		switch m.navTab {
+		case navTabHistory:
 			m.navFocus = navFocusHistory
-		} else {
+		case navTabExplore:
+			m.navFocus = navFocusExplore
+		default:
 			m.navFocus = navFocusContents
 		}
 	}
@@ -297,6 +340,8 @@ func (m *pagerModel) followNavSelection() (tea.Cmd, bool) {
 		if m.tocSel >= 0 && m.tocSel < len(m.toc) {
 			return m.followTocEntry(m.tocSel)
 		}
+	case navFocusExplore:
+		return m.commitExploreSelection(), true
 	}
 	return nil, false
 }
@@ -336,6 +381,9 @@ func (m *pagerModel) historyJump(idx int) (tea.Cmd, bool) {
 	if isRemoteURL(e.path) {
 		return m.openRemoteCmd(e.path, false), true
 	}
+	if id, ok := parseJoplinNoteURI(e.path); ok {
+		return m.openJoplinCmd(id, e.context), true
+	}
 	return m.openFileCmd(e.path, e.note), true
 }
 
@@ -354,77 +402,102 @@ func (m *pagerModel) historyJump(idx int) (tea.Cmd, bool) {
 const (
 	navTabHistoryWidth = 11 // "│ HISTORY │"
 	navTabTOCWidth     = 7  // "│ TOC │" sharing HISTORY's right wall: 6 new cells
-	navTabsWidth       = navTabHistoryWidth + navTabTOCWidth - 1
+	navTabExploreWidth = 11 // "│ EXPLORE │" sharing TOC's right wall: 10 new cells
+	navTabsWidth       = navTabHistoryWidth + navTabTOCWidth + navTabExploreWidth - 2
 )
 
 // navTabBoxRow renders one of the three tab rows (0 tops,
 // 1 labels, 2 junction/panel top border) at panel width
-// pw, exactly pw cells. The showing tab's label is full
-// white bold (v2.9.5), the other dim (v2.9.6); each
-// label's first letter — the focus key, H or T — is
-// underlined (v2.9.6). Neither is inverse: the tabs are
-// not walk stops (v2.9.3), only clickable. A panel
-// narrower than the tabs clips them at its edge.
+// pw, exactly pw cells: HISTORY | TOC | EXPLORE box tabs
+// sharing walls, the showing tab open into the panel.
+// Labels: showing full white bold, others dim, first
+// letter underlined (H/T; EXPLORE has no letter key —
+// e/E are edit/expand — so its E underlines nothing and
+// Tab/click reaches it; the underline is kept for shape
+// consistency only on H and T).
 func (m pagerModel) navTabBoxRow(row, pw int) string {
 	label := func(text string, kind navTabKind) string {
-		// First letter underlined, underline reset
-		// after it so the rest keeps the tab style.
-		under := "\x1b[4m" + text[:1] + "\x1b[24m" + text[1:]
+		under := text
+		if kind != navTabExplore {
+			under = "\x1b[4m" + text[:1] + "\x1b[24m" + text[1:]
+		}
 		if m.navTab == kind {
-			// Selected tab title full white, bold
-			// (v2.9.5; explicit RGB so an amber
-			// terminal palette cannot tint it).
 			return "\x1b[1;38;2;255;255;255m" + under + tocStyleOff
 		}
-		// Unselected tab dim (faint, v2.9.6).
 		return "\x1b[2m" + under + tocStyleOff
 	}
-	var plain string
-	var styled string
+	var plain, styled string
 	switch row {
 	case 0:
 		plain = "┌" + strings.Repeat("─", navTabHistoryWidth-2) +
-			"┬" + strings.Repeat("─", navTabTOCWidth-2) + "┐"
+			"┬" + strings.Repeat("─", navTabTOCWidth-2) +
+			"┬" + strings.Repeat("─", navTabExploreWidth-2) + "┐"
 		styled = plain
 	case 1:
-		plain = "│ HISTORY │ TOC │"
+		plain = "│ HISTORY │ TOC │ EXPLORE │"
 		styled = "│ " + label("HISTORY", navTabHistory) +
-			" │ " + label("TOC", navTabContents) + " │"
+			" │ " + label("TOC", navTabContents) +
+			" │ " + label("EXPLORE", navTabExplore) + " │"
 	default:
-		if m.navTab == navTabHistory {
-			plain = "│" + strings.Repeat(" ", navTabHistoryWidth-2) +
-				"└" + strings.Repeat("─", navTabTOCWidth-2) + "┴"
-		} else {
-			plain = "├" + strings.Repeat("─", navTabHistoryWidth-2) +
-				"┘" + strings.Repeat(" ", navTabTOCWidth-2) + "└"
+		// Junction: showing tab open (spaces), closed tabs
+		// underlined by the panel top border.
+		// Build cell by cell to get shared walls right.
+		cells := make([]rune, navTabsWidth)
+		for i := range cells {
+			cells[i] = '─'
 		}
+		walls := []int{0, navTabHistoryWidth - 1,
+			navTabHistoryWidth + navTabTOCWidth - 2, navTabsWidth - 1}
+		kinds := []navTabKind{navTabHistory, navTabContents, navTabExplore}
+		for t, kind := range kinds {
+			if m.navTab == kind {
+				for x := walls[t] + 1; x < walls[t+1]; x++ {
+					cells[x] = ' '
+				}
+			}
+		}
+		for _, w := range walls {
+			cells[w] = '┴'
+		}
+		cells[0] = '├'
+		cells[navTabsWidth-1] = '┤'
+		for t, kind := range kinds {
+			if m.navTab == kind {
+				if t == 0 {
+					cells[walls[0]] = '│'
+				} else {
+					cells[walls[t]] = '┘'
+				}
+				if t == len(kinds)-1 {
+					cells[walls[t+1]] = '│'
+				} else {
+					cells[walls[t+1]] = '└'
+				}
+			}
+		}
+		plain = string(cells)
 		styled = plain
 	}
 	if pw <= navTabsWidth {
-		// Clip at the panel edge; the label row's styling
-		// survives cellSlice's plain mapping only if we
-		// slice the plain form, so narrow panels show
-		// plain labels.
 		return cellSlice(plain, 0, pw) +
 			strings.Repeat(" ", max(pw-runewidth.StringWidth(plain), 0))
 	}
 	if row == 2 {
-		// The junction row continues as the panel's top
-		// border to its right corner.
 		return styled + strings.Repeat("─", pw-navTabsWidth-1) + "┐"
 	}
 	return styled + strings.Repeat(" ", pw-navTabsWidth)
 }
 
 // navTabAtX maps a panel x cell on a tab row to a tab,
-// or -1: HISTORY owns its box including the shared wall,
-// TOC the cells after it.
+// or -1.
 func (m *pagerModel) navTabAtX(x, pw int) int {
 	switch {
 	case x >= 0 && x < navTabHistoryWidth:
 		return int(navTabHistory)
-	case x >= navTabHistoryWidth && x < navTabsWidth:
+	case x >= navTabHistoryWidth && x < navTabHistoryWidth+navTabTOCWidth-1:
 		return int(navTabContents)
+	case x >= navTabHistoryWidth+navTabTOCWidth-1 && x < navTabsWidth:
+		return int(navTabExplore)
 	}
 	return -1
 }
@@ -630,8 +703,52 @@ func (m pagerModel) navButtonAtX(x int) int {
 
 // navEntryText dispatches entry rendering by tab.
 func (m pagerModel) navEntryText(erow, w int) string {
-	if m.navTab == navTabHistory {
+	switch m.navTab {
+	case navTabHistory:
 		return m.historyEntryText(erow, w)
+	case navTabExplore:
+		return m.exploreEntryText(erow, w)
 	}
 	return m.tocEntryText(erow, w)
+}
+
+// exploreEntryText renders one EXPLORE row: indent,
+// expand glyph, label, dim detail; selection inverse,
+// hover bold, current document underlined, unsupported/
+// ignored/info dimmed.
+func (m pagerModel) exploreEntryText(erow, w int) string {
+	row := m.tocOffset + erow
+	if row < 0 || row >= len(m.explore.rows) {
+		return strings.Repeat(" ", w)
+	}
+	n := m.explore.rows[row]
+	glyph := "· "
+	switch {
+	case n.loading:
+		glyph = "… "
+	case n.expandable && n.expanded:
+		glyph = "▾ "
+	case n.expandable:
+		glyph = "▸ "
+	}
+	indent := strings.Repeat("  ", n.depth)
+	text := indent + glyph + n.label
+	if n.detail != "" {
+		text += "  " + n.detail
+	}
+	text = cellSlice(text, 0, w)
+	pad := strings.Repeat(" ", max(w-runewidth.StringWidth(text), 0))
+	plain := text + pad
+	switch {
+	case m.navFocus == navFocusExplore && row == m.tocSel:
+		return revVideoOn + plain + revVideoOff
+	case n.kind == exploreInfo || n.unsupported || n.ignored:
+		return "\x1b[2m" + plain + "\x1b[0m"
+	case n.documentPath() != "" && n.documentPath() == m.renderedPath && !m.explore.previewActive:
+		return tocCurrentStyleOn + text + tocStyleOff + pad
+	case row == m.tocHover:
+		return tocHoverStyleOn + plain + tocStyleOff
+	default:
+		return plain
+	}
 }

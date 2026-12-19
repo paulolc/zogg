@@ -46,6 +46,10 @@ type sessionStop struct {
 	AnchorSlug string `json:"anchorSlug,omitempty"`
 	// Folds is the stop's explicit fold state (design B2).
 	Folds map[string]bool `json:"folds,omitempty"`
+	// Title/Context for Joplin stops (B34), whose path
+	// alone does not name the document.
+	Title   string `json:"title,omitempty"`
+	Context string `json:"context,omitempty"`
 }
 
 type sessionState struct {
@@ -66,6 +70,10 @@ type sessionState struct {
 	// state) differs from an explicit open.
 	NotesWidth     int   `json:"notesWidth,omitempty"`
 	NotesCollapsed *bool `json:"notesCollapsed,omitempty"`
+	// Navbar/explorer state (B33): drag width and sorts.
+	NavWidth   int    `json:"navWidth,omitempty"`
+	SortFiles  string `json:"sortFiles,omitempty"`
+	SortJoplin string `json:"sortJoplin,omitempty"`
 }
 
 const sessionVersion = 1
@@ -99,7 +107,7 @@ func loadSession(path string) *sessionState {
 	kept := make([]sessionStop, 0, len(s.Stops))
 	newIndex := -1
 	for i, stop := range s.Stops {
-		if !isRemoteURL(stop.Path) {
+		if !isRemoteURL(stop.Path) && !isJoplinURI(stop.Path) {
 			info, err := os.Stat(stop.Path)
 			if err != nil || info.IsDir() {
 				continue
@@ -126,6 +134,9 @@ func loadSession(path string) *sessionState {
 // next start opens the file browser. The current stop is captured
 // first, so the saved offset and selection are the live ones.
 func (m *pagerModel) saveSession() {
+	if m.explore.previewActive {
+		return // preview is not a stop (B33)
+	}
 	if m.common.cfg.sessionPersistence() == "memory" {
 		return // ephemeral history (design B21): never written
 	}
@@ -141,7 +152,10 @@ func (m *pagerModel) saveSession() {
 	s := sessionState{Version: sessionVersion, Index: m.histIdx,
 		OpenHistory:    m.common.openHistory,
 		NotesWidth:     m.notes.sidebar.width,
-		NotesCollapsed: &collapsed}
+		NotesCollapsed: &collapsed,
+		NavWidth:       m.navWidth,
+		SortFiles:      m.explore.sortFiles,
+		SortJoplin:     m.explore.sortJoplin}
 	// Persisted folds (design B2): carry the loaded map and
 	// refresh the current document's entry when enabled.
 	if m.common.cfg.PersistFolds {
@@ -158,7 +172,7 @@ func (m *pagerModel) saveSession() {
 	}
 	for _, e := range m.hist {
 		s.Stops = append(s.Stops, sessionStop{
-			Path: e.path, Note: e.note, Yoff: e.yoff, Sel: e.sel, Hoff: e.hoff, Anchor: e.anchor, AnchorSlug: e.anchorSlug, Folds: e.folds,
+			Path: e.path, Note: e.note, Yoff: e.yoff, Sel: e.sel, Hoff: e.hoff, Anchor: e.anchor, AnchorSlug: e.anchorSlug, Folds: e.folds, Title: e.title, Context: e.context,
 		})
 	}
 	data, err := json.Marshal(s)
@@ -279,4 +293,27 @@ func loadNotesPanelState(cfg Config) (width int, collapsed bool) {
 		collapsed = *s.NotesCollapsed
 	}
 	return width, collapsed
+}
+
+// loadNavState reads navbar width and explorer sorts.
+func loadNavState(cfg Config) (width int, sortFiles, sortJoplin string) {
+	sortFiles, sortJoplin = "name", "updated"
+	if cfg.sessionPersistence() == "memory" || cfg.StateFile == "" {
+		return width, sortFiles, sortJoplin
+	}
+	data, err := os.ReadFile(cfg.StateFile)
+	if err != nil {
+		return width, sortFiles, sortJoplin
+	}
+	var s sessionState
+	if err := json.Unmarshal(data, &s); err != nil {
+		return width, sortFiles, sortJoplin
+	}
+	if s.SortFiles != "" {
+		sortFiles = s.SortFiles
+	}
+	if s.SortJoplin != "" {
+		sortJoplin = s.SortJoplin
+	}
+	return s.NavWidth, sortFiles, sortJoplin
 }

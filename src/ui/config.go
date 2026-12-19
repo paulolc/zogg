@@ -200,6 +200,43 @@ type Config struct {
 	// is on by default.
 	ShellAnonymous bool
 
+	// NotesBackend selects where new zogg notes are stored
+	// (design B34): "auto" (default) uses Joplin when it is
+	// configured, else the filesystem store; "filesystem"
+	// always uses the filesystem store; "joplin" requires
+	// Joplin and falls back to the local outbox when the
+	// API is unreachable. Existing filesystem notes remain
+	// readable in every mode.
+	NotesBackend string
+
+	// JoplinAPIURL is the Joplin Data API base URL
+	// (design B34), normally http://127.0.0.1:41185 for the
+	// dedicated zogg profile service. Empty disables the
+	// Joplin provider unless a token file is configured, in
+	// which case the localhost default is used.
+	JoplinAPIURL string
+
+	// JoplinToken is the Data API token, normally loaded by
+	// main from JoplinTokenFile or ZOGG_JOPLIN_TOKEN. It is
+	// never written to the session state or shown in the UI.
+	JoplinToken string
+
+	// JoplinTokenFile names a file containing only the
+	// Data API token. Main reads it; ui keeps the path for
+	// diagnostics and tests.
+	JoplinTokenFile string
+
+	// JoplinStateDir holds the zogg-note ID cache and the
+	// offline outbox. Empty selects zogg/joplin under the
+	// user's data directory. Set by main beside the state
+	// file when possible.
+	JoplinStateDir string
+
+	// ExplorerRoots are additional named filesystem roots
+	// for EXPLORE (design B33), name -> path. The current
+	// document directory (or shell root) is always first.
+	ExplorerRoots map[string]string
+
 	// SearchTemplates are Open-dialog search templates
 	// (design B32): prefix -> URL with %s for the query,
 	// over the w:/r: defaults.

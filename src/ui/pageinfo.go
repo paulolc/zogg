@@ -182,6 +182,11 @@ func (m model) pagerPageInfo() *pageInfoState {
 		if source == "" {
 			source = doc.localPath
 		}
+	} else if doc.joplinID != "" {
+		source = "Joplin"
+		if doc.joplinNotebook != "" {
+			source += "/" + doc.joplinNotebook
+		}
 	} else if doc.localPath != "" {
 		source = rootRelative(m.infoRoot(), doc.localPath)
 	} else {
@@ -231,6 +236,21 @@ func (m model) pagerPageInfo() *pageInfoState {
 		}
 		rows = append(rows, pageInfoRow{label,
 			doc.Modtime.Format("2006-01-02 15:04")})
+	}
+	if doc.joplinID != "" {
+		if doc.joplinContext != "" {
+			rows = append(rows, pageInfoRow{"Opened from", doc.joplinContext})
+		}
+		if doc.joplinSourceURL != "" {
+			rows = append(rows, pageInfoRow{"Source URL", doc.joplinSourceURL})
+		}
+		if len(doc.joplinAttachments) > 0 {
+			names := make([]string, 0, len(doc.joplinAttachments))
+			for _, r := range doc.joplinAttachments {
+				names = append(names, r.displayName()+" ("+humanSize(r.Size)+")")
+			}
+			rows = append(rows, pageInfoRow{"Attachments", strings.Join(names, ", ")})
+		}
 	}
 	if web {
 		route := "none (Markdown direct)"

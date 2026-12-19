@@ -74,6 +74,10 @@ type exitDialogMsg struct{}
 // openDocMsg carries a document the pager opened by following a link.
 type openDocMsg struct {
 	md markdown
+	// preview marks an explorer preview document: no
+	// history stop, no session save, no notes sync until
+	// Enter commits it (B33).
+	preview bool
 	// loadID ties a remote document to the web load that
 	// fetched it (v1.10.0); 0 for a local file, which no
 	// loading state tracks.
@@ -102,6 +106,9 @@ type histEntry struct {
 	// folds is the explicit fold state at this stop
 	// (design B2), restored with it.
 	folds map[string]bool
+	// context is the explorer collection a Joplin/file
+	// stop was opened from (B34), restored with it.
+	context string
 }
 
 type pagerState int
@@ -303,6 +310,8 @@ type pagerModel struct {
 	// panel selection index within the showing tab.
 	navTab   navTabKind
 	navFocus navFocusKind
+	navWidth int // drag-resized navbar width, 0 = margin rule
+	explore  explorerState
 
 	// Notes sidepanel (design B38; ui/notespanel.go).
 	notes notesPanel
@@ -341,7 +350,10 @@ func newPagerModel(common *commonModel) pagerModel {
 		overlayImage:  -1,
 		loadState:     &loadTracker{},
 		notes:         newNotesPanel(common),
+		navWidth:      common.navWidth,
 	}
+	m.explore.sortFiles = common.sortFiles
+	m.explore.sortJoplin = common.sortJoplin
 	m.initWatcher()
 	return m
 }
@@ -465,7 +477,7 @@ func (m *pagerModel) unload() {
 // onContentRendered installs a freshly rendered document: it maintains
 // the history stack, preserves the selection when the link table is
 // unchanged, and applies any pending anchor jump or history restore.
-func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
+func (m *pagerModel) onContentRendered(msg contentRenderedMsg) tea.Cmd {
 	// Renders run concurrently and can finish out of order. A result
 	// rendered for a different viewport width than the current one is
 	// stale: the initial render, issued before the first size message,
@@ -477,8 +489,9 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	// segment, continuation segments one column wide).
 	if msg.width != m.bodyAreaWidth() {
 		log.Debug("dropping stale render", "renderedWidth", msg.width, "viewportWidth", m.bodyAreaWidth())
-		return
+		return nil
 	}
+	preview := m.explore.previewActive
 
 	path := m.currentDocument.localPath
 	note := m.currentDocument.Note
@@ -515,7 +528,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 		m.hist = m.hist[:0]
 		for _, stop := range stops {
 			m.hist = append(m.hist, histEntry{
-				path: stop.Path, note: stop.Note, yoff: stop.Yoff, sel: stop.Sel, hoff: stop.Hoff, anchor: stop.Anchor, anchorSlug: stop.AnchorSlug, folds: stop.Folds,
+				path: stop.Path, note: stop.Note, yoff: stop.Yoff, sel: stop.Sel, hoff: stop.Hoff, anchor: stop.Anchor, anchorSlug: stop.AnchorSlug, folds: stop.Folds, title: stop.Title, context: stop.Context,
 			})
 		}
 		m.histIdx = sess.Index
@@ -537,7 +550,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 			m.histIdx++
 			m.trimHistory()
 		}
-	} else if m.pendingRestore == nil && !(path == "" && m.renderedPath == "") {
+	} else if !preview && m.pendingRestore == nil && !(path == "" && m.renderedPath == "") {
 		switch {
 		case m.histIdx < 0:
 			m.hist = []histEntry{{path: path, note: note, title: documentTitle(m.currentDocument)}}
@@ -626,14 +639,14 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	// The breadcrumb bar's presence follows the headings
 	// (design B12): take or return its row.
 	m.applyBreadcrumbSize()
-	if navigated {
+	if navigated && !preview {
 		m.resetTocPanel()
 	}
 	if m.navTab == navTabContents && m.tocSel >= len(m.toc) {
 		m.tocSel = -1
 		m.navFocus = navFocusBody
 	}
-	if m.tocSel >= 0 && !m.tocOpen() {
+	if m.tocSel >= 0 && !m.tocOpen() && m.navFocus != navFocusExplore {
 		// The panel closed under the walk — a resize's space
 		// rule re-evaluating, not a navigation (those reset the
 		// panel above): the strip never holds a selection, so
@@ -737,13 +750,19 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) {
 	// The view is settled: anchor the table-of-contents panel to
 	// it (design B1).
 	m.syncTocPanel()
+	if preview {
+		// Explorer preview (B33): no history stop, no
+		// notes sync, no session save until Enter.
+		return nil
+	}
 	// Fold the document into the notes state (design
-	// B38): load its note, flag a changed source, offer
-	// reattach for a moved/redirected one.
-	m.syncNotesForDocument()
+	// B38/B34): load its note, flag a changed source,
+	// offer reattach for a moved/redirected one.
+	cmd := m.syncNotesForDocument()
 
 	// The rendered state is settled: persist the session (B11).
 	m.saveSession()
+	return cmd
 }
 
 func linksEqual(a, b []docLink) bool {
@@ -1141,11 +1160,15 @@ func scoreLess(a, b [3]int) bool {
 // captureCurrentEntry records the live view state into the current
 // history entry.
 func (m *pagerModel) captureCurrentEntry() {
+	if m.explore.previewActive {
+		return // preview must not overwrite the stop (B33)
+	}
 	if m.histIdx >= 0 && m.histIdx < len(m.hist) {
 		e := histEntry{
 			path:       m.renderedPath,
 			title:      m.hist[m.histIdx].title,
 			note:       m.renderedNote,
+			context:    m.hist[m.histIdx].context,
 			yoff:       m.viewport.YOffset(),
 			sel:        m.selIdx,
 			hoff:       m.hoff,
@@ -1193,6 +1216,9 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 		m.toggleFold(link.foldKey)
 		return tea.ClearScreen, true
 	}
+	if cmd, ok := m.followJoplinLink(link); ok {
+		return cmd, true
+	}
 	if m.remoteBase != "" {
 		return m.followFromRemote(link)
 	}
@@ -1215,6 +1241,9 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 	case kindAnchor:
 		return m.jumpToAnchor(strings.TrimPrefix(link.dest, "#"))
 	default: // kindFile
+		if m.currentDocument.joplinID != "" {
+			return m.showStatusMessage(pagerStatusMessage{"Cannot open " + link.dest + " from a Joplin note", true}), true
+		}
 		pathPart, frag := splitFragment(link.dest)
 		if pathPart == "" {
 			return m.jumpToAnchor(frag)
@@ -1585,6 +1614,9 @@ func (m *pagerModel) historyMove(dir int) (tea.Cmd, bool) {
 		// handleWebLoadFailure).
 		return m.openRemoteCmd(e.path, false), true
 	}
+	if id, ok := parseJoplinNoteURI(e.path); ok {
+		return m.openJoplinCmd(id, e.context), true
+	}
 	return m.openFileCmd(e.path, e.note), true
 }
 
@@ -1652,6 +1684,82 @@ func (m *pagerModel) openFileCmd(path, note string) tea.Cmd {
 	}
 }
 
+// openJoplinCmd loads a Joplin note as a document (B34).
+func (m *pagerModel) openJoplinCmd(id, contextLabel string) tea.Cmd {
+	cfg := m.common.cfg
+	return func() tea.Msg {
+		md, err := loadJoplinDocument(cfg, id, contextLabel)
+		if err != nil {
+			return webLoadFailedMsg{url: joplinNoteURI(id), err: err}
+		}
+		return openDocMsg{md: *md}
+	}
+}
+
+// openPreviewDoc installs an explorer preview (or the
+// document an abandoned preview restores) without the
+// openDocMsg history path; onContentRendered suppresses
+// history/session/notes while previewActive.
+func (m *pagerModel) openPreviewDoc(md *markdown) tea.Cmd {
+	prev := m.currentDocument
+	prevBase := m.remoteBase
+	m.currentDocument = *md
+	m.remoteBase = ""
+	body := string(utils.RemoveFrontmatter([]byte(md.Body)))
+	return m.renderCmd(body, &prev, prevBase, true)
+}
+
+// followJoplinLink handles Joplin internal destinations:
+// :/<id> and joplin://note/<id> (B34). The ID may name a
+// note or a resource; notes win, resources download or
+// preview as images.
+func (m *pagerModel) followJoplinLink(link docLink) (tea.Cmd, bool) {
+	dest := link.dest
+	var id string
+	switch {
+	case strings.HasPrefix(dest, ":/"):
+		id = strings.TrimPrefix(dest, ":/")
+		id, _ = splitFragment(id)
+	case strings.HasPrefix(dest, "joplin://note/"):
+		id, _ = parseJoplinNoteURI(dest)
+	case strings.HasPrefix(dest, "joplin://resource/"):
+		id = strings.TrimPrefix(dest, "joplin://resource/")
+	default:
+		return nil, false
+	}
+	if id == "" || !joplinConfigured(m.common.cfg) {
+		if id != "" && m.currentDocument.joplinID != "" {
+			return m.showStatusMessage(pagerStatusMessage{
+				"Joplin is not configured", true}), true
+		}
+		return nil, false
+	}
+	cfg := m.common.cfg
+	ctxLabel := m.currentDocument.joplinContext
+	return func() tea.Msg {
+		md, err := loadJoplinDocument(cfg, id, ctxLabel)
+		if err == nil {
+			return openDocMsg{md: *md}
+		}
+		// Not a note: try a resource.
+		client := newJoplinClient(cfg)
+		res, rerr := client.resource(context.Background(), id)
+		if rerr != nil {
+			return webLoadFailedMsg{url: dest, err: err}
+		}
+		node := &exploreNode{
+			provider: "joplin", kind: exploreAttachment,
+			label: res.displayName(), joplinID: id,
+			resource: &res, context: ctxLabel,
+		}
+		md, err = loadJoplinPreview(cfg, node)
+		if err != nil {
+			return webLoadFailedMsg{url: dest, err: err}
+		}
+		return openDocMsg{md: *md}
+	}, true
+}
+
 func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	var (
 		cmd  tea.Cmd
@@ -1682,9 +1790,28 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		return m, nil
 	case notesSaveMsg:
 		if msg.gen == m.notes.saveGen && m.notes.dirty {
-			m.flushNotes()
+			return m, m.flushNotes()
 		}
 		return m, nil
+
+	case exploreChildrenMsg:
+		cmd := m.onExploreChildren(msg)
+		if m.selectJoplinNotesNode() {
+			cmd = tea.Batch(cmd, m.scheduleExplorePreview())
+		}
+		return m, cmd
+	case explorePreviewTickMsg:
+		return m, m.onExplorePreviewTick(msg)
+	case explorePreviewMsg:
+		return m, m.onExplorePreview(msg)
+	case exploreSearchMsg:
+		return m, m.onExploreSearch(msg)
+	case exploreDownloadMsg:
+		return m, m.onExploreDownload(msg)
+	case joplinNoteLoadMsg:
+		return m, m.onJoplinNoteLoad(msg)
+	case joplinNoteSaveMsg:
+		return m, m.onJoplinNoteSave(msg)
 
 	case spinnerTickMsg:
 		// The loading spinner's next frame (v1.10.0).
@@ -1701,6 +1828,44 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		// explicit choice, Esc declines.
 		if m.notes.reattach != nil {
 			return m, m.reattachKey(msg)
+		}
+		if m.notes.conflict != nil {
+			return m, m.conflictKey(msg)
+		}
+		// EXPLORE focus (B33/B34): its own key set; Tab
+		// cycles panels, t/m/M keep their global meaning.
+		if m.navFocus == navFocusExplore && m.tocOpen() &&
+			!m.notesFocused() && m.saveAs == nil && m.siteSearchDlg == nil &&
+			(m.search == nil || !m.search.editing) && !m.sourceView {
+			switch msg.String() {
+			case "tab", "]":
+				if m.explore.inputMode == exploreInputNone {
+					return m, m.cycleNavTab(1)
+				}
+				if cmd, ok := m.exploreKey(msg); ok {
+					return m, cmd
+				}
+			case "shift+tab", "[":
+				if m.explore.inputMode == exploreInputNone {
+					return m, m.cycleNavTab(-1)
+				}
+				if cmd, ok := m.exploreKey(msg); ok {
+					return m, cmd
+				}
+			case "t", "m", "M":
+				// Fall through to the global keys — but
+				// never while typing in the filter/search
+				// input, where they are text.
+				if m.explore.inputMode != exploreInputNone {
+					if cmd, ok := m.exploreKey(msg); ok {
+						return m, cmd
+					}
+				}
+			default:
+				if cmd, ok := m.exploreKey(msg); ok {
+					return m, cmd
+				}
+			}
 		}
 		// The focused notes editor (design B38) mutes
 		// every shortcut: letters type, Esc leaves focus.
@@ -1858,6 +2023,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			m.viewport.HalfPageUp()
 
 		case "e":
+			if m.currentDocument.joplinID != "" {
+				return m, m.showStatusMessage(pagerStatusMessage{"Joplin notes are read-only here; m edits the zogg note", true})
+			}
 			if m.common.cfg.ShellMode {
 				// The editor is a shell escape (design B17).
 				return m, m.showStatusMessage(pagerStatusMessage{"Editing is disabled in shell mode", true})
@@ -1899,6 +2067,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 
 		case "r", "f5", "ctrl+r":
+			if m.currentDocument.joplinID != "" && !m.explore.previewActive {
+				return m, m.openJoplinCmd(m.currentDocument.joplinID, m.currentDocument.joplinContext)
+			}
 			// Reloading a remote document re-fetches and
 			// re-converts it, bypassing the cache (design B3).
 			if m.remoteBase != "" {
@@ -1920,12 +2091,10 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			m.openHistoryTab()
 			return m, nil
 
-		case "tab", "shift+tab", "[", "]":
-			// Toggle between the HISTORY and TOC
-			// panels (v2.9.3; [ ] kept as an alias).
-			// The tabs are not walk stops.
-			m.toggleNavTab()
-			return m, nil
+		case "tab", "]":
+			return m, m.cycleNavTab(1)
+		case "shift+tab", "[":
+			return m, m.cycleNavTab(-1)
 
 		case "t":
 			// Toggle the table-of-contents panel (design B1).
@@ -1938,8 +2107,11 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, m.toggleNotesPanel()
 
 		case "M":
-			// The notes index as a document (design B38).
+			// The notes index (B38; Joplin explorer
+			// at Zogg/Notes when Joplin is the backend).
 			return m, m.openNotesIndex()
+		case "ctrl+alt+d":
+			return m, m.deleteCurrentJoplinNote()
 
 		case "s":
 			if m.common.cfg.ShellMode {
@@ -2063,7 +2235,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 		}
 		m.loads().end(msg.loadID)
-		m.onContentRendered(msg)
+		cmds = append(cmds, m.onContentRendered(msg))
 		if m.notes.geometryDirty {
 			// Collapsed-if-no-note changed the panel
 			// geometry on navigation: re-render the
@@ -2343,6 +2515,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// watcher never arms for a remote document, so this is the
 	// local path in practice; the branch is defensive.
 	case reloadMsg:
+		if m.currentDocument.joplinID != "" {
+			return m, nil
+		}
 		if m.remoteBase != "" {
 			return m, m.openRemoteCmd(m.currentDocument.localPath, true)
 		}
@@ -2352,6 +2527,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// retrieve the latest version of the document so that we display
 	// up-to-date contents.
 	case editorFinishedMsg:
+		if m.currentDocument.joplinID != "" {
+			return m, nil
+		}
 		return m, loadLocalMarkdown(m.common.cfg, &m.currentDocument)
 
 	// We've received terminal dimensions, either for the first time or
@@ -2478,6 +2656,10 @@ func (m pagerModel) View() string {
 	if m.notes.reattach != nil {
 		content = overlayModal(content, m.common.width,
 			m.common.height, m.reattachModal())
+	}
+	if m.notes.conflict != nil {
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.conflictModal())
 	}
 	return content
 }
@@ -2623,10 +2805,17 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		note = "BACK"
 	} else if m.navFocus == navFocusForward {
 		note = "FORWARD"
+	} else if m.navTab == navTabExplore && m.tocOpen() {
+		note = m.exploreStatusLine()
+		if note == "" {
+			if n := m.exploreSelected(); n != nil {
+				note = n.label
+			}
+		}
 	} else if m.navFocus == navFocusHistory && m.tocSel >= 0 && m.tocSel < len(m.hist) {
 		note = fmt.Sprintf("%d/%d  %s", m.tocSel+1, len(m.hist),
 			m.historyLabel(m.hist[m.histEntryAt(m.tocSel)]))
-	} else if m.tocSel >= 0 && m.tocSel < len(m.toc) {
+	} else if m.navTab == navTabContents && m.tocSel >= 0 && m.tocSel < len(m.toc) {
 		// zogg: show the table-of-contents entry the walk is
 		// on (design B1), as the link note shows a selected link.
 		note = fmt.Sprintf("%d/%d  %s", m.tocSel+1, len(m.toc), m.toc[m.tocSel].text)
@@ -2707,7 +2896,11 @@ func (m pagerModel) helpView() (s string) {
 	s += "mouse    wheel scrolls       " + "click   follow link" + "\n"
 	s += "drag     select text         " + "y       copy selection" + "\n"
 	s += "t        toc panel           " + "h       history panel" + "\n"
-	s += "tab      history/toc panels  " + "shift+wheel pan sideways" + "\n"
+	s += "m        notes panel         " + "M       notes index" + "\n"
+	s += "ctrl+alt+d  delete Joplin zogg note (to trash)" + "\n"
+	s += "tab      history/toc/explore " + "shift+wheel pan sideways" + "\n"
+	s += "explore  j/k preview · enter open · esc back · / filter · ? search\n"
+	s += "         s sort · . hidden · u unsupported · r refresh\n"
 	s += "v        view source         " + "esc      cancel loading" + "\n"
 	s += "s        save as             " + "tab      toggle save form" + "\n"
 	s += "/        search              " + "S       site search" + "\n"

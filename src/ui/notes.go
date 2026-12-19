@@ -61,6 +61,9 @@ type noteSourceKind int
 const (
 	noteSourceWeb noteSourceKind = iota
 	noteSourceFile
+	// noteSourceJoplin: a Joplin note as the document;
+	// its zogg note is a separate Zogg/Notes note (B34).
+	noteSourceJoplin
 )
 
 // noteIdentity is a document's canonical identity for
@@ -170,6 +173,8 @@ func noteDirRelPath(id noteIdentity) (string, error) {
 			leaf += "@" + q + "-" + hex.EncodeToString(sum[:4])
 		}
 		parts[len(parts)-1] = leaf
+	case noteSourceJoplin:
+		return "", fmt.Errorf("Joplin notes have no filesystem note directory")
 	case noteSourceFile:
 		parts = []string{"file"}
 		for _, seg := range strings.Split(id.source, "/") {

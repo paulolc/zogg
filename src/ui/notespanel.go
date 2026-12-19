@@ -121,6 +121,15 @@ type notesPanel struct {
 
 	// declined remembers reattach offers refused this
 	// session, keyed by orphan source + new identity.
+	// Joplin backend state (B34).
+	backend       string // "" filesystem, "joplin"
+	joplinNoteID  string
+	joplinUpdated int64
+	joplinMeta    *zoggNoteMeta
+	loading       bool
+	conflict      *joplinConflictState
+	conflictFocus int
+
 	declined map[string]bool
 	// reattach is the orphaned note awaiting the reader's
 	// choice; reattachFocus is the dialog button index.
@@ -205,7 +214,7 @@ func (m pagerModel) bodyAreaWidth() int {
 // notes editor.
 func (m pagerModel) notesFocused() bool {
 	return m.notes.sidebar.open && m.notes.sidebar.focused &&
-		m.notes.reattach == nil
+		m.notes.reattach == nil && m.notes.conflict == nil
 }
 
 // documentIdentity resolves the current document's notes
@@ -215,6 +224,14 @@ func (m pagerModel) notesFocused() bool {
 // itself (the index, a note opened as a document) have
 // none.
 func (m *pagerModel) documentIdentity() (noteIdentity, bool) {
+	if m.currentDocument.joplinID != "" &&
+		!strings.HasPrefix(m.currentDocument.localPath, "joplin://resource/") {
+		// Ordinary Joplin note: separate Zogg/Notes note.
+		// A zogg note itself: the sidepanel edits it
+		// directly (same identity, self load in sync).
+		return noteIdentity{kind: noteSourceJoplin,
+			source: joplinNoteURI(m.currentDocument.joplinID)}, true
+	}
 	if m.remoteBase != "" {
 		src, _ := splitFragment(m.remoteBase)
 		return noteIdentity{kind: noteSourceWeb, source: src}, true
@@ -248,18 +265,24 @@ func (m *pagerModel) documentIdentity() (noteIdentity, bool) {
 // orphaned note's hash matches an unnoted document. A
 // same-document re-render with the same content is a
 // no-op, so toggling the panel never disturbs the editor.
-func (m *pagerModel) syncNotesForDocument() {
+//
+// Backend (B34): with Joplin configured, lookup checks
+// Joplin first, then an existing filesystem note (which
+// still opens locally); only newly created notes go to
+// Joplin's Zogg/Notes. The Joplin lookup is async; the
+// returned command carries it.
+func (m *pagerModel) syncNotesForDocument() tea.Cmd {
 	if m.common == nil || !m.common.cfg.notesEnabled() {
-		return
+		return nil
 	}
 	id, ok := m.documentIdentity()
 	body := string(utils.RemoveFrontmatter([]byte(m.currentDocument.Body)))
 	hash := sourceContentHash(body)
 	np := &m.notes
 	if ok && np.hasIdentity && np.identity == id && np.docHash == hash {
-		return
+		return nil
 	}
-	m.flushNotes()
+	flushCmd := m.flushNotes()
 	wasOpen := np.sidebar.open
 	defer func() {
 		if np.sidebar.open != wasOpen {
@@ -276,7 +299,13 @@ func (m *pagerModel) syncNotesForDocument() {
 	np.dirty = false
 	np.saveState = ""
 	np.reattach = nil
+	np.conflict = nil
 	np.explicitOpen = false
+	np.backend = ""
+	np.joplinNoteID = ""
+	np.joplinUpdated = 0
+	np.joplinMeta = nil
+	np.loading = false
 	np.resetEditorState()
 	if !ok {
 		np.ensureEditor()
@@ -284,22 +313,32 @@ func (m *pagerModel) syncNotesForDocument() {
 		np.editor.Blur()
 		np.sidebar.focused = false
 		np.sidebar.open = false
-		return
+		return flushCmd
 	}
+
+	useJoplin := notesBackendJoplin(m.common.cfg)
+	if useJoplin {
+		np.backend = "joplin"
+		np.doc = &noteDoc{identity: id, exists: false}
+		np.loading = true
+		np.saveState = "loading"
+		np.ensureEditor()
+		np.setEditorValue("", 0)
+		np.sidebar.open = false
+		np.sidebar.focused = false
+		np.editor.Blur()
+		return tea.Batch(flushCmd, m.joplinNoteLoadCmd(id))
+	}
+
 	nd, err := loadNote(m.common.cfg, id, np.title)
 	if err != nil {
 		np.saveState = "error"
-		return
+		return flushCmd
 	}
 	np.doc = nd
 	np.ensureEditor()
 	np.setEditorValue(nd.body, len([]rune(nd.body)))
 	np.ensureCursorVisible(m)
-	// Collapsed-if-no-note (v2.11.0): an unnoted document
-	// never presents an empty editor; the remembered
-	// state applies only when a note exists. Explicitly
-	// uncollapsing (m, edge tab, citation) opens it for
-	// this document.
 	if nd.exists {
 		np.sidebar.open = np.rememberedOpen
 	} else {
@@ -310,48 +349,45 @@ func (m *pagerModel) syncNotesForDocument() {
 	if nd.exists {
 		changed, err := recordSourceVersion(m.common.cfg, nd, body, false)
 		if changed {
-			// A changed source opened against an existing
-			// note: snapshot the new version, flag it,
-			// keep the one note.
 			_, _ = ensureSnapshot(m.common.cfg, nd, body)
 			np.changed = true
 			nd.meta.title = np.title
 			_ = writeNoteFile(nd)
 			_, _ = generateNotesIndex(m.common.cfg)
 		} else if err == nil && time.Since(nd.meta.lastSeen) > time.Hour {
-			// last_seen provenance, throttled so opening a
-			// document does not rewrite its note every time.
 			_ = writeNoteFile(nd)
 		}
-		return
+		return flushCmd
 	}
-	// Unnoted document: an orphaned note with this content
-	// hash is a moved file or a redirected URL — offer
-	// reattach, once per session per pair.
 	if orphan := findReattachCandidate(m.common.cfg, id, hash); orphan != nil {
 		key := orphan.meta.source + "\x00" + id.source
 		if !np.declined[key] {
 			np.reattach = orphan
-			np.reattachFocus = 1 // DECLINE, the safe default
+			np.reattachFocus = 1
 		}
 	}
+	return flushCmd
 }
 
 // flushNotes writes a dirty note now, if it has content
 // or already exists (a note emptied by editing stays, as
 // an empty note; a never-typed note creates no file).
-func (m *pagerModel) flushNotes() {
+func (m *pagerModel) flushNotes() tea.Cmd {
 	np := &m.notes
 	if !np.dirty || np.doc == nil {
-		return
+		return nil
+	}
+	if np.backend == "joplin" {
+		return m.flushJoplinNote()
 	}
 	np.doc.body = np.editor.Value()
 	if !np.doc.exists && strings.TrimSpace(np.doc.body) == "" {
 		np.dirty = false
 		np.saveState = ""
-		return
+		return nil
 	}
 	m.writeCurrentNote()
+	return nil
 }
 
 // writeCurrentNote persists the editor content with
@@ -418,6 +454,11 @@ func (m *pagerModel) toggleNotesPanel() tea.Cmd {
 	if !np.hasIdentity {
 		return m.showStatusMessage(pagerStatusMessage{
 			"No note for this document (piped input, or a note itself)", true})
+	}
+	if np.loading {
+		np.explicitOpen = true
+		return m.showStatusMessage(pagerStatusMessage{
+			"Loading note from Joplin…", false})
 	}
 	if np.sidebar.open && !np.sidebar.focused && !m.tsel.active {
 		return m.collapseNotesPanel()
@@ -567,7 +608,10 @@ func (m *pagerModel) openNotesIndex() tea.Cmd {
 		return m.showStatusMessage(pagerStatusMessage{
 			"Notes are disabled in the anonymous shell account", true})
 	}
-	m.flushNotes()
+	flushCmd := m.flushNotes()
+	if notesBackendJoplin(m.common.cfg) {
+		return tea.Batch(flushCmd, m.openExplorerAtJoplinNotes())
+	}
 	p, err := generateNotesIndex(m.common.cfg)
 	if err != nil {
 		return m.showStatusMessage(pagerStatusMessage{
@@ -580,7 +624,7 @@ func (m *pagerModel) openNotesIndex() tea.Cmd {
 		return m.showStatusMessage(pagerStatusMessage{
 			"Notes index is outside the served root: " + p, true})
 	}
-	return m.openFileCmd(p, "index.md")
+	return tea.Batch(flushCmd, m.openFileCmd(p, "index.md"))
 }
 
 // notesPaste inserts bracketed paste into the editor,
@@ -775,6 +819,8 @@ func (m pagerModel) notesStatusText() string {
 	}
 	tail := ""
 	switch np.saveState {
+	case "loading":
+		tail += " · loading"
 	case "saving":
 		tail += " · saving"
 	case "saved":
@@ -803,6 +849,12 @@ func (m pagerModel) notesStatusText() string {
 		}
 	}
 	name := filepath.Base(np.doc.path)
+	if np.backend == "joplin" {
+		name = "Joplin/Zogg/Notes"
+		if np.joplinNoteID != "" {
+			name += " · " + np.title
+		}
+	}
 	budget := max(m.notesPanelWidth()-4, 10) - runewidth.StringWidth("NOTES "+tail)
 	if runewidth.StringWidth(name) > budget && budget > 4 {
 		name = cellSlice(name, 0, budget-1) + "…"

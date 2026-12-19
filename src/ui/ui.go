@@ -133,7 +133,7 @@ func (m *pagerModel) exitLocation() string {
 		return ""
 	}
 	loc := path
-	if !isRemoteURL(path) {
+	if !isRemoteURL(path) && !isJoplinURI(path) {
 		if abs, err := filepath.Abs(path); err == nil {
 			loc = abs
 		}
@@ -220,6 +220,9 @@ type commonModel struct {
 	// state file for the pager's initial panel state.
 	notesWidth     int
 	notesCollapsed bool
+	navWidth       int
+	sortFiles      string
+	sortJoplin     string
 }
 
 type model struct {
@@ -296,6 +299,9 @@ func (m *model) returnToLastDocument() (tea.Cmd, bool) {
 	if isRemoteURL(path) {
 		return m.pager.openRemoteCmd(path, false), true
 	}
+	if id, ok := parseJoplinNoteURI(path); ok {
+		return m.pager.openJoplinCmd(id, stop.context), true
+	}
 	return m.pager.openFileCmd(path, stop.note), true
 }
 
@@ -330,7 +336,10 @@ func armHistoryAppend(m *model, cfg Config) {
 		kept := sess.Stops[:0]
 		newIndex := -1
 		for i, stop := range sess.Stops {
-			if !isRemoteURL(stop.Path) && !cfg.servedPath(stop.Path) {
+			if isJoplinURI(stop.Path) && cfg.ShellAnonymous {
+				continue
+			}
+			if !isRemoteURL(stop.Path) && !isJoplinURI(stop.Path) && !cfg.servedPath(stop.Path) {
 				continue
 			}
 			if i <= sess.Index {
@@ -352,6 +361,7 @@ func armHistoryAppend(m *model, cfg Config) {
 
 func newModel(cfg Config, content string) tea.Model {
 	notesWidth, notesCollapsed := loadNotesPanelState(cfg)
+	navWidth, sortFiles, sortJoplin := loadNavState(cfg)
 	common := commonModel{
 		cfg:            cfg,
 		styles:         newStyles(true),
@@ -359,6 +369,9 @@ func newModel(cfg Config, content string) tea.Model {
 		persistedFolds: loadPersistedFolds(cfg),
 		notesWidth:     notesWidth,
 		notesCollapsed: notesCollapsed,
+		navWidth:       navWidth,
+		sortFiles:      sortFiles,
+		sortJoplin:     sortJoplin,
 	}
 
 	m := model{
@@ -405,12 +418,19 @@ func newModel(cfg Config, content string) tea.Model {
 	if path == "" && cfg.Resume && cfg.StateFile != "" && cfg.sessionPersistence() != "memory" {
 		if sess := loadSession(cfg.StateFile); sess != nil {
 			cur := sess.Stops[sess.Index]
-			if cfg.ShellMode && !isRemoteURL(cur.Path) && !cfg.servedPath(cur.Path) {
+			if cfg.ShellMode && !isRemoteURL(cur.Path) && !isJoplinURI(cur.Path) && !cfg.servedPath(cur.Path) {
 				// A saved stop outside the shell root is not
 				// resumed into (design B17 confinement).
 				sess = nil
 			}
 			if sess != nil {
+				if isJoplinURI(cur.Path) && !cfg.ShellAnonymous {
+					m.state = stateShowDocument
+					m.pager.currentDocument = markdown{localPath: cur.Path, Note: cur.Note}
+					m.pager.pendingSession = sess
+					m.pager.pendingRemoteResume = cur.Path
+					return m
+				}
 				if isRemoteURL(cur.Path) {
 					// A remote current stop (design B3): the
 					// document loads asynchronously — cache-first,
@@ -530,9 +550,11 @@ func (m model) Init() tea.Cmd {
 	switch m.state {
 	case stateShowDocument:
 		if url := m.pager.pendingRemoteResume; url != "" {
-			// A resume whose current stop is remote loads it
-			// instead of rendering an empty body (design B3).
-			cmds = append(cmds, m.pager.openRemoteCmd(url, false))
+			if id, ok := parseJoplinNoteURI(url); ok {
+				cmds = append(cmds, m.pager.openJoplinCmd(id, ""))
+			} else {
+				cmds = append(cmds, m.pager.openRemoteCmd(url, false))
+			}
 		} else {
 			body := m.pager.currentDocument.Body
 			if m.pager.currentDocument.localPath == "" {

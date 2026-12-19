@@ -257,7 +257,7 @@ func TestToc191OverlayBoxAndPadding(t *testing.T) {
 	if got := plainOf(view[0]); !strings.HasPrefix(got, "< BACK") {
 		t.Errorf("overlay line 0 = %q, want BACK at the top-left edge", got)
 	}
-	if got := plainOf(view[1]); !strings.HasPrefix(got, "┌─────────┬─────┐") {
+	if got := plainOf(view[1]); !strings.HasPrefix(got, "┌─────────┬─────┬─────────┐") {
 		t.Errorf("overlay line 1 = %q, want tab tops below the buttons row", got)
 	}
 	if got := plainOf(view[len(view)-2]); !strings.HasPrefix(got, "└─") || !strings.Contains(got, "┘") {

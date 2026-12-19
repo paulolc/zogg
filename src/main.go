@@ -74,6 +74,10 @@ var (
 	shellAnonymous   bool
 	notesDir         string
 	notesEditorKeys  string
+	notesBackend     string
+	joplinAPIURL     string
+	joplinTokenFile  string
+	explorerRoots    map[string]string
 	showAllFiles     bool
 	showLineNumbers  bool
 	preserveNewLines bool
@@ -237,6 +241,10 @@ func validateOptions(cmd *cobra.Command) error {
 	shellAnonymous = viper.GetBool("shell_anonymous")
 	notesDir = viper.GetString("notes_dir")
 	notesEditorKeys = viper.GetString("notes_editor_keys")
+	notesBackend = viper.GetString("notes_backend")
+	joplinAPIURL = viper.GetString("joplin_api_url")
+	joplinTokenFile = viper.GetString("joplin_token_file")
+	explorerRoots = viper.GetStringMapString("explorer_roots")
 	mouse = viper.GetBool("mouse")
 	pager = viper.GetBool("pager")
 	tui = viper.GetBool("tui")
@@ -525,6 +533,24 @@ func runTUI(path string, content string) error {
 	cfg.Sidenotes = sidenotesMode
 	cfg.NotesDir = notesDir
 	cfg.NotesEditorKeys = notesEditorKeys
+	cfg.NotesBackend = notesBackend
+	cfg.JoplinAPIURL = joplinAPIURL
+	cfg.JoplinTokenFile = joplinTokenFile
+	cfg.ExplorerRoots = explorerRoots
+	// Joplin token: environment first, then the token
+	// file (mode 600; never the config file itself).
+	cfg.JoplinToken = strings.TrimSpace(os.Getenv("ZOGG_JOPLIN_TOKEN"))
+	if cfg.JoplinToken == "" && joplinTokenFile != "" {
+		tokenPath := joplinTokenFile
+		if strings.HasPrefix(tokenPath, "~/") {
+			if home, err := os.UserHomeDir(); err == nil {
+				tokenPath = filepath.Join(home, tokenPath[2:])
+			}
+		}
+		if data, err := os.ReadFile(tokenPath); err == nil {
+			cfg.JoplinToken = strings.TrimSpace(string(data))
+		}
+	}
 	cfg.ShellAnonymous = shellAnonymous
 	cfg.SearchTemplates = searchTemplates
 	cfg.SixelSupported = utils.SixelSupported()
@@ -755,6 +781,7 @@ func init() {
 	viper.SetDefault("shell_renderers", false)
 	viper.SetDefault("shell_anonymous", false)
 	viper.SetDefault("notes_editor_keys", "msedit")
+	viper.SetDefault("notes_backend", "auto")
 
 	rootCmd.AddCommand(configCmd, manCmd)
 }

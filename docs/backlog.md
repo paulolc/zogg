@@ -41,10 +41,6 @@ Still to be implemented:
   Annotation format, optional hypothes.is sync.
 - **B31 — Inline WYSIWYG editing:** edit Markdown in
   place, rendered on the spot.
-- **B33 — Navbar file explorer tab:** file explorer as
-  another tab in the TOC navbar.
-- **B34 — Joplin TUI client:** zogg as a terminal client
-  for Joplin.
 - **B35 — Savepoint/restore:** resume where I left, with
   a message to future self; study sessions carry their
   own history and bookmarks.
@@ -148,6 +144,12 @@ Already implemented:
 - **B38 — Notepad sidebar:** right collapsible notes
   panel (`m`), centralized mirrored store, snapshots,
   citation capture, index on `M` (v2.10.0).
+- **B33 — Navbar file explorer tab:** EXPLORE tab, one
+  virtual-explorer engine, filesystem provider
+  (v2.12.0).
+- **B34 — Joplin TUI client:** Joplin provider for the
+  B33 explorer plus Joplin-backed zogg notes in
+  `Zogg/Notes` (v2.12.0).
 - **B40 — Notes editor keybindings:** selection/undo
   core, `notes_editor_keys: msedit|vim`, bottom status
   line; collapsed-if-no-note and directory storage
@@ -287,6 +289,24 @@ Mechanics draft (Dec 18, 2026 brainstorm):
   hypothes.is sync (Paulo's choice Dec 17, 2026). Self-hosted
   Hypothesis `h` rejected as heavy; no federated annotation
   protocol exists.
+- Passage position scheme (proposed Dec 18, 2026, Paulo
+  asking for a universal human-readable scheme relative
+  to the page, whose address the note pathname already
+  carries): define a canonical plain-text layer derived
+  deterministically from the Markdown snapshot (syntax
+  stripped, link text only, headings as text, list items
+  and table rows as blocks, code verbatim, images as alt
+  text, whitespace collapsed) so rendered-only characters
+  (borders, fold marks, placeholders, padding) never enter
+  the count. Position = block number (document-global,
+  Markdown AST order) + rune offset within the block's
+  canonical text + length, written `¶412:34+38`, displayed
+  with the heading breadcrumb (`BOOK I ¶412:34+38`).
+  Stored with quote selector + snapshot hash for
+  verification/re-anchoring; block numbers shift on
+  insertion, quote is the fallback. W3C mapping:
+  TextPositionSelector over the canonical text plus
+  TextQuoteSelector.
 - Still open: anchor identity for local files, marker/tooltip
   UX (sidenote machinery), create/edit/delete keys, sync
   direction and conflict handling, layer-note representation,
@@ -337,21 +357,145 @@ says so.
 
 ### B33 — Navbar file explorer tab
 
-Status: registered Dec 17, 2026, undesigned; grill before
-building. File explorer as another tab in the TOC navbar
-(Paulo, Dec 17, 2026), beside contents and B30 history.
-Open: tree vs flat, non-Markdown files, hidden files,
-shell confinement, create/rename/delete, preview, tab
-switching shared with B30.
+Status: **implemented in v2.12.0** (Dec 18, 2026, with
+B34 in the same release at Paulo's direction).
+Registered Dec 17, 2026; design grilled and accepted
+by Paulo Dec 18, 2026 (items 1–30, item 23 revised).
+B33 and B34 converge on one virtual-explorer engine
+with providers, while remaining separate backlog
+items. The two-release delivery split in item 30 was
+superseded by Paulo's direct v2.12.0 build approval.
+
+Explorer surface: one `EXPLORE` navbar tab beside
+`HISTORY` and `TOC`, Tab cycling the three, with `Files`
+and, when configured, `Joplin` roots. It uses the
+existing navbar width and drag-resize behaviour,
+remembered across tabs, overlaying on narrow terminals
+rather than crushing the body below its minimum width.
+Selection previews after a short debounce without creating
+a history stop; Enter commits the document to history and
+focuses the body; Esc abandons the preview and restores
+the previous document. `/` filters the current
+collection; `?` is provider search (recursive filename
+search in `Files`, Joplin query search in `Joplin`).
+
+Filesystem provider: `Files` starts at the current
+document's directory, or the start directory when there is
+no document. Personal mode may navigate upward to the
+filesystem root; shell mode is confined to `shell_root`
+by canonical path, so symlinks cannot escape it. The
+tree is the default; the current flat recursive Markdown
+listing survives as an `All Markdown` virtual collection.
+Show directories plus supported/previewable files only by
+default: Markdown, HTML/XHTML, plain text/code/config/
+data text, and images, detected by extension first and
+content sniffing for extensionless text. Unsupported
+files are hidden with a dimmed count and a reveal toggle.
+Hidden/gitignore handling follows existing configuration
+by default, `.` toggles hidden entries, and gitignored
+entries are dimmed when shown. Directories sort first,
+name by default, with a name/updated/size sort toggle
+remembered per provider. Markdown/HTML preview rendered,
+text/code as source, images through the image modal;
+very large text previews a bounded prefix and binary
+files metadata only. Symlinked directories are followed
+with cycle detection; broken symlinks and unreadable
+directories stay visible with an error badge. Phase 1 is
+navigation/read-only: create, rename, move, and delete
+wait for a later phase with explicit confirmations and
+trash rather than permanent deletion where available.
 
 ### B34 — Joplin TUI client
 
-Status: registered Dec 17, 2026, undesigned; grill before
-building. zogg as a TUI client for Joplin (Paulo, Dec 17,
-2026): notebooks, notes, tags, search, sync. Open:
-backend (sync folder direct, Joplin Server, WebDAV/
-Dropbox sync target), read-only vs edit (B31), resources
-/images, conflict handling, shell mode.
+Status: **implemented in v2.12.0** (Dec 18, 2026, with
+B33 in the same release at Paulo's direction).
+Registered Dec 17, 2026; design grilled and accepted
+by Paulo Dec 18, 2026 (items 1–30, item 23 revised).
+B34 is the Joplin provider for the B33 virtual
+explorer, plus the Joplin-backed zogg notes store
+below. Joplin object semantics remain
+authoritative; file-explorer semantics are the navigation
+model only, not a literal Markdown-file export.
+
+Backend: Joplin Data API only. No direct Dropbox
+sync-folder writes, no profile SQLite access, and no zogg
+sync engine; Joplin owns sync, conflicts, revisions,
+resources, trash, and encryption. A dedicated Joplin CLI
+profile runs `joplin server start` as an external managed
+service; zogg merely connects, localhost by default, with
+API URL plus token file/environment configuration. Do not
+share the existing archivist profile. Joplin is disabled
+in anonymous shell mode and available only to personal
+accounts. The dedicated service syncs periodically;
+zogg shows connection/sync state when available and `r`
+refreshes the explorer and current note from the API.
+Zogg does not trigger sync in phase 1, and keeps no
+persistent note-body cache.
+
+Joplin roots are `Notebooks`, `Tags`, `Recent`, `Todos`,
+`Search`, `Conflicts`, and `Trash`: notebooks and tags
+expand as trees, the rest are virtual collections.
+Notebooks sort alphabetically; notes sort newest-updated
+first by default, with a title/created/updated sort
+toggle. Rows show compact badges for todo, conflict,
+trash, encryption, and attachment; virtual collections
+also show the containing notebook. Duplicate titles are
+disambiguated by notebook/date, never by exposing the
+full ID in the row. `?` opens an inline Joplin search
+input using Joplin query syntax; ranked results form a
+virtual collection with notebook and snippet. Search
+history waits for B36.
+
+Identity is `joplin://note/<id>`; the collection a note
+was opened from is context, not identity. History stores
+note ID, collection context, scroll, folds, and
+selection. Internal `:/<id>` links open the target note
+in zogg and resource links resolve through the API.
+Embedded images render through the sixel image path;
+other attachments appear in page info and as an
+expandable `Attachments` collection under the note, with
+Enter opening/downloading by type. Browsing is read-only
+in phase 1: no general create/edit/move/rename/tag/
+todo/trash, and no resource deletion or replacement.
+Those wait for phase 2, with note editing tied to B31 or
+external-editor handoff. The zogg notes store below is
+the phase-1 write exception.
+
+Zogg notes backend: `notes_backend: auto|filesystem|
+joplin`, default `auto`; in `auto`, configured Joplin
+wins, otherwise the filesystem store is used, and
+explicit `filesystem` remains available even when Joplin
+is configured. When Joplin is the backend, newly created
+sidepanel notes are stored in Joplin notebook
+`Zogg/Notes/` instead of the filesystem. Lookup checks
+Joplin first, then the existing filesystem store; an
+existing local note still opens and edits locally, and
+migration to Joplin is an explicit action, never
+automatic. Auto-create `Zogg` and `Zogg/Notes` if absent.
+The Joplin note title is the document title; it carries
+tag `zogg-note`, `source_url` for web sources, and a
+hidden zogg metadata block with source identity, content
+hash/history, and snapshot reference. The sidepanel
+editor shows only the user's note text. A local cache maps
+source identity to Joplin note ID and is rebuildable by
+scanning `Zogg/Notes`. Source snapshots are Markdown
+resources attached to the note and referenced from the
+metadata; a changed source creates a new snapshot
+resource, old snapshots remaining until explicit cleanup.
+Autosave is debounced API update; if Joplin is
+unreachable the draft stays in a local outbox, not as a
+filesystem note, with unsaved state shown and retry. A
+pre-save check detects edits made elsewhere since load
+and offers reload, overwrite, or keep both; never silent
+overwrite. `M` opens the explorer at
+`Joplin/Notebooks/Zogg/Notes`, newest first, under the
+Joplin backend. Explicit note deletion moves the Joplin
+note to trash; clearing the text leaves an empty note.
+Reading an ordinary Joplin note, the sidepanel creates a
+separate `Zogg/Notes` study note linked to the source
+note ID and does not edit the source; when the current
+document is itself a zogg note in `Zogg/Notes`, the
+sidepanel edits that note directly.
 
 ### B35 — Savepoint/restore
 

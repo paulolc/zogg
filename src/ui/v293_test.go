@@ -267,13 +267,13 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 	if !strings.HasPrefix(lines[0], "< BACK") {
 		t.Errorf("line 0 = %q, want BACK at the top-left edge", lines[0])
 	}
-	if !strings.HasPrefix(lines[1], "┌─────────┬─────┐") {
+	if !strings.HasPrefix(lines[1], "┌─────────┬─────┬─────────┐") {
 		t.Errorf("line 1 = %q, want tab tops below the buttons row", lines[2])
 	}
-	if !strings.HasPrefix(lines[2], "│ HISTORY │ TOC │") {
+	if !strings.HasPrefix(lines[2], "│ HISTORY │ TOC │ EXPLORE │") {
 		t.Errorf("line 2 = %q, want box-tab labels", lines[3])
 	}
-	if !strings.HasPrefix(lines[3], "├─────────┘     └") {
+	if !strings.HasPrefix(lines[3], "├─────────┘     └─────────┤") {
 		t.Errorf("line 3 = %q, want junction, TOC open", lines[4])
 	}
 	// h opens history; the junction flips.
@@ -282,7 +282,7 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 		t.Fatalf("h: tab=%v focus=%v", m.navTab, m.navFocus)
 	}
 	lines = strings.Split(plainOf(m.View()), "\n")
-	if !strings.HasPrefix(lines[3], "│         └─────┴") {
+	if !strings.HasPrefix(lines[3], "│         └─────┴─────────┤") {
 		t.Errorf("history line 3 = %q, want junction, HISTORY open", lines[4])
 	}
 	// The tabs are not walk stops: never inverse, and
@@ -314,8 +314,13 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 			m.navTab, m.navFocus)
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.navTab != navTabExplore || m.navFocus != navFocusExplore {
+		t.Fatalf("tab again: tab=%v focus=%v, want EXPLORE entries",
+			m.navTab, m.navFocus)
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
 	if m.navTab != navTabHistory || m.navFocus != navFocusHistory {
-		t.Fatalf("tab again: tab=%v focus=%v, want HISTORY entries",
+		t.Fatalf("tab thrice: tab=%v focus=%v, want HISTORY entries",
 			m.navTab, m.navFocus)
 	}
 }
