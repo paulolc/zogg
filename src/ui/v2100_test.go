@@ -414,8 +414,8 @@ func TestNotesSidenoteFallback2100(t *testing.T) {
 	if strings.Contains(open, "sidenote body") {
 		t.Error("pinned sidenote painted over/under open notes panel")
 	}
-	if !strings.Contains(open, "NOTES") {
-		t.Error("notes panel not painted")
+	if !strings.Contains(open, "DOCNOTE:") {
+		t.Error("docnote panel not painted")
 	}
 }
 

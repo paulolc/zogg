@@ -731,7 +731,12 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			m.rebuildExploreRows()
 			return nil, true
 		}
-		m.leaveTocPanel()
+		// Esc ladder (v2.13.1): docnote panel before navbar.
+		if m.notes.sidebar.open {
+			return m.collapseNotesPanel(), true
+		}
+		m.collapseTocPanel()
+		m.restoreTocSelection()
 		return nil, true
 	case "/":
 		m.explore.inputMode = exploreInputFilter

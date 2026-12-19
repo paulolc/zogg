@@ -7,7 +7,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/atotto/clipboard"
-	runewidth "github.com/mattn/go-runewidth"
 	"github.com/muesli/termenv"
 )
 
@@ -85,7 +84,7 @@ func (np *notesPanel) setEditorValue(value string, cursor int) {
 	np.ensureEditor()
 	np.editor.SetValue(value)
 	stored := np.editor.Value()
-	np.cursor = clampOffset(cursor, len([]rune(stored)))
+	np.cursor = snapAtomCursor(stored, cursor, -1)
 	np.typingGroup = false
 }
 
@@ -104,6 +103,8 @@ func (np *notesPanel) resetEditorState() {
 	np.promptFind = ""
 	np.editorMsg = ""
 	np.scroll = 0
+	np.infoExpanded = false
+	np.infoSelected = false
 }
 
 // pushUndo records the pre-edit state. Typing coalesces
@@ -159,6 +160,22 @@ func (m *pagerModel) notesInsertText(text string, typing bool) tea.Cmd {
 	start, end := np.cursor, np.cursor
 	if np.selActive {
 		start, end = np.selectionRange()
+		start, end = expandAtomRange(np.editor.Value(), start, end)
+	} else if np.infoSelected {
+		// Typing on the Info unit writes at the note's
+		// beginning; the panel itself is not editable.
+		np.infoSelected = false
+		start, end = 0, 0
+	} else if a, ok := np.atomSelected(); ok {
+		// Typing beside a selected atom never enters or
+		// deletes it: text lands on the line below it.
+		at := a.end
+		if at < len(runes) && runes[at] == '\n' {
+			start, end = at+1, at+1
+		} else {
+			text = "\n" + text
+			start, end = at, at
+		}
 	}
 	var b strings.Builder
 	b.WriteString(string(runes[:start]))
@@ -176,9 +193,11 @@ func (m *pagerModel) notesInsertText(text string, typing bool) tea.Cmd {
 // leaving the cursor at start.
 func (m *pagerModel) notesDeleteRange(start, end int) tea.Cmd {
 	np := &m.notes
+	if np.infoSelected {
+		return nil // the Info panel is not editable
+	}
 	runes := np.editorRunes()
-	start = clampOffset(start, len(runes))
-	end = clampOffset(end, len(runes))
+	start, end = expandAtomRange(np.editor.Value(), start, end)
 	if start >= end {
 		return nil
 	}
@@ -198,6 +217,7 @@ func (np *notesPanel) selectedNoteText() string {
 		return ""
 	}
 	start, end := np.selectionRange()
+	start, end = expandAtomRange(np.editor.Value(), start, end)
 	runes := np.editorRunes()
 	if start >= end {
 		return ""
@@ -209,8 +229,14 @@ func (np *notesPanel) selectedNoteText() string {
 // the selection.
 func (m *pagerModel) notesMoveCursor(to int, extend bool) {
 	np := &m.notes
-	runes := np.editorRunes()
-	to = clampOffset(to, len(runes))
+	dir := 0
+	if to > np.cursor {
+		dir = 1
+	} else if to < np.cursor {
+		dir = -1
+	}
+	to = snapAtomCursor(np.editor.Value(), to, dir)
+	np.infoSelected = false
 	if extend {
 		if !np.selActive {
 			np.selActive = true
@@ -237,6 +263,7 @@ func (m *pagerModel) notesUndo() tea.Cmd {
 	last := np.undoStack[len(np.undoStack)-1]
 	np.undoStack = np.undoStack[:len(np.undoStack)-1]
 	np.selActive = false
+	np.infoSelected = false
 	np.setEditorValue(last.value, last.cursor)
 	np.ensureCursorVisible(m)
 	return m.scheduleNotesSave()
@@ -253,6 +280,7 @@ func (m *pagerModel) notesRedo() tea.Cmd {
 	last := np.redoStack[len(np.redoStack)-1]
 	np.redoStack = np.redoStack[:len(np.redoStack)-1]
 	np.selActive = false
+	np.infoSelected = false
 	np.setEditorValue(last.value, last.cursor)
 	np.ensureCursorVisible(m)
 	return m.scheduleNotesSave()
@@ -340,79 +368,28 @@ func lineEndOffset(runes []rune, from int) int {
 	return i
 }
 
-// visualRowCol maps a rune offset to its wrapped visual
-// row and cell column at the panel's inner width.
+// visualRowCol maps the cursor to its display row and
+// cell column (Info panel and atom labels included).
 func (np *notesPanel) visualRowCol(m *pagerModel, offset int) (row, col int) {
-	inner := max(m.notesPanelWidth()-4, 1)
-	visual := notesVisualLines(np.editor.Value(), inner)
-	// Global offset of each visual segment start.
-	pos := 0
-	lines := strings.Split(np.editor.Value(), "\n")
-	lineStarts := make([]int, len(lines))
-	for i, l := range lines {
-		lineStarts[i] = pos
-		pos += len([]rune(l)) + 1
-	}
-	row, col = 0, 0
-	for i, seg := range visual {
-		start := lineStarts[seg.line] + seg.start
-		end := start + len([]rune(seg.text))
-		if offset < end || i == len(visual)-1 {
-			row = i
-			col = runewidth.StringWidth(string([]rune(seg.text)[:clampOffset(offset-start, len([]rune(seg.text)))]))
-			return row, col
-		}
-		if offset == end {
-			// At a wrap boundary the cursor sits at the
-			// start of the next visual row, unless the
-			// segment ends the logical line.
-			next := visual[i+1]
-			if next.line == seg.line {
-				continue
-			}
-			row = i
-			col = runewidth.StringWidth(seg.text)
-			return row, col
-		}
-	}
+	saved := np.cursor
+	np.cursor = offset
+	row, col = np.cursorRowCol(m)
+	np.cursor = saved
 	return row, col
 }
 
-// offsetAtVisualRowCol maps a visual row + cell column
-// back to a rune offset.
+// offsetAtVisualRowCol maps a display row + cell column
+// back to a buffer offset (Info rows map to 0).
 func (np *notesPanel) offsetAtVisualRowCol(m *pagerModel, row, col int) int {
-	inner := max(m.notesPanelWidth()-4, 1)
-	value := np.editor.Value()
-	visual := notesVisualLines(value, inner)
-	if len(visual) == 0 {
-		return 0
-	}
-	row = clampOffset(row, len(visual)-1)
-	lines := strings.Split(value, "\n")
-	lineStarts := make([]int, len(lines))
-	pos := 0
-	for i, l := range lines {
-		lineStarts[i] = pos
-		pos += len([]rune(l)) + 1
-	}
-	seg := visual[row]
-	off := lineStarts[seg.line] + seg.start
-	cells := 0
-	for _, r := range seg.text {
-		if cells >= col {
-			break
-		}
-		cells += max(runewidth.RuneWidth(r), 1)
-		off++
-	}
+	off, _ := np.offsetAtRowCol(m, row, col)
 	return off
 }
 
-// ensureCursorVisible scrolls the editor view (visual
+// ensureCursorVisible scrolls the editor view (display
 // rows) so the cursor row is inside it.
 func (np *notesPanel) ensureCursorVisible(m *pagerModel) {
 	height := max(m.notesPanelHeight()-3, 1)
-	row, _ := np.visualRowCol(m, np.cursor)
+	row, _ := np.cursorRowCol(m)
 	if row < np.scroll {
 		np.scroll = row
 	}
@@ -424,12 +401,37 @@ func (np *notesPanel) ensureCursorVisible(m *pagerModel) {
 	}
 }
 
-// moveVisualRows moves the cursor by wrapped rows,
-// keeping its cell column.
+// moveVisualRows moves the cursor by display rows,
+// keeping its cell column. The Info panel and atom
+// labels are single units: landing on one selects it.
 func (m *pagerModel) notesMoveVisualRows(delta int, extend bool) {
 	np := &m.notes
-	row, col := np.visualRowCol(m, np.cursor)
-	m.notesMoveCursor(np.offsetAtVisualRowCol(m, row+delta, col), extend)
+	row, col := np.cursorRowCol(m)
+	target := row + delta
+	off, info := np.offsetAtRowCol(m, target, col)
+	if info && !extend {
+		np.infoSelected = true
+		np.selActive = false
+		np.cursor = 0
+		np.typingGroup = false
+		np.ensureCursorVisible(m)
+		return
+	}
+	wasInfo := np.infoSelected
+	np.infoSelected = false
+	if wasInfo && delta > 0 && !extend {
+		// Down from the Info unit lands on the first
+		// buffer row, not delta rows into the note.
+		inner := max(m.notesPanelWidth()-4, 1)
+		rows := m.editorRows(inner)
+		for i, r := range rows {
+			if !r.info {
+				off, _ = np.offsetAtRowCol(m, i, col)
+				break
+			}
+		}
+	}
+	m.notesMoveCursor(off, extend)
 }
 
 // --- clipboard ---
@@ -448,8 +450,12 @@ func (m *pagerModel) notesFindNext(query string, from int) bool {
 	}
 	runes := np.editorRunes()
 	needle := []rune(query)
+	atoms := editorAtoms(np.editor.Value())
 	search := func(start int) int {
 		for i := start; i+len(needle) <= len(runes); i++ {
+			if _, inAtom := atomAt(atoms, i); inAtom {
+				continue
+			}
 			match := true
 			for j := range needle {
 				if runes[i+j] != needle[j] {
@@ -535,12 +541,22 @@ func (m *pagerModel) notesReplaceAll(find, replace string) tea.Cmd {
 		return nil
 	}
 	value := np.editor.Value()
-	count := strings.Count(value, find)
+	// Reference atoms are not editable text: replace
+	// only outside their lines.
+	lines := strings.Split(value, "\n")
+	count := 0
+	for i, line := range lines {
+		if _, isRef := parseDocRefLine(line); isRef {
+			continue
+		}
+		count += strings.Count(line, find)
+		lines[i] = strings.ReplaceAll(line, find, replace)
+	}
 	if count == 0 {
 		np.editorMsg = "not found: " + find
 		return nil
 	}
-	newValue := strings.ReplaceAll(value, find, replace)
+	newValue := strings.Join(lines, "\n")
 	cmd := m.notesMutate(newValue, np.cursor, false, 0)
 	np.editorMsg = "replaced " + strconv.Itoa(count)
 	m.notesFindNext(replace, 0)
@@ -557,10 +573,50 @@ func (m *pagerModel) notesKey(msg tea.KeyPressMsg) tea.Cmd {
 	if np.promptKind != notesPromptNone {
 		return m.notesPromptKey(msg)
 	}
-	if m.notesVimKeys() {
-		return m.notesVimKey(msg)
+	// Alt+R inserts the selected passage's reference
+	// above the cursor line (v2.13.1), both binding sets;
+	// Ctrl+R stays body reload / Vim redo.
+	if msg.String() == "alt+r" {
+		return m.insertSelectedDocRef()
 	}
-	return m.notesMseditKey(msg)
+	if msg.String() == "enter" && np.infoSelected {
+		np.infoExpanded = !np.infoExpanded
+		np.ensureCursorVisible(m)
+		return nil
+	}
+	if msg.String() == "enter" {
+		if a, ok := np.atomSelected(); ok &&
+			(!m.notesVimKeys() || np.vimMode == vimNormal) {
+			return m.followDocRef(a.ref)
+		}
+	}
+	// Keys other than movement/Enter/Esc act on the note
+	// itself, leaving the Info unit (vim dd after gg,
+	// visual, operators).
+	if np.infoSelected {
+		switch msg.String() {
+		case "enter", keyEsc, "up", "down", "left", "right",
+			"ctrl+p", "ctrl+n", "ctrl+b":
+		default:
+			np.infoSelected = false
+		}
+	}
+	before := np.cursor
+	wasInfo := np.infoSelected
+	var cmd tea.Cmd
+	if m.notesVimKeys() {
+		cmd = m.notesVimKey(msg)
+	} else {
+		cmd = m.notesMseditKey(msg)
+	}
+	// Cursor landing on an atom scrolls/highlights the
+	// passage (or shows the broken reason).
+	if np.sidebar.focused && (np.cursor != before || wasInfo != np.infoSelected) {
+		if focus := m.focusAtomIfSelected(); focus != nil {
+			return tea.Batch(cmd, focus)
+		}
+	}
+	return cmd
 }
 
 // notesInsertModeKey is the shared typing layer: msedit
@@ -670,6 +726,14 @@ func (m *pagerModel) notesTypingKey(msg tea.KeyPressMsg, vimInsert bool) (tea.Cm
 		m.notesMoveCursor(wordForwardOffset(runes, np.cursor), true)
 		return nil, true
 	case "left", "ctrl+b":
+		if np.infoSelected {
+			return nil, true
+		}
+		if np.cursor == 0 && !np.selActive {
+			np.infoSelected = true
+			np.ensureCursorVisible(m)
+			return nil, true
+		}
 		if np.selActive {
 			start, _ := np.selectionRange()
 			m.notesMoveCursor(start, false)
@@ -678,6 +742,12 @@ func (m *pagerModel) notesTypingKey(msg tea.KeyPressMsg, vimInsert bool) (tea.Cm
 		}
 		return nil, true
 	case "right":
+		if np.infoSelected {
+			np.infoSelected = false
+			np.cursor = snapAtomCursor(np.editor.Value(), 0, 1)
+			np.ensureCursorVisible(m)
+			return m.focusAtomIfSelected(), true
+		}
 		if np.selActive && key == "right" {
 			_, end := np.selectionRange()
 			m.notesMoveCursor(end, false)
@@ -698,7 +768,10 @@ func (m *pagerModel) notesTypingKey(msg tea.KeyPressMsg, vimInsert bool) (tea.Cm
 		m.notesMoveCursor(lineEndOffset(runes, np.cursor), false)
 		return nil, true
 	case "ctrl+home":
-		m.notesMoveCursor(0, false)
+		np.infoSelected = true
+		np.selActive = false
+		np.cursor = 0
+		np.ensureCursorVisible(m)
 		return nil, true
 	case "ctrl+end":
 		m.notesMoveCursor(len(runes), false)
@@ -716,18 +789,49 @@ func (m *pagerModel) notesTypingKey(msg tea.KeyPressMsg, vimInsert bool) (tea.Cm
 		m.notesMoveVisualRows(max(m.notesPanelHeight()-3, 1), false)
 		return nil, true
 	case "backspace":
+		if np.infoSelected {
+			return nil, true
+		}
+		if a, ok := np.atomSelected(); ok {
+			return m.deleteAtom(a), true
+		}
 		if np.selActive {
 			start, end := np.selectionRange()
 			return m.notesDeleteRange(start, end), true
+		}
+		// At the start of the line below an atom,
+		// Backspace removes the atom whole.
+		for _, a := range editorAtoms(np.editor.Value()) {
+			if np.cursor == a.end+1 {
+				return m.deleteAtom(a), true
+			}
 		}
 		if np.cursor > 0 {
 			return m.notesDeleteRange(np.cursor-1, np.cursor), true
 		}
+		if np.cursor == 0 {
+			np.infoSelected = true
+			np.ensureCursorVisible(m)
+		}
 		return nil, true
 	case "delete", "ctrl+d":
+		if np.infoSelected {
+			return nil, true
+		}
+		if a, ok := np.atomSelected(); ok {
+			return m.deleteAtom(a), true
+		}
 		if np.selActive {
 			start, end := np.selectionRange()
 			return m.notesDeleteRange(start, end), true
+		}
+		// At the end of the line above an atom, Delete
+		// removes the atom whole instead of joining.
+		for _, a := range editorAtoms(np.editor.Value()) {
+			if np.cursor == a.start-1 && np.cursor >= 0 &&
+				runes[np.cursor] == '\n' {
+				return m.deleteAtom(a), true
+			}
 		}
 		if np.cursor < len(runes) {
 			return m.notesDeleteRange(np.cursor, np.cursor+1), true
@@ -784,7 +888,7 @@ func (m *pagerModel) notesVimKey(msg tea.KeyPressMsg) tea.Cmd {
 			np.vimMode = vimNormal
 			np.typingGroup = false
 			if np.cursor > 0 {
-				np.cursor--
+				np.cursor = snapAtomCursor(np.editor.Value(), np.cursor-1, -1)
 			}
 			np.ensureCursorVisible(m)
 			return nil
@@ -863,8 +967,7 @@ func (m *pagerModel) vimOperatorRange(op byte, key string, target int, linewise 
 func (m *pagerModel) vimApplyOperator(op byte, start, end int, linewise bool) tea.Cmd {
 	np := &m.notes
 	runes := np.editorRunes()
-	start = clampOffset(start, len(runes))
-	end = clampOffset(end, len(runes))
+	start, end = expandAtomRange(np.editor.Value(), start, end)
 	if start > end {
 		start, end = end, start
 	}
@@ -951,7 +1054,10 @@ func (m *pagerModel) notesVimNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 				start, end := m.vimOperatorRange(op, "gg", 0, true)
 				return m.vimApplyOperator(op, start, end, true)
 			}
-			m.notesMoveCursor(0, false)
+			np.infoSelected = true
+			np.selActive = false
+			np.cursor = 0
+			np.ensureCursorVisible(m)
 		}
 		return nil
 	}
@@ -1016,6 +1122,11 @@ func (m *pagerModel) notesVimNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 		np.vimOp = key[0]
 		return nil
 	case "x":
+		if a, ok := np.atomSelected(); ok {
+			np.yank = string(runes[a.start:a.end])
+			np.yankLine = false
+			return m.deleteAtom(a)
+		}
 		if np.cursor < len(runes) && runes[np.cursor] != '\n' {
 			np.yank = string(runes[np.cursor : np.cursor+1])
 			np.yankLine = false

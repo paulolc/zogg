@@ -51,8 +51,10 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   inside its button (equal size, dimmed reverse unselected, `b`/`f`
   keys, hidden with no stop behind them) — walk order BACK <->
   FORWARD <-> panel entries <-> document body, PgUp/PgDn page the
-  navbar entries while walking it; Esc opens the exit dialog
-  (Esc there closes it); selecting
+  navbar entries while walking it; Esc climbs the ladder —
+  docnote editor to body, docnote panel closed, navbar
+  closed, then the exit dialog (Esc there closes it);
+  selecting
   a TOC section focuses the body in that section. A breadcrumb bar at the top shows the heading
   chain governing the visible text, nearest heading first
   (`breadcrumb: false` disables it). All navbar tabs share one
@@ -75,12 +77,24 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   "source changed" in panel and index; a moved file or
   redirected URL offers reattach by content hash. `m` with a
   body selection leaves a pending passage reference (B41): on
-  first write, a snapshot-pinned
-  `<snapshot-hash>#:~:text=…` line inserts as its own
-  paragraph; it renders compactly as `¶ opening words —
-  breadcrumb`, is walkable/clickable, and follows to the
+  first typed character, a snapshot-pinned
+  `<snapshot-hash>#:~:text=…` line inserts on its own line
+  immediately above the cursor line; `Alt+R` in the editor
+  re-inserts the currently selected passage the same way,
+  mid-writing included. In the editor the reference is
+  atomic — always rendered `¶ opening words — breadcrumb`
+  as a hyperlink, never edited as text; the cursor reaching
+  it selects it whole and scrolls the passage to the middle
+  of the body, highlighted; only Backspace/Delete remove
+  it, as one undo step; Enter or click follows to the
   highlighted passage — the live document only when its hash
-  still matches, otherwise the marked snapshot view. Snapshot
+  still matches, otherwise the marked snapshot view. The
+  panel frame is titled `DOCNOTE: <title>`; a collapsible
+  Info unit at the top of the docnote (generated, not
+  stored) shows the associated document, its hash, created
+  and updated dates and the note's own location; the bottom
+  bar shows the docnote's directory path (Joplin: notebook
+  and note ID). Snapshot
   files are read-only `SNAPSHOT-<16HEX>`, no extension. `M` opens the generated
   `index.md` (newest-updated first, source-missing marked).
   Pinned sidenotes fall back to tooltips while the panel is

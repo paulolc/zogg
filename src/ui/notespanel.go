@@ -134,6 +134,12 @@ type notesPanel struct {
 	// reference insertion on first write (design B41).
 	pendingRef *pendingDocRef
 
+	// Info panel (v2.13.1): generated, non-editable,
+	// collapsed by default; infoSelected is the cursor
+	// standing on it as one unit.
+	infoExpanded bool
+	infoSelected bool
+
 	declined map[string]bool
 	// reattach is the orphaned note awaiting the reader's
 	// choice; reattachFocus is the dialog button index.
@@ -469,13 +475,8 @@ func (m *pagerModel) toggleNotesPanel() tea.Cmd {
 		return m.collapseNotesPanel()
 	}
 	cmd := m.openNotesPanel()
-	if m.tsel.active {
-		// B41: the selection stays pending; the reference
-		// line inserts when writing first starts.
-		if !m.setPendingDocRef() {
-			return tea.Batch(cmd, m.showStatusMessage(pagerStatusMessage{
-				"Selection could not be located in the document text", true}))
-		}
+	if arm := m.armPendingFromSelection(); arm != nil {
+		return tea.Batch(cmd, arm)
 	}
 	return cmd
 }
@@ -571,61 +572,6 @@ func (m *pagerModel) setPendingDocRef() bool {
 		sourceBody: np.sourceBody, opening: ref.openingWords(),
 	}
 	return true
-}
-
-// insertPendingDocRef inserts the pending reference as
-// its own paragraph at the cursor, as its own undo step,
-// ensuring the snapshot it pins. Called at the moment
-// writing first starts; the caller's own insertion then
-// proceeds after it.
-func (m *pagerModel) insertPendingDocRef() tea.Cmd {
-	np := &m.notes
-	pending := np.pendingRef
-	if pending == nil {
-		return nil
-	}
-	np.pendingRef = nil
-	// Ensure the pinned snapshot exists (B41): a file in
-	// the filesystem store, a resource on the Joplin save
-	// flushed below; either way the index is seeded so
-	// the reference resolves at once.
-	if np.backend != "joplin" && np.doc != nil {
-		_, _ = ensureSnapshot(m.common.cfg, np.doc, pending.sourceBody)
-	}
-	m.seedDocRefSnapshot(pending.ref.hash, pending.sourceBody,
-		pending.identity, np.title)
-	runes := np.editorRunes()
-	start, end := np.cursor, np.cursor
-	if np.selActive {
-		start, end = np.selectionRange()
-	}
-	before := string(runes[:start])
-	after := string(runes[end:])
-	var b strings.Builder
-	if before != "" && !strings.HasSuffix(before, "\n\n") {
-		if strings.HasSuffix(before, "\n") {
-			b.WriteString("\n")
-		} else {
-			b.WriteString("\n\n")
-		}
-	}
-	b.WriteString(pending.ref.raw)
-	b.WriteString("\n")
-	cursor := start + len([]rune(b.String()))
-	if after != "" && !strings.HasPrefix(after, "\n") {
-		b.WriteString("\n")
-	}
-	np.selActive = false
-	cmd := m.notesMutate(before+b.String()+after, cursor, false, 0)
-	m.clearTextSelection()
-	if np.backend == "joplin" {
-		// Flush now so the snapshot resource is ensured
-		// with the reference, not at the debounce.
-		if flush := m.flushNotes(); flush != nil {
-			return tea.Batch(cmd, flush)
-		}
-	}
-	return cmd
 }
 
 // openNotesIndex is `M`: regenerate the index and open it
@@ -738,55 +684,68 @@ func (m pagerModel) paintNotesPanel(content string) string {
 	return strings.Join(lines, "\n")
 }
 
-// renderEditorLines renders the editor's visible wrapped
-// rows from the core state: selection reverse video, the
-// cursor as a reverse cell while focused, placeholder on
-// an empty note. Rows are padded by the panel row code.
+// renderEditorLines renders the editor's visible display
+// rows: the Info panel, then the buffer with reference
+// lines as atomic ¶ labels (always, focused or not —
+// v2.13.1), selection and the selected atom/info unit in
+// reverse video, the cursor as a reverse cell while
+// focused. Rows are padded by the panel row code.
 func (np *notesPanel) renderEditorLines(m *pagerModel) []string {
 	inner := max(m.notesPanelWidth()-4, 1)
 	height := max(m.notesPanelHeight()-3, 1)
-	value := np.editor.Value()
-	if value == "" {
-		return []string{"Notes…"}
-	}
-	if !np.sidebar.focused {
-		// Reading form (B41): reference lines render as
-		// their compact ¶ label; focusing shows the
-		// stored form for editing.
-		value = m.docRefDisplayText(value)
-	}
-	visual := notesVisualLines(value, inner)
-	lines := strings.Split(value, "\n")
-	lineStarts := make([]int, len(lines))
-	pos := 0
-	for i, l := range lines {
-		lineStarts[i] = pos
-		pos += len([]rune(l)) + 1
-	}
+	rows := m.editorRows(inner)
+	atoms := editorAtoms(np.editor.Value())
 	selStart, selEnd := -1, -1
 	if np.selActive {
 		selStart, selEnd = np.selectionRange()
+		selStart, selEnd = expandAtomRange(np.editor.Value(), selStart, selEnd)
 	}
+	selectedAtom, hasAtom := np.atomSelected()
 	out := make([]string, 0, height)
-	for vi := np.scroll; vi < len(visual) && len(out) < height; vi++ {
-		seg := visual[vi]
-		segStart := lineStarts[seg.line] + seg.start
+	for vi := np.scroll; vi < len(rows) && len(out) < height; vi++ {
+		r := rows[vi]
+		if r.info {
+			if np.infoSelected && np.sidebar.focused {
+				out = append(out, revVideoOn+r.text+revVideoOff)
+			} else {
+				out = append(out, r.text)
+			}
+			continue
+		}
+		if r.atomIdx >= 0 {
+			a := atoms[r.atomIdx]
+			text := r.text
+			if m.resolveDocRef(a.ref).broken != "" {
+				text = "\x1b[9m" + text + "\x1b[29m"
+			}
+			rev := np.sidebar.focused && hasAtom && selectedAtom.start == a.start ||
+				(selStart >= 0 && a.start >= selStart && a.end <= selEnd)
+			if rev {
+				text = revVideoOn + text + revVideoOff
+			}
+			out = append(out, text)
+			continue
+		}
 		var b strings.Builder
-		for i, r := range []rune(seg.text) {
-			off := segStart + i
-			rev := np.sidebar.focused && off == np.cursor ||
+		for i, ch := range []rune(r.text) {
+			off := r.rawStart + i
+			rev := np.sidebar.focused && !np.infoSelected && off == np.cursor ||
 				(selStart >= 0 && off >= selStart && off < selEnd)
 			if rev {
-				b.WriteString(revVideoOn + string(r) + revVideoOff)
+				b.WriteString(revVideoOn + string(ch) + revVideoOff)
 			} else {
-				b.WriteRune(r)
+				b.WriteRune(ch)
 			}
 		}
-		// Cursor at the end of a segment (line end or
-		// buffer end) shows as a reverse blank.
-		segEnd := segStart + len([]rune(seg.text))
-		if np.sidebar.focused && np.cursor == segEnd {
-			b.WriteString(revVideoOn + " " + revVideoOff)
+		segEnd := r.rawStart + len([]rune(r.text))
+		if np.sidebar.focused && !np.infoSelected && np.cursor == segEnd {
+			// Cursor at a row end shows as a reverse blank,
+			// unless the next row continues the same line.
+			next := vi+1 < len(rows) && !rows[vi+1].info &&
+				rows[vi+1].atomIdx < 0 && rows[vi+1].rawStart == segEnd
+			if !next {
+				b.WriteString(revVideoOn + " " + revVideoOff)
+			}
 		}
 		out = append(out, b.String())
 	}
@@ -802,7 +761,11 @@ func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 	inner := max(w-2, 0)
 	switch {
 	case r == 0:
-		title := " NOTES "
+		// DOCNOTE: <title> on the top edge (v2.13.1).
+		title := " DOCNOTE: " + m.notes.title + " "
+		if runewidth.StringWidth(title) > inner {
+			title = cellSlice(title, 0, max(inner-1, 0)) + "…"
+		}
 		dashes := max(inner-runewidth.StringWidth(title), 0)
 		return "\x1b[0m╭" + title + strings.Repeat("─", dashes) + "╮\x1b[0m"
 	case r == h-1:
@@ -848,7 +811,7 @@ func (m pagerModel) notesStatusText() string {
 		return np.editorMsg
 	}
 	if !np.hasIdentity || np.doc == nil {
-		return "NOTES · no note"
+		return "no docnote"
 	}
 	tail := ""
 	switch np.saveState {
@@ -884,18 +847,16 @@ func (m pagerModel) notesStatusText() string {
 			tail += " " + string(np.vimOp)
 		}
 	}
-	name := filepath.Base(np.doc.path)
-	if np.backend == "joplin" {
-		name = "Joplin/Zogg/Notes"
-		if np.joplinNoteID != "" {
-			name += " · " + np.title
-		}
+	// Bottom bar (v2.13.1): the docnote's path without
+	// the title and without "NOTE"; status to the right.
+	path := m.docnoteDirPath()
+	budget := max(m.notesPanelWidth()-4, 10) - runewidth.StringWidth(tail)
+	if runewidth.StringWidth(path) > budget && budget > 4 {
+		// Keep the tail of the path: the mirrored leaf
+		// directories identify the document.
+		path = "…" + cellSlice(path, runewidth.StringWidth(path)-budget+1, budget-1)
 	}
-	budget := max(m.notesPanelWidth()-4, 10) - runewidth.StringWidth("NOTES "+tail)
-	if runewidth.StringWidth(name) > budget && budget > 4 {
-		name = cellSlice(name, 0, budget-1) + "…"
-	}
-	return "NOTES " + name + tail
+	return path + tail
 }
 
 // notesHeaderText is the pre-v2.11.0 name for the status
@@ -940,20 +901,50 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 		np.dragBorder = true
 		return nil, true
 	}
-	// Inside, unfocused, on a rendered reference line:
-	// follow it (B41). Anywhere else: focus and place
-	// the cursor.
-	if !np.sidebar.focused {
-		if ref, ok := m.docRefAtPanelRow(y - y0 - 1); ok {
-			return m.followDocRef(ref), true
+	// Inside: a click on a reference atom follows it when
+	// unfocused or already selected; otherwise it focuses
+	// and selects the atom (scrolling/highlighting the
+	// passage). A click on the Info panel focuses and
+	// toggles it. Anywhere else focuses and places the
+	// cursor, arming a pending reference from a body
+	// selection made after the panel opened (v2.13.1).
+	row := m.notes.scroll + (y - y0 - 1)
+	inner := max(m.notesPanelWidth()-4, 1)
+	rows := m.editorRows(inner)
+	if row >= 0 && row < len(rows) && rows[row].info {
+		np.sidebar.focused = true
+		np.ensureEditor()
+		np.syncEditorSize(m)
+		_ = np.editor.Focus()
+		np.infoSelected = true
+		np.selActive = false
+		np.infoExpanded = !np.infoExpanded
+		np.ensureCursorVisible(m)
+		return nil, true
+	}
+	if row >= 0 && row < len(rows) && rows[row].atomIdx >= 0 {
+		atoms := editorAtoms(np.editor.Value())
+		a := atoms[rows[row].atomIdx]
+		wasSelected := np.sidebar.focused && np.cursor == a.start && !np.selActive
+		if !np.sidebar.focused || wasSelected {
+			return m.followDocRef(a.ref), true
 		}
+		np.sidebar.focused = true
+		np.ensureEditor()
+		np.syncEditorSize(m)
+		_ = np.editor.Focus()
+		np.infoSelected = false
+		np.selActive = false
+		np.cursor = a.start
+		np.ensureCursorVisible(m)
+		return m.focusAtomIfSelected(), true
 	}
 	np.sidebar.focused = true
 	np.ensureEditor()
 	np.syncEditorSize(m)
 	_ = np.editor.Focus()
 	m.notesClickPlaceCursor(x-x0-2, y-y0-1)
-	return nil, true
+	return m.armPendingFromSelection(), true
 }
 
 // notesMouseMotion handles the resize drag.
@@ -983,9 +974,8 @@ func (m *pagerModel) notesMouseRelease(x, y int) (tea.Cmd, bool) {
 					"No note for this document (piped input, or a note itself)", true}), true
 			}
 			cmd := m.openNotesPanel()
-			if m.tsel.active && !m.setPendingDocRef() {
-				return tea.Batch(cmd, m.showStatusMessage(pagerStatusMessage{
-					"Selection could not be located in the document text", true})), true
+			if arm := m.armPendingFromSelection(); arm != nil {
+				return tea.Batch(cmd, arm), true
 			}
 			return cmd, true
 		}
@@ -1003,12 +993,14 @@ func (m *pagerModel) notesMouseRelease(x, y int) (tea.Cmd, bool) {
 }
 
 // notesClickPlaceCursor maps a click in the editor area
-// (column, visual row) to a cursor offset, using the
-// same greedy word wrap the editor renders with.
+// (column, visual row) to a cursor offset over the
+// display rows (Info panel and atom labels included).
 func (m *pagerModel) notesClickPlaceCursor(col, row int) {
 	np := &m.notes
 	np.selActive = false
-	np.cursor = np.offsetAtVisualRowCol(m, np.scroll+max(row, 0), max(col, 0))
+	off, info := np.offsetAtRowCol(m, np.scroll+max(row, 0), max(col, 0))
+	np.infoSelected = info
+	np.cursor = snapAtomCursor(np.editor.Value(), off, -1)
 	np.typingGroup = false
 	np.ensureCursorVisible(m)
 }

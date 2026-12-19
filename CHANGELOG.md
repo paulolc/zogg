@@ -8,6 +8,34 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.13.1 — 2026-12-19
+
+- Docnote editor redesign (patch queue, Paulo's seven
+  readings): passage references are atomic in the editor —
+  always rendered `¶ opening words — breadcrumb` as a
+  hyperlink, focused or not, never edited as text; the
+  cursor reaching one from any side selects it whole,
+  scrolls the passage to the vertical middle of the body
+  and highlights it; motions step over it, selections take
+  it whole or not at all, typing beside it never enters or
+  deletes it, only Backspace/Delete remove it as one undo
+  step; Enter/click follows; broken references equally
+  atomic, reason shown on select, no scroll. Insertion
+  lands on a new line immediately above the cursor line,
+  on the first typed character or via `Alt+R` in the editor
+  (both binding sets; Ctrl+R unchanged), working
+  mid-writing with the panel already open and when clicking
+  straight into the editor after selecting. Esc ladder:
+  editor to body, docnote panel closed, navbar closed,
+  Exit dialog (Vim insert-mode and dialog/search/source
+  precedences preserved). Panel frame titled
+  `DOCNOTE: <title>`; a generated, non-editable, collapsible
+  Info unit at the top of the docnote (associated document,
+  document hash, created, updated, copyable note location;
+  not stored in the note text); bottom bar shows the
+  docnote path without title or "NOTE" (Joplin: notebook
+  plus note ID).
+
 ## v2.13.0 — 2026-12-19
 
 - **B41 — Docnotes and passage references:** the B38

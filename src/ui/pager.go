@@ -2027,13 +2027,16 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 					m.clearSearch()
 					return m, nil
 				}
-				// In overlay mode Esc first collapses the
-				// table-of-contents panel (design B1) —
-				// dismiss-first, the standing pattern. When
-				// the walk is in the panel, the dismissal
-				// also restores the text selection
-				// remembered at entry (v1.9.1).
-				if m.tocOverlay() {
+				// Esc ladder (v2.13.1): editor focus was
+				// already left by the editor's own Esc;
+				// next the docnote panel closes, then the
+				// navbar if open, then the Exit dialog.
+				// Dialog/search/source precedences above
+				// are unchanged.
+				if m.notes.sidebar.open {
+					return m, m.collapseNotesPanel()
+				}
+				if m.tocOpen() {
 					inPanel := m.navFocus != navFocusBody
 					m.collapseTocPanel()
 					if inPanel {

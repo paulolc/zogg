@@ -399,12 +399,17 @@ func TestToc191MarginEscInPanelOpensExit(t *testing.T) {
 	if m.tocSel < 0 {
 		t.Fatal("left did not enter the panel")
 	}
-	// Esc in margin mode opens the exit dialog (v2.9.8).
+	// Esc ladder (v2.13.1): first Esc closes the navbar,
+	// the next opens the Exit dialog.
+	m, _ = m.update(kEsc)
+	if m.tocOpen() {
+		t.Fatal("first Esc did not close the navbar")
+	}
 	_, cmd := m.update(kEsc)
 	if cmd == nil {
-		t.Fatal("Esc in the margin-mode panel produced no command")
+		t.Fatal("second Esc produced no command")
 	}
 	if _, ok := cmd().(exitDialogMsg); !ok {
-		t.Errorf("Esc in the margin-mode panel produced %T, want exitDialogMsg", cmd())
+		t.Errorf("second Esc produced %T, want exitDialogMsg", cmd())
 	}
 }

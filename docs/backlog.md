@@ -20,10 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. The Dec 18, 2026 corrections — TOC tab corner,
-  `..` removal, walkable context + EXPLORE reveal,
-  BACK/FORWARD on the breadcrumb line, Joplin acceptance
-  defects, Joplin sync timer — shipped in v2.12.2.)
+- (Empty. The Dec 19, 2026 docnote editor redesign —
+  atomic passage references, insertion above the cursor
+  line with `Alt+R` re-insert, scroll-to-middle, Esc
+  ladder, `DOCNOTE: <title>` frame title, generated Info
+  panel, bottom path bar — shipped in v2.13.1.)
 
 ## Contents
 
@@ -49,6 +50,8 @@ Still to be implemented:
 - **B37 — Bookmarks:** folders and search.
 - **B39 — ASCII-art math:** LaTeX to Diagon translator,
   Diagon layout engine, Unicode inline.
+- **B42 — Focus mode.**
+- **B43 — AI assistant/discussion.**
 - **Also noted:** one-line undescribed items carried from the
   mdh plan (link-catalog diagnostics, `--root` confinement,
   broken-link styling, `--ascii`, `mdh.style`, `mdhed`).
@@ -803,6 +806,32 @@ Dec 18, 2026.
 - Open at implementation: snippet cap length, pending-
   reference status wording, broken-reference reason
   presentation.
+
+### B42 — Focus mode
+
+Status: registered Dec 19, 2026, undesigned; grill before
+building. Focus mode (Paulo, Dec 19, 2026). Open: what
+it hides or dims (chrome — navbar, breadcrumb, panels —
+and/or everything outside the current paragraph, section
+or line), toggle key, whether it persists across
+documents and sessions, and how it interacts with
+selection, search, docnotes and scrolling.
+
+### B43 — AI assistant/discussion
+
+Status: registered Dec 19, 2026, undesigned; grill before
+building. AI assistant/discussion (Paulo, Dec 19, 2026).
+Related: B29's mechanics draft already has an AI chatbot
+panel right of the body, seeded with an annotation and
+context, session independently logged and resumable.
+Open: whether B43 is that panel generalised — discussion
+of the document or a selected passage, independent of
+annotations — or a separate surface; provider/model
+choice and configuration; what context is sent (document,
+selection, docnote) and the warn-once rule; session
+logging, resumption and association (document, passage,
+docnote); panel placement in the generic right sidebar;
+toggle key; shell/anonymous availability.
 
 ### B7 — Form widgets
 

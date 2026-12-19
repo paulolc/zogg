@@ -352,7 +352,7 @@ func TestNotesStatusLineBottom2110(t *testing.T) {
 		if strings.Contains(plain, "status check") {
 			editorRow = i
 		}
-		if strings.Contains(plain, "NOTES ") && strings.Contains(plain, "NORMAL") {
+		if strings.Contains(plain, "NORMAL") {
 			statusRow = i
 		}
 	}
@@ -369,9 +369,14 @@ func TestNotesStatusLineBottom2110(t *testing.T) {
 		t.Errorf("row after status is not the bottom border: %q",
 			plainOf(frame[statusRow+1]))
 	}
-	// Title-named note file in the status line.
-	if !strings.Contains(plainOf(frame[statusRow]), "The Title.md") {
-		t.Errorf("status line lacks title filename: %q",
+	// Bottom bar: path without title/NOTE (v2.13.1);
+	// title moved to the top frame edge.
+	if strings.Contains(plainOf(frame[statusRow]), "The Title") ||
+		strings.Contains(plainOf(frame[statusRow]), "NOTE") {
+		t.Errorf("bottom bar carries title/NOTE: %q",
 			plainOf(frame[statusRow]))
+	}
+	if !strings.Contains(plainOf(m.View()), "DOCNOTE: The Title") {
+		t.Errorf("top frame lacks DOCNOTE title:\n%s", plainOf(m.View()))
 	}
 }

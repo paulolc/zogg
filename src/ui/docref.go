@@ -881,6 +881,14 @@ func (c *docRefCache) buildFSIndex(cfg Config) {
 				}
 			}
 		}
+		if existing, ok := c.entries[hash]; ok && existing.hasIdentity &&
+			!entry.hasIdentity {
+			// A seeded entry (reference inserted before
+			// the docnote file landed) keeps its identity.
+			entry.identity = existing.identity
+			entry.hasIdentity = true
+			entry.title = existing.title
+		}
 		c.entries[hash] = entry
 		return nil
 	})

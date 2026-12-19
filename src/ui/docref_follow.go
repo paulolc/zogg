@@ -61,24 +61,18 @@ func (m *pagerModel) docRefDisplayText(value string) string {
 	return strings.Join(lines, "\n")
 }
 
-// docRefAtPanelRow maps an editor visual row in the
-// panel's reading form to the reference on that logical
-// line, if any.
+// docRefAtPanelRow maps an editor display row to the
+// reference atom on it, if any.
 func (m *pagerModel) docRefAtPanelRow(row int) (docRef, bool) {
 	np := &m.notes
 	inner := max(m.notesPanelWidth()-4, 1)
-	display := m.docRefDisplayText(np.editor.Value())
-	visual := notesVisualLines(display, inner)
+	rows := m.editorRows(inner)
 	idx := np.scroll + row
-	if idx < 0 || idx >= len(visual) {
+	if idx < 0 || idx >= len(rows) || rows[idx].atomIdx < 0 {
 		return docRef{}, false
 	}
-	lines := strings.Split(np.editor.Value(), "\n")
-	logical := visual[idx].line
-	if logical < 0 || logical >= len(lines) {
-		return docRef{}, false
-	}
-	return parseDocRefLine(lines[logical])
+	atoms := editorAtoms(np.editor.Value())
+	return atoms[rows[idx].atomIdx].ref, true
 }
 
 // saveRefReturn records the docnote state a follow leaves.
@@ -317,7 +311,10 @@ func (m *pagerModel) applyRefHighlight(hl refHighlightState) {
 	if canon < len(m.canonToDisp) && m.canonToDisp[canon] >= 0 {
 		line = m.canonToDisp[canon]
 	}
-	m.viewport.SetYOffset(line)
+	// Passage start at the vertical middle (v2.13.1),
+	// before/after context visible, clamped at the ends.
+	maxOff := max(m.viewport.TotalLineCount()-m.viewport.Height(), 0)
+	m.viewport.SetYOffset(clampOffset(line-m.viewport.Height()/2, maxOff))
 	m.selIdx = -1
 	m.refreshContent()
 	m.syncTocPanel()
