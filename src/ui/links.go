@@ -50,9 +50,20 @@ const (
 	// search box stop (v2.9.8): Enter/click opens the
 	// `S` dialog.
 	kindSiteSearch
+	// kindDocRef is a B41 passage reference rendered as
+	// its compact ¶ label; kindDocRefLive is a snapshot
+	// view's route back to the live document.
+	kindDocRef
+	kindDocRefLive
 )
 
 func classifyDest(dest string) linkKind {
+	if strings.HasPrefix(dest, "zoggref:") {
+		return kindDocRef
+	}
+	if strings.HasPrefix(dest, "zoggref-live:") {
+		return kindDocRefLive
+	}
 	if strings.HasPrefix(dest, "#") {
 		return kindAnchor
 	}

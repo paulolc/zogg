@@ -560,6 +560,7 @@ func (m *pagerModel) setFolds(changes map[string]bool, anchorKey string) {
 		m.foldState[k] = v
 	}
 	m.tsel = textSel{}
+	m.notes.pendingRef = nil
 	m.applyFolds()
 
 	// Restore selection by identity.

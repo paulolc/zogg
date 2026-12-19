@@ -76,7 +76,7 @@ shell_web: false
 shell_renderers: false
 # notes sidepanel (m toggles, M opens the notes index): one Markdown
 # note per document/URL, stored centrally in a mirrored tree under
-# notes_dir (empty means ~/.local/share/zogg/notes), with a snapshot
+# notes_dir (empty means ~/.local/share/zogg/docnotes), with a snapshot
 # of the source version each note was written against
 #notes_dir: ""
 # notes editor keybindings: msedit (Shift-selection, Ctrl+Z/Y/X/C/V,

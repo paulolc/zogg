@@ -55,6 +55,11 @@ Still to be implemented:
 
 Already implemented:
 
+- **B41 — Docnotes and passage references** (v2.13.0):
+  one docnote per document identity, snapshot-pinned
+  text-fragment references replacing citation capture;
+  filesystem store `~/.local/share/zogg/docnotes/`,
+  read-only `SNAPSHOT-<16HEX>` snapshot files.
 - **B1 — TOC side panel:** the headings tree in the left
   margin or over the text, the visible section underlined
   (v1.9.0; title row and mark scheme v2.1.0).
@@ -290,24 +295,14 @@ Mechanics draft (Dec 18, 2026 brainstorm):
   hypothes.is sync (Paulo's choice Dec 17, 2026). Self-hosted
   Hypothesis `h` rejected as heavy; no federated annotation
   protocol exists.
-- Passage position scheme (proposed Dec 18, 2026, Paulo
-  asking for a universal human-readable scheme relative
-  to the page, whose address the note pathname already
-  carries): define a canonical plain-text layer derived
-  deterministically from the Markdown snapshot (syntax
-  stripped, link text only, headings as text, list items
-  and table rows as blocks, code verbatim, images as alt
-  text, whitespace collapsed) so rendered-only characters
-  (borders, fold marks, placeholders, padding) never enter
-  the count. Position = block number (document-global,
-  Markdown AST order) + rune offset within the block's
-  canonical text + length, written `¶412:34+38`, displayed
-  with the heading breadcrumb (`BOOK I ¶412:34+38`).
-  Stored with quote selector + snapshot hash for
-  verification/re-anchoring; block numbers shift on
-  insertion, quote is the fallback. W3C mapping:
-  TextPositionSelector over the canonical text plus
-  TextQuoteSelector.
+- Passage position scheme (proposed Dec 18, 2026:
+  canonical plain-text layer, block + rune offset +
+  length written `¶412:34+38`, stored with quote
+  selector + snapshot hash): **superseded Dec 19, 2026
+  by B41** (docnotes and snapshot-pinned text-fragment
+  references). Do not implement this scheme; passage
+  identification for annotations, when B29 is designed,
+  builds on B41 references.
 - Still open: anchor identity for local files, marker/tooltip
   UX (sidenote machinery), create/edit/delete keys, sync
   direction and conflict handling, layer-note representation,
@@ -699,6 +694,115 @@ Design (grill Dec 18, 2026, all approved):
   history per note session, not persisted.
 - Find/replace in the note only; document search
   stays `/` with body focus.
+
+### B41 — Docnotes and passage references
+
+Status: implemented in v2.13.0 (designed Dec 19, 2026,
+Paulo's proposal, Ada's seven amendments accepted by
+Paulo the same day; direct build approved by Paulo
+Dec 19, 2026). Supersedes
+the B29 passage-position scheme and the public/
+universal Hypothesis reference designs discussed
+Dec 18, 2026.
+
+- A DOCNOTE is the one note associated with a document
+  (file or webpage): the existing B38 sidepanel note,
+  in both notes backends (filesystem store; Joplin
+  `Zogg/Notes`). It is keyed by document identity —
+  final URL exactly, absolute path, Joplin note ID —
+  never by content hash: a changed document keeps its
+  docnote, identical content at two identities keeps
+  two. A docnote gets no docnote of its own; the
+  anonymous shell has none. Opening the panel creates
+  nothing; docnote and snapshot materialise on first
+  write.
+- Snapshots pin versions. Each docnote holds a
+  content-addressed set of source snapshots (Markdown
+  as displayed; Joplin resources under the Joplin
+  backend), deduplicated by hash, old snapshots
+  retained while referenced. The hash is the full
+  SHA-256 hex of the stored snapshot Markdown, with
+  converter version recorded in metadata, so a
+  converter change creates a new version on recapture
+  without breaking old references. If the document is
+  deleted or moved, the snapshot remains: an orphaned
+  docnote never loses its context.
+- Filesystem storage naming (Paulo, Dec 19, 2026): the
+  default store is `~/.local/share/zogg/docnotes/`
+  (same mirrored layout inside), and snapshot files
+  are named `SNAPSHOT-<16 uppercase hex>`, no
+  extension, created read-only (0444), e.g.
+  `~/.local/share/zogg/docnotes/web/https/www.gutenberg.org/cache/epub/1497/pg1497-images.html/SNAPSHOT-6CD5453C81D9A7A2`.
+  No migration and no special behaviour: the old
+  `notes/` store and lowercase `snapshot-*.md` form are
+  simply no longer looked at, and the existing notes
+  on lifthrasir are deleted when B41 lands. Joplin
+  backend, config key names, and panel label unchanged;
+  help, sample config, README, and backlog text updated
+  to the new path and naming in the same release.
+- A passage reference is stored on its own line in
+  the docnote, in text-fragment form pinned to a
+  snapshot:
+
+      <snapshot-hash>#:~:text=[prefix-,]textStart[,textEnd][,-suffix]
+
+  It replaces the B38 citation blockquote.
+- Insertion: with a body selection left pending and
+  the note panel focused (by `m` or click, identically),
+  the reference line is inserted as its own paragraph
+  at the cursor, cursor after it, at the moment
+  writing first starts — first inserted character or
+  paste in msedit; in Vim, first inserted text, not
+  insert-mode entry; motions and operators never
+  trigger. At insertion, a snapshot of the current
+  document version is ensured (created if its hash is
+  new) and the reference pins that hash. The panel
+  status shows the pending reference by its opening
+  words; clearing the selection before writing cancels
+  it; navigating away clears it; the inserted line is
+  its own undo step; duplicates are allowed.
+- Matching: exact and case-sensitive after
+  normalisation, over a plain-text extraction of the
+  snapshot (markup stripped, link text kept, whitespace
+  collapsed outside code, NFC), with a span map into
+  the rendering for highlighting; selection text is
+  mapped through the same span map so rendered-only
+  characters (list markers, table borders, sidenote
+  marks) never enter the fragment. Fragment generation
+  percent-encodes delimiters, caps `textStart`/
+  `textEnd` at whole words, and adds prefix/suffix only
+  until the match is unique in the snapshot.
+- Rendering and resolution: the stored line renders
+  compactly as `¶` plus the opening words of
+  `textStart`, with the heading breadcrumb derived
+  from the match position. Resolution is against the
+  snapshot found by hash only — live-file existence is
+  irrelevant, so orphan references still link. A
+  rebuildable hash-to-snapshot index across both
+  backends lets a reference copied into another note
+  resolve; resolution results cache per hash plus
+  fragment. An unresolvable reference renders dimmed
+  and marked broken, with the reason, never as plain
+  text. References are walkable; Enter or click
+  follows: the live document opens only if its current
+  hash equals the pinned hash, otherwise the snapshot
+  view, marked as snapshot, with the changed-source
+  flag and a route to the live document. Following a
+  reference to the already-open document scrolls and
+  highlights without reloading; the highlight persists
+  until navigation; back returns to the docnote cursor
+  and panel state.
+- Scope decision: the public, universal reference is
+  abandoned for local exactness — hash plus fragment
+  resolves only where the snapshot store exists.
+  Reversible later: docnote metadata holds the source
+  URL, so an export can rewrite `<hash>#:~:text=...`
+  to `<url>#:~:text=...` for a browser-openable link,
+  and Hypothesis publishing remains possible as
+  export. Neither is part of B41.
+- Open at implementation: snippet cap length, pending-
+  reference status wording, broken-reference reason
+  presentation.
 
 ### B7 — Form widgets
 

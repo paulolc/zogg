@@ -220,6 +220,7 @@ func (m *pagerModel) enterSourceView() {
 		tsel:         m.tsel,
 	}
 	m.tsel = textSel{}
+	m.notes.pendingRef = nil
 	// Tabs would break the wrap's cell accounting; expand
 	// them to the usual stop, as before.
 	src := strings.ReplaceAll(m.documentSource(), "\t", "    ")
@@ -261,6 +262,7 @@ func (m *pagerModel) rewrapSourceView() {
 		topSrc = m.sourceViewWrap[y].src
 	}
 	m.tsel = textSel{}
+	m.notes.pendingRef = nil
 	m.sourceContent, m.sourceViewWrap = wrapSourceLines(
 		m.sourceViewLines, m.sourceTextWidth())
 	m.hoff = 0
@@ -350,6 +352,7 @@ func (m *pagerModel) exitSourceView() {
 		m.savedView = nil
 	} else {
 		m.tsel = textSel{}
+		m.notes.pendingRef = nil
 		m.refreshContent()
 	}
 	m.syncTocPanel()

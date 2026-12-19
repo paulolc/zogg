@@ -150,6 +150,11 @@ func (m *pagerModel) notesInsertText(text string, typing bool) tea.Cmd {
 	if text == "" {
 		return nil
 	}
+	// B41: first inserted text or paste inserts the
+	// pending passage reference before it, as its own
+	// undo step. Motions, operators and deletions never
+	// reach here, so they never trigger.
+	refCmd := m.insertPendingDocRef()
 	runes := np.editorRunes()
 	start, end := np.cursor, np.cursor
 	if np.selActive {
@@ -160,7 +165,11 @@ func (m *pagerModel) notesInsertText(text string, typing bool) tea.Cmd {
 	b.WriteString(text)
 	b.WriteString(string(runes[end:]))
 	last := []rune(text)
-	return m.notesMutate(b.String(), start+len(last), typing, last[len(last)-1])
+	cmd := m.notesMutate(b.String(), start+len(last), typing, last[len(last)-1])
+	if refCmd != nil {
+		return tea.Batch(refCmd, cmd)
+	}
+	return cmd
 }
 
 // deleteRange deletes [start,end) as one undo step,
@@ -970,15 +979,27 @@ func (m *pagerModel) notesVimNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 		np.ensureCursorVisible(m)
 		return nil
 	case "o":
+		refCmd := m.insertPendingDocRef()
+		runes = np.editorRunes()
 		end := lineEndOffset(runes, np.cursor)
 		np.vimMode = vimInsert
-		return m.notesMutate(
+		cmd := m.notesMutate(
 			string(runes[:end])+"\n"+string(runes[end:]), end+1, false, 0)
+		if refCmd != nil {
+			return tea.Batch(refCmd, cmd)
+		}
+		return cmd
 	case "O":
+		refCmd := m.insertPendingDocRef()
+		runes = np.editorRunes()
 		start := lineStartOffset(runes, np.cursor)
 		np.vimMode = vimInsert
-		return m.notesMutate(
+		cmd := m.notesMutate(
 			string(runes[:start])+"\n"+string(runes[start:]), start, false, 0)
+		if refCmd != nil {
+			return tea.Batch(refCmd, cmd)
+		}
+		return cmd
 	case "v":
 		np.vimMode = vimVisual
 		np.selActive = true
@@ -1002,7 +1023,12 @@ func (m *pagerModel) notesVimNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "p", "P":
-		return m.vimPaste(key == "P")
+		refCmd := m.insertPendingDocRef()
+		cmd := m.vimPaste(key == "P")
+		if refCmd != nil {
+			return tea.Batch(refCmd, cmd)
+		}
+		return cmd
 	case "u":
 		return m.notesUndo()
 	case "ctrl+r":

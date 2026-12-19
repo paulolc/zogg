@@ -22,6 +22,15 @@ import (
 // hidden metadata block, and the source snapshot is a
 // Markdown resource attached to the note.
 
+// zoggSnapshotMeta is one pinned snapshot version of a
+// Joplin docnote (design B41): full hash, resource, and
+// the snapshot Markdown form's converter version.
+type zoggSnapshotMeta struct {
+	Hash       string `json:"hash"`
+	ResourceID string `json:"resource_id"`
+	Converter  string `json:"converter,omitempty"`
+}
+
 type zoggNoteMeta struct {
 	Version    int      `json:"version"`
 	Kind       string   `json:"kind"` // web|file|joplin
@@ -29,8 +38,13 @@ type zoggNoteMeta struct {
 	SourceHash string   `json:"source_hash,omitempty"`
 	SnapshotID string   `json:"snapshot_id,omitempty"`
 	History    []string `json:"history,omitempty"` // hash@rfc3339
-	Created    string   `json:"created,omitempty"`
-	Updated    string   `json:"updated,omitempty"`
+	// Snapshots is the content-addressed snapshot set
+	// (B41), deduplicated by hash, old versions retained
+	// while referenced. SnapshotID/SourceHash name the
+	// latest, for pre-B41 readers.
+	Snapshots []zoggSnapshotMeta `json:"snapshots,omitempty"`
+	Created   string             `json:"created,omitempty"`
+	Updated   string             `json:"updated,omitempty"`
 }
 
 var zoggMetaRe = regexp.MustCompile(`(?s)\n*<!-- zogg-note:v1 (\{.*?\}) -->\s*$`)
@@ -42,7 +56,7 @@ var zoggMetaRe = regexp.MustCompile(`(?s)\n*<!-- zogg-note:v1 (\{.*?\}) -->\s*$`
 // link rides in an HTML comment so it never renders,
 // and parse strips it with the metadata.
 var zoggSnapshotRe = regexp.MustCompile(
-	`\n*<!-- zogg-snapshot: \[snapshot\]\(:/[^)]+\) -->\s*$`)
+	`\n*<!-- zogg-snapshot:( \[snapshot\]\(:/[^)]+\))+ -->\s*$`)
 
 func parseZoggNoteMetadata(body string) (*zoggNoteMeta, string) {
 	m := zoggMetaRe.FindStringSubmatchIndex(body)
@@ -61,9 +75,23 @@ func parseZoggNoteMetadata(body string) (*zoggNoteMeta, string) {
 func formatZoggNoteBody(userBody string, meta *zoggNoteMeta) string {
 	data, _ := json.Marshal(meta)
 	out := strings.TrimRight(userBody, "\n")
-	if meta.SnapshotID != "" {
-		out += "\n\n<!-- zogg-snapshot: [snapshot](:/" +
-			meta.SnapshotID + ") -->"
+	ids := []string{}
+	seen := map[string]bool{}
+	for _, snap := range meta.Snapshots {
+		if snap.ResourceID != "" && !seen[snap.ResourceID] {
+			seen[snap.ResourceID] = true
+			ids = append(ids, snap.ResourceID)
+		}
+	}
+	if meta.SnapshotID != "" && !seen[meta.SnapshotID] {
+		ids = append(ids, meta.SnapshotID)
+	}
+	if len(ids) > 0 {
+		out += "\n\n<!-- zogg-snapshot:"
+		for _, id := range ids {
+			out += " [snapshot](:/" + id + ")"
+		}
+		out += " -->"
 	}
 	return out + "\n\n<!-- zogg-note:v1 " + string(data) + " -->\n"
 }
@@ -470,25 +498,52 @@ func saveZoggNote(ctx context.Context, cfg Config, client *joplinClient, req jop
 		if meta.SnapshotID == "" {
 			if rm, _ := parseZoggNoteMetadata(current.Body); rm != nil {
 				meta.SnapshotID = rm.SnapshotID
+				meta.Snapshots = rm.Snapshots
 				meta.History = rm.History
 				meta.Created = rm.Created
 			}
 		}
 	}
 
-	// Snapshot: new source version -> new resource, old
-	// ones remain until explicit cleanup.
-	if !preserveProvenance && req.sourceHash != "" && req.sourceHash != meta.SourceHash {
-		res, err := client.uploadResource(ctx,
-			"Source snapshot: "+req.title, "snapshot.md",
-			[]byte(req.sourceBody))
-		if err != nil {
-			return nil, err
+	// Snapshot set (B41): a version already pinned is
+	// reused by hash; a new version uploads a new
+	// resource, old ones retained while referenced.
+	if !preserveProvenance && req.sourceHash != "" {
+		fullHash := strings.TrimPrefix(req.sourceHash, "sha256:")
+		found := ""
+		for _, snap := range meta.Snapshots {
+			if strings.TrimPrefix(snap.Hash, "sha256:") == fullHash {
+				found = snap.ResourceID
+				break
+			}
 		}
-		meta.SnapshotID = res.ID
+		if found == "" && meta.SnapshotID != "" &&
+			strings.TrimPrefix(meta.SourceHash, "sha256:") == fullHash {
+			// Pre-B41 single snapshot of this version:
+			// adopt it into the set.
+			found = meta.SnapshotID
+			meta.Snapshots = append(meta.Snapshots, zoggSnapshotMeta{
+				Hash: fullHash, ResourceID: found,
+				Converter: snapshotConverterVersion,
+			})
+		}
+		if found == "" {
+			res, err := client.uploadResource(ctx,
+				"Source snapshot: "+req.title, "snapshot.md",
+				[]byte(req.sourceBody))
+			if err != nil {
+				return nil, err
+			}
+			found = res.ID
+			meta.Snapshots = append(meta.Snapshots, zoggSnapshotMeta{
+				Hash: fullHash, ResourceID: found,
+				Converter: snapshotConverterVersion,
+			})
+			meta.History = append(meta.History,
+				req.sourceHash+"@"+time.Now().Format(time.RFC3339))
+		}
+		meta.SnapshotID = found
 		meta.SourceHash = req.sourceHash
-		meta.History = append(meta.History,
-			req.sourceHash+"@"+time.Now().Format(time.RFC3339))
 	}
 
 	body := formatZoggNoteBody(req.userBody, meta)

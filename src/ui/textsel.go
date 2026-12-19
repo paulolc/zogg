@@ -81,6 +81,9 @@ func (m *pagerModel) pressAt(x, panelY, textY int) {
 		return
 	}
 	had := m.tsel.active
+	// A body press supersedes the selection, cancelling
+	// any pending passage reference (B41).
+	m.notes.pendingRef = nil
 	m.tsel.pressSet = true
 	m.tsel.pressX, m.tsel.pressY = x, y
 	m.tsel.dragging = false
@@ -209,7 +212,10 @@ func (m *pagerModel) copySelection() tea.Cmd {
 }
 
 // clearTextSelection drops the selection and repaints.
+// It also cancels a pending passage reference (B41):
+// clearing the selection before writing is the cancel.
 func (m *pagerModel) clearTextSelection() {
+	m.notes.pendingRef = nil
 	if !m.tsel.active {
 		m.tsel.dragging = false
 		return

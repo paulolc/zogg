@@ -66,7 +66,7 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   focus to the body, `m` again or the collapsed `<` edge tab
   collapses it (width and collapsed state remembered, drag the
   border to resize). One continuous note per document/URL,
-  autosaved, stored centrally under `~/.local/share/zogg/notes/`
+  autosaved, stored centrally under `~/.local/share/zogg/docnotes/`
   (`notes_dir` overrides) in a mirrored layout —
   `web/<scheme>/<host>/<path>.md`, `file/<absolute path>.md` —
   with reversible percent-encoding, frontmatter provenance
@@ -74,8 +74,14 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   source Markdown as displayed. A changed source flags
   "source changed" in panel and index; a moved file or
   redirected URL offers reattach by content hash. `m` with a
-  body selection captures it as a blockquote citation under the
-  current heading breadcrumb. `M` opens the generated
+  body selection leaves a pending passage reference (B41): on
+  first write, a snapshot-pinned
+  `<snapshot-hash>#:~:text=…` line inserts as its own
+  paragraph; it renders compactly as `¶ opening words —
+  breadcrumb`, is walkable/clickable, and follows to the
+  highlighted passage — the live document only when its hash
+  still matches, otherwise the marked snapshot view. Snapshot
+  files are read-only `SNAPSHOT-<16HEX>`, no extension. `M` opens the generated
   `index.md` (newest-updated first, source-missing marked).
   Pinned sidenotes fall back to tooltips while the panel is
   open.
@@ -194,7 +200,7 @@ Source lives under `src/`; the glamour fork is vendored in
 Configuration lives in `~/.config/zogg/zogg.yml`; run `zogg config` to
 edit it (created with defaults on first use). Session state is kept
 beside it in `zogg-state.json`; caches live under `~/.cache/zogg/`.
-Notes live under `~/.local/share/zogg/notes/` unless `notes_dir`
+Docnotes live under `~/.local/share/zogg/docnotes/` unless `notes_dir`
 points elsewhere. `session_persistence: memory` keeps the history stack in RAM only —
 no state file read or written, no resume, discarded at exit; unset
 means `disk` normally and `memory` in login-shell mode (below), and

@@ -116,6 +116,9 @@ func (m *pagerModel) onJoplinNoteLoad(msg joplinNoteLoadMsg) tea.Cmd {
 	np.ensureEditor()
 	np.setEditorValue(found.body, len([]rune(found.body)))
 	np.ensureCursorVisible(m)
+	// Back from a reference follow (B41) restores the
+	// docnote cursor once its text has loaded.
+	m.applyRefReturn()
 	if found.exists {
 		np.sidebar.open = np.rememberedOpen || np.explicitOpen
 	} else if !np.explicitOpen {

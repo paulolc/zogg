@@ -333,6 +333,13 @@ type pagerModel struct {
 	// Notes sidepanel (design B38; ui/notespanel.go).
 	notes notesPanel
 
+	// Passage references (design B41): the followed
+	// passage's highlight, a follow awaiting its target
+	// render, and the docnote state back returns to.
+	refHighlight     *refHighlightState
+	pendingRefFollow *pendingRefFollow
+	refReturn        *refReturnState
+
 	// Site search (design B32): the detected search form
 	// of the current page, the dialog state, and the
 	// per-site remembered queries.
@@ -769,13 +776,36 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) tea.Cmd {
 	// it (design B1).
 	m.syncTocPanel()
 	m.pendingExploreContext = ""
+	// Passage-reference highlight (design B41): applies
+	// when the follow's target render lands; any other
+	// navigation clears it — it persists until then.
+	var refStatusCmd tea.Cmd
+	if m.pendingRefFollow != nil && path == m.pendingRefFollow.targetPath {
+		hl := m.pendingRefFollow.highlight
+		m.pendingRefFollow = nil
+		m.applyRefHighlight(hl)
+		if hl.snapshot {
+			refStatusCmd = m.showStatusMessage(pagerStatusMessage{
+				"Snapshot view — source changed", false})
+		}
+	} else if navigated {
+		m.refHighlight = nil
+		m.pendingRefFollow = nil
+	}
+
 	// Fold the document into the notes state (design
 	// B38/B34): load its note, flag a changed source,
 	// offer reattach for a moved/redirected one.
 	cmd := m.syncNotesForDocument()
+	if hadRestore || navigated {
+		m.applyRefReturn()
+	}
 
 	// The rendered state is settled: persist the session (B11).
 	m.saveSession()
+	if refStatusCmd != nil {
+		return tea.Batch(cmd, refStatusCmd)
+	}
 	return cmd
 }
 
@@ -1213,6 +1243,17 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 		// (v2.9.9); `S` opens the dialog.
 		return m.enterSitePanelEdit(), true
 	}
+	if link.kind == kindDocRef {
+		ref, ok := parseDocRefLine(strings.TrimPrefix(link.dest, "zoggref:"))
+		if !ok {
+			return m.showStatusMessage(pagerStatusMessage{
+				"Broken reference: malformed reference", true}), true
+		}
+		return m.followDocRef(ref), true
+	}
+	if link.kind == kindDocRefLive {
+		return m.followDocRefLive(link.dest)
+	}
 	if link.kind == kindNote {
 		return m.followNote(link)
 	}
@@ -1613,6 +1654,13 @@ func (m *pagerModel) historyMove(dir int) (tea.Cmd, bool) {
 		m.refreshContent()
 		m.viewport.SetYOffset(e.yoff)
 		m.syncTocPanel()
+		// Back from a reference follow restores the
+		// docnote cursor/panel and clears the highlight
+		// (design B41).
+		if m.refReturn != nil {
+			m.refHighlight = nil
+		}
+		m.applyRefReturn()
 		m.saveSession()
 		return nil, true
 	}
@@ -2235,6 +2283,25 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	case imageLoadedMsg:
 		return m, m.onImageLoaded(msg)
 
+	// A followed passage reference's target (design B41):
+	// the highlight applies when its render lands.
+	case docRefOpenMsg:
+		m.pendingRefFollow = &pendingRefFollow{
+			targetPath: msg.md.localPath,
+			highlight:  msg.highlight,
+		}
+		m.exitSourceView()
+		prev := m.currentDocument
+		prevBase := m.remoteBase
+		m.currentDocument = msg.md
+		if isRemoteURL(msg.md.localPath) {
+			m.remoteBase = msg.md.localPath
+		} else {
+			m.remoteBase = ""
+		}
+		body := string(utils.RemoveFrontmatter([]byte(msg.md.Body)))
+		return m, m.renderCmd(body, &prev, prevBase, true)
+
 	// The pager followed a link to another local file
 	case openDocMsg:
 		if m.loads().isCancelled(msg.loadID) {
@@ -2617,7 +2684,7 @@ func (m pagerModel) View() string {
 	}
 
 	content := b.String()
-	content = m.paintNotesPanel(m.paintSitePanelEdit(m.paintNoteOverlays(m.paintTextSelection(m.paintSelection(content)))))
+	content = m.paintNotesPanel(m.paintSitePanelEdit(m.paintNoteOverlays(m.paintTextSelection(m.paintRefHighlight(m.paintSelection(content))))))
 	if m.overlayImage >= 0 &&
 		m.overlayImage < len(m.canonImages) {
 		// Image frame overlaying the text (v2.8.3; zoom
@@ -2990,6 +3057,12 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	var detailsRegions []detailsRegionSrc
 	if !isCode {
 		markdown, detailsMap, detailsRegions = transformDetails(markdown)
+	}
+
+	// Passage references (design B41) become compact ¶
+	// links; line-preserving, like the transforms below.
+	if !isCode {
+		markdown = m.transformDocRefs(markdown)
 	}
 
 	// Wikilinks become standard Markdown links (design B23),

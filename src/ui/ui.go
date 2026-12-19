@@ -206,6 +206,10 @@ type commonModel struct {
 	// Created lazily by the pager's remoteCache accessor.
 	webCache *webCache
 
+	// docRefCache is the B41 hash-to-snapshot index and
+	// resolution cache, shared by renders.
+	docRefCache *docRefCache
+
 	// openHistory is the Open dialog's recorded opens
 	// (design B22), most-recent-first; loaded from and
 	// persisted with the session state, RAM-only under

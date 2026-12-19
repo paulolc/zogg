@@ -22,10 +22,10 @@ import (
 // directory; the note file inside it is named by page
 // title, and the source snapshots live beside it:
 //
-//	<notes>/web/<scheme>/<host>/<path>/<Title>.md
-//	<notes>/file/<absolute path>/<Title>.md
-//	<notes>/.../<document dir>/snapshot-<hash>.md
-//	<notes>/index.md                        generated index
+//	<docnotes>/web/<scheme>/<host>/<path>/<Title>.md
+//	<docnotes>/file/<absolute path>/<Title>.md
+//	<docnotes>/.../<document dir>/SNAPSHOT-<16HEX>
+//	<docnotes>/index.md                     generated index
 //
 // e.g. web/https/www.gutenberg.org/cache/epub/1497/
 // pg1497-images.html/The Republic.md. Two changes from
@@ -50,10 +50,12 @@ import (
 // Provenance lives in the frontmatter: content hash,
 // first/last seen, a hash history, and a snapshot of the
 // source Markdown as displayed, stored when the note is
-// first created, on citation capture, and when a changed
-// source is opened against an existing note (Paulo's
-// ruling, Dec 18, 2026). Version-freezing proper is B29
-// annotations' job.
+// first created, on passage-reference insertion (B41),
+// and when a changed source is opened against an existing
+// note (Paulo's ruling, Dec 18, 2026). Snapshot files are
+// read-only (0444), uppercase, extensionless (B41); the
+// pre-B41 notes/ store and snapshot-<hash>.md form are
+// not looked at.
 
 // noteSourceKind distinguishes web and file identities.
 type noteSourceKind int
@@ -73,21 +75,21 @@ type noteIdentity struct {
 	source string // final URL (no fragment) or absolute path
 }
 
-// notesRoot resolves the notes directory: the configured
-// override, else zogg/notes under the user's data
-// directory (~/.local/share on Linux).
+// notesRoot resolves the docnotes directory: the
+// configured override, else zogg/docnotes under the
+// user's data directory (~/.local/share on Linux).
 func notesRoot(cfg Config) string {
 	if cfg.NotesDir != "" {
 		return cfg.NotesDir
 	}
 	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
-		return filepath.Join(xdg, "zogg", "notes")
+		return filepath.Join(xdg, "zogg", "docnotes")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return ""
 	}
-	return filepath.Join(home, ".local", "share", "zogg", "notes")
+	return filepath.Join(home, ".local", "share", "zogg", "docnotes")
 }
 
 // notesEnabled reports whether notes work at all: the
@@ -240,9 +242,9 @@ func sanitiseNoteTitle(title string, id noteIdentity) string {
 	if name == "" {
 		name = "Untitled"
 	}
-	// A snapshot- prefix would make the scan mistake the
+	// A SNAPSHOT- prefix would make the scan mistake the
 	// note for a snapshot; keep the namespaces apart.
-	if strings.HasPrefix(strings.ToLower(name), "snapshot-") {
+	if strings.HasPrefix(strings.ToUpper(name), "SNAPSHOT-") {
 		name = "note-" + name
 	}
 	if runes := []rune(name); len(runes) > 100 {
@@ -252,22 +254,38 @@ func sanitiseNoteTitle(title string, id noteIdentity) string {
 }
 
 // isSnapshotFile reports whether a filename in a note
-// directory is a source snapshot, not the note itself.
+// directory is a source snapshot, not the note itself:
+// SNAPSHOT-<16 uppercase hex>, no extension (B41).
 func isSnapshotFile(name string) bool {
-	return strings.HasPrefix(strings.ToLower(name), "snapshot-") &&
-		strings.HasSuffix(strings.ToLower(name), ".md")
+	if len(name) != len("SNAPSHOT-")+16 ||
+		!strings.HasPrefix(name, "SNAPSHOT-") {
+		return false
+	}
+	for _, r := range name[len("SNAPSHOT-"):] {
+		if !(r >= '0' && r <= '9' || r >= 'A' && r <= 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // snapshotRelPath is the snapshot file for one source
-// version, relative to the notes root: inside the note's
-// own directory, snapshot-<hash>.md beside the note.
+// version, relative to the docnotes root: inside the
+// note's own directory, SNAPSHOT-<16 uppercase hex of
+// the full hash> beside the note, no extension (B41).
 func snapshotRelPath(dirRel, hash string) string {
 	short := strings.TrimPrefix(hash, "sha256:")
 	if len(short) > 16 {
 		short = short[:16]
 	}
-	return filepath.Join(dirRel, "snapshot-"+short+".md")
+	return filepath.Join(dirRel, "SNAPSHOT-"+strings.ToUpper(short))
 }
+
+// snapshotConverterVersion identifies the snapshot
+// Markdown form recorded in docnote metadata (B41), so
+// a converter change creates a new snapshot version on
+// recapture without breaking old references.
+const snapshotConverterVersion = "markdown-snapshot/1"
 
 // sourceContentHash hashes the source Markdown as
 // displayed (frontmatter already removed by the caller).
@@ -278,9 +296,10 @@ func sourceContentHash(body string) string {
 
 // hashEntry is one recorded source version.
 type hashEntry struct {
-	hash     string
-	seen     time.Time
-	snapshot string // relative to the notes root, "" if none
+	hash      string
+	seen      time.Time
+	snapshot  string // relative to the docnotes root, "" if none
+	converter string // snapshot Markdown form (B41)
 }
 
 // noteMeta is a note file's frontmatter.
@@ -377,6 +396,9 @@ func renderNoteFile(meta noteMeta, body string) string {
 			if h.snapshot != "" {
 				fmt.Fprintf(&b, "    snapshot: %s\n", yamlQuote(h.snapshot))
 			}
+			if h.converter != "" {
+				fmt.Fprintf(&b, "    converter: %s\n", yamlQuote(h.converter))
+			}
 		}
 	}
 	for _, line := range meta.extra {
@@ -427,6 +449,10 @@ func parseNoteFile(data string) (noteMeta, string) {
 			case strings.HasPrefix(trimmed, "snapshot:") && len(meta.history) > 0:
 				meta.history[len(meta.history)-1].snapshot =
 					yamlUnquote(strings.TrimPrefix(trimmed, "snapshot:"))
+				continue
+			case strings.HasPrefix(trimmed, "converter:") && len(meta.history) > 0:
+				meta.history[len(meta.history)-1].converter =
+					yamlUnquote(strings.TrimPrefix(trimmed, "converter:"))
 				continue
 			}
 			inHistory = false
@@ -552,8 +578,10 @@ func writeNoteFile(nd *noteDoc) error {
 
 // ensureSnapshot stores the source Markdown copy for the
 // note's current recorded hash if it is not already there,
-// and records it in the hash history. Returns the snapshot
-// path relative to the notes root.
+// and records it in the hash history. The file is created
+// read-only (0444, B41): a changed source writes a new
+// snapshot file, never overwrites. Returns the snapshot
+// path relative to the docnotes root.
 func ensureSnapshot(cfg Config, nd *noteDoc, sourceBody string) (string, error) {
 	hash := sourceContentHash(sourceBody)
 	rel := snapshotRelPath(nd.dirRel, hash)
@@ -570,14 +598,19 @@ func ensureSnapshot(cfg Config, nd *noteDoc, sourceBody string) (string, error) 
 			return "", err
 		}
 	}
+	// Read-only, also for a snapshot an earlier run left
+	// writable under the B41 name.
+	_ = os.Chmod(abs, 0o444)
 	for i := range nd.meta.history {
 		if nd.meta.history[i].hash == hash {
 			nd.meta.history[i].snapshot = rel
+			nd.meta.history[i].converter = snapshotConverterVersion
 			return rel, nil
 		}
 	}
 	nd.meta.history = append(nd.meta.history, hashEntry{
 		hash: hash, seen: time.Now(), snapshot: rel,
+		converter: snapshotConverterVersion,
 	})
 	return rel, nil
 }

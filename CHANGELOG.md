@@ -8,6 +8,49 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.13.0 — 2026-12-19
+
+- **B41 — Docnotes and passage references:** the B38
+  sidepanel note is the document's docnote, one per
+  document identity (final URL exactly, absolute path,
+  Joplin note ID), in both notes backends. Selecting a
+  passage and opening the panel (`m` or strip click)
+  leaves a pending reference, shown in the panel status;
+  on first inserted text or paste (Vim: first inserted
+  text, `o`/`O`/`p`/`P` included; motions and operators
+  never trigger) an own-line
+  `<snapshot-hash>#:~:text=[prefix-,]textStart[,textEnd][,-suffix]`
+  line inserts as its own paragraph and its own undo
+  step, replacing citation-blockquote capture. The
+  snapshot of the pinned version is ensured at insertion
+  into the docnote's content-addressed snapshot set
+  (full SHA-256 of the stored snapshot Markdown,
+  converter version in metadata; Joplin resources under
+  the Joplin backend). References render compactly as
+  `¶ opening words — breadcrumb`, resolve against the
+  snapshot by hash only through a rebuildable
+  hash-to-snapshot index across both backends (orphans
+  and copied references link; broken references render
+  dimmed with their reason), are walkable, and follow by
+  Enter or click: the live document only when its hash
+  still matches, otherwise the marked snapshot view with
+  the changed-source flag and a route to live;
+  same-document follows scroll and highlight without
+  reloading, the highlight persists until navigation,
+  and back restores the docnote cursor and panel state.
+  Matching is exact and case-sensitive over a plain-text
+  extraction of the snapshot with a span map into the
+  rendering; fragment generation percent-encodes
+  delimiters, caps snippets at whole words, and adds
+  prefix/suffix only until unique.
+- **Storage naming:** the default filesystem store is
+  `~/.local/share/zogg/docnotes/`; snapshot files are
+  `SNAPSHOT-<16 uppercase hex>`, no extension, created
+  read-only (0444). No migration: the old `notes/` store
+  and lowercase snapshot form are not looked at. Joplin
+  backend, config key names and the panel label are
+  unchanged.
+
 ## v2.12.2 — 2026-12-18
 
 - **Tab corner, again:** a closed tab's right wall at the

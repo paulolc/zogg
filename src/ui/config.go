@@ -180,9 +180,10 @@ type Config struct {
 	// "tooltip" (default), "pinned", or "endnotes".
 	Sidenotes string
 
-	// NotesDir is the root of the centralized notes store
-	// (design B38); empty selects zogg/notes under the
-	// user's data directory (~/.local/share/zogg/notes).
+	// NotesDir is the root of the centralized docnotes
+	// store (designs B38/B41); empty selects zogg/docnotes
+	// under the user's data directory
+	// (~/.local/share/zogg/docnotes).
 	NotesDir string
 
 	// NotesEditorKeys selects the notes editor binding

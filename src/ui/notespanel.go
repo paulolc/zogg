@@ -130,6 +130,10 @@ type notesPanel struct {
 	conflict      *joplinConflictState
 	conflictFocus int
 
+	// pendingRef is a body selection left pending for
+	// reference insertion on first write (design B41).
+	pendingRef *pendingDocRef
+
 	declined map[string]bool
 	// reattach is the orphaned note awaiting the reader's
 	// choice; reattachFocus is the dialog button index.
@@ -301,6 +305,7 @@ func (m *pagerModel) syncNotesForDocument() tea.Cmd {
 	np.reattach = nil
 	np.conflict = nil
 	np.explicitOpen = false
+	np.pendingRef = nil
 	np.backend = ""
 	np.joplinNoteID = ""
 	np.joplinUpdated = 0
@@ -393,7 +398,7 @@ func (m *pagerModel) flushNotes() tea.Cmd {
 // writeCurrentNote persists the editor content with
 // provenance: frontmatter title/source/times/hash, a
 // snapshot ensured for the version being written against
-// (first creation and citation capture reach here too),
+// (first creation reaches here too),
 // and the index regenerated.
 func (m *pagerModel) writeCurrentNote() {
 	np := &m.notes
@@ -437,7 +442,7 @@ func (m *pagerModel) scheduleNotesSave() tea.Cmd {
 
 // toggleNotesPanel is `m` in the body: open and focus,
 // collapse when open and unfocused, and — with a text
-// selection — citation capture into the opened panel.
+// selection — a pending passage reference (B41).
 func (m *pagerModel) toggleNotesPanel() tea.Cmd {
 	if !m.common.cfg.notesEnabled() {
 		return m.showStatusMessage(pagerStatusMessage{
@@ -463,15 +468,14 @@ func (m *pagerModel) toggleNotesPanel() tea.Cmd {
 	if np.sidebar.open && !np.sidebar.focused && !m.tsel.active {
 		return m.collapseNotesPanel()
 	}
-	var citation string
-	if m.tsel.active {
-		citation = m.selectedTextExpanded()
-	}
 	cmd := m.openNotesPanel()
-	if citation != "" {
-		save := m.captureCitation(citation)
-		m.clearTextSelection()
-		return tea.Batch(cmd, save)
+	if m.tsel.active {
+		// B41: the selection stays pending; the reference
+		// line inserts when writing first starts.
+		if !m.setPendingDocRef() {
+			return tea.Batch(cmd, m.showStatusMessage(pagerStatusMessage{
+				"Selection could not be located in the document text", true}))
+		}
 	}
 	return cmd
 }
@@ -509,6 +513,7 @@ func (m *pagerModel) openNotesPanel() tea.Cmd {
 // flushing the note and returning the width to the text.
 func (m *pagerModel) collapseNotesPanel() tea.Cmd {
 	np := &m.notes
+	np.pendingRef = nil
 	m.flushNotes()
 	reserved := m.notesReservedWidth()
 	np.sidebar.open = false
@@ -535,70 +540,92 @@ func (m *pagerModel) rerenderForNotes() tea.Cmd {
 	return m.renderCmd(body, nil, "", false)
 }
 
-// captureCitation appends a selection to the note as a
-// blockquote under the heading breadcrumb governing it,
-// cursor after it, snapshot ensured on the save it
-// schedules.
-func (m *pagerModel) captureCitation(text string) tea.Cmd {
-	np := &m.notes
-	np.ensureEditor()
-	var b strings.Builder
-	cur := np.editor.Value()
-	if strings.TrimSpace(cur) != "" {
-		if !strings.HasSuffix(cur, "\n") {
-			b.WriteString("\n")
-		}
-		b.WriteString("\n")
-	}
-	if crumb := m.selectionBreadcrumb(); crumb != "" {
-		b.WriteString("**" + crumb + "**\n\n")
-	}
-	for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
-		if strings.TrimSpace(line) == "" {
-			b.WriteString(">\n")
-		} else {
-			b.WriteString("> " + line + "\n")
-		}
-	}
-	b.WriteString("\n")
-	np.cursor = len(np.editorRunes())
-	np.selActive = false
-	if m.notesVimKeys() {
-		np.vimMode = vimInsert
-	}
-	return m.notesInsertText(b.String(), false)
+// pendingDocRef is a body selection awaiting reference
+// insertion (design B41): the generated reference, the
+// document it pins, and its opening words for the panel
+// status.
+type pendingDocRef struct {
+	ref        docRef
+	identity   noteIdentity
+	sourceBody string
+	opening    string
 }
 
-// selectionBreadcrumb is the heading chain governing the
-// selection's first line, ancestors first, joined as a
-// breadcrumb. Empty before the first heading.
-func (m *pagerModel) selectionBreadcrumb() string {
-	if !m.tsel.active {
-		return ""
+// setPendingDocRef maps the current body selection to a
+// passage reference against the current document version.
+// The selection stays painted; clearing it cancels.
+func (m *pagerModel) setPendingDocRef() bool {
+	np := &m.notes
+	if !m.tsel.active || !np.hasIdentity {
+		return false
 	}
-	start, _ := m.tsel.ordered()
-	cur := -1
-	for i, e := range m.toc {
-		if e.hidden {
-			continue
+	plain := extractPlainText(np.sourceBody)
+	start, end, ok := m.selectionPlainRange(plain)
+	if !ok {
+		return false
+	}
+	hash := strings.TrimPrefix(np.docHash, "sha256:")
+	ref := makeDocRef(hash, plain, start, end)
+	np.pendingRef = &pendingDocRef{
+		ref: ref, identity: np.identity,
+		sourceBody: np.sourceBody, opening: ref.openingWords(),
+	}
+	return true
+}
+
+// insertPendingDocRef inserts the pending reference as
+// its own paragraph at the cursor, as its own undo step,
+// ensuring the snapshot it pins. Called at the moment
+// writing first starts; the caller's own insertion then
+// proceeds after it.
+func (m *pagerModel) insertPendingDocRef() tea.Cmd {
+	np := &m.notes
+	pending := np.pendingRef
+	if pending == nil {
+		return nil
+	}
+	np.pendingRef = nil
+	// Ensure the pinned snapshot exists (B41): a file in
+	// the filesystem store, a resource on the Joplin save
+	// flushed below; either way the index is seeded so
+	// the reference resolves at once.
+	if np.backend != "joplin" && np.doc != nil {
+		_, _ = ensureSnapshot(m.common.cfg, np.doc, pending.sourceBody)
+	}
+	m.seedDocRefSnapshot(pending.ref.hash, pending.sourceBody,
+		pending.identity, np.title)
+	runes := np.editorRunes()
+	start, end := np.cursor, np.cursor
+	if np.selActive {
+		start, end = np.selectionRange()
+	}
+	before := string(runes[:start])
+	after := string(runes[end:])
+	var b strings.Builder
+	if before != "" && !strings.HasSuffix(before, "\n\n") {
+		if strings.HasSuffix(before, "\n") {
+			b.WriteString("\n")
+		} else {
+			b.WriteString("\n\n")
 		}
-		if e.line > start.line {
-			break
+	}
+	b.WriteString(pending.ref.raw)
+	b.WriteString("\n")
+	cursor := start + len([]rune(b.String()))
+	if after != "" && !strings.HasPrefix(after, "\n") {
+		b.WriteString("\n")
+	}
+	np.selActive = false
+	cmd := m.notesMutate(before+b.String()+after, cursor, false, 0)
+	m.clearTextSelection()
+	if np.backend == "joplin" {
+		// Flush now so the snapshot resource is ensured
+		// with the reference, not at the debounce.
+		if flush := m.flushNotes(); flush != nil {
+			return tea.Batch(cmd, flush)
 		}
-		cur = i
 	}
-	if cur < 0 {
-		return ""
-	}
-	chain := []string{m.toc[cur].text}
-	level := m.toc[cur].level
-	for i := cur - 1; i >= 0 && level > 1; i-- {
-		if m.toc[i].level < level {
-			chain = append([]string{m.toc[i].text}, chain...)
-			level = m.toc[i].level
-		}
-	}
-	return strings.Join(chain, " › ")
+	return cmd
 }
 
 // openNotesIndex is `M`: regenerate the index and open it
@@ -722,6 +749,12 @@ func (np *notesPanel) renderEditorLines(m *pagerModel) []string {
 	if value == "" {
 		return []string{"Notes…"}
 	}
+	if !np.sidebar.focused {
+		// Reading form (B41): reference lines render as
+		// their compact ¶ label; focusing shows the
+		// stored form for editing.
+		value = m.docRefDisplayText(value)
+	}
 	visual := notesVisualLines(value, inner)
 	lines := strings.Split(value, "\n")
 	lineStarts := make([]int, len(lines))
@@ -835,6 +868,9 @@ func (m pagerModel) notesStatusText() string {
 	if np.changed || noteChangedFlag(np.doc.meta) {
 		tail += " · source changed"
 	}
+	if np.pendingRef != nil {
+		tail += " · ¶ ref pending: " + np.pendingRef.opening + "…"
+	}
 	if m.notesVimKeys() {
 		switch np.vimMode {
 		case vimInsert:
@@ -904,7 +940,14 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 		np.dragBorder = true
 		return nil, true
 	}
-	// Inside: focus and place the cursor.
+	// Inside, unfocused, on a rendered reference line:
+	// follow it (B41). Anywhere else: focus and place
+	// the cursor.
+	if !np.sidebar.focused {
+		if ref, ok := m.docRefAtPanelRow(y - y0 - 1); ok {
+			return m.followDocRef(ref), true
+		}
+	}
 	np.sidebar.focused = true
 	np.ensureEditor()
 	np.syncEditorSize(m)
@@ -939,7 +982,12 @@ func (m *pagerModel) notesMouseRelease(x, y int) (tea.Cmd, bool) {
 				return m.showStatusMessage(pagerStatusMessage{
 					"No note for this document (piped input, or a note itself)", true}), true
 			}
-			return m.openNotesPanel(), true
+			cmd := m.openNotesPanel()
+			if m.tsel.active && !m.setPendingDocRef() {
+				return tea.Batch(cmd, m.showStatusMessage(pagerStatusMessage{
+					"Selection could not be located in the document text", true})), true
+			}
+			return cmd, true
 		}
 		return nil, true
 	}
