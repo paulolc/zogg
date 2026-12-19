@@ -8,6 +8,77 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.12.0 — 2026-12-18
+
+- **B33 — Navbar file explorer tab:** a third `EXPLORE`
+  box tab beside `HISTORY` and `TOC` (Tab cycles the
+  three), one virtual-explorer engine over providers.
+  Moving the selection previews the document in the body
+  after a short debounce without a history stop; Enter
+  commits it to history and focuses the body; Esc
+  abandons the preview and restores the previous
+  document. The filesystem provider starts at the
+  current document's directory (shell mode confined to
+  `shell_root` by canonical path), is a real directory
+  tree with the old flat listing kept as an
+  `All Markdown` collection, and shows directories plus
+  previewable files only by default (Markdown,
+  HTML/XHTML, text/code/config/data, images;
+  extensionless text sniffed), unsupported files hidden
+  behind a dimmed count and the `u` toggle. `/` filters
+  the current collection, `?` searches filenames
+  recursively, `s` cycles name/updated/size sorting
+  (remembered per provider), `.` toggles hidden entries
+  (gitignored dimmed when shown), `r` refreshes.
+  Symlinked directories are followed with cycle
+  detection; broken symlinks and unreadable directories
+  stay visible with an error badge. The navbar width is
+  drag-resizable and remembered across tabs. Extra
+  named roots via `explorer_roots`. Phase 1 is
+  navigation/read-only.
+- **B34 — Joplin TUI client:** when a Joplin Data API
+  token is configured (`joplin_api_url`, localhost by
+  default; `joplin_token_file` or `ZOGG_JOPLIN_TOKEN` —
+  never the token in the config file), EXPLORE gains a
+  `Joplin` root: `Notebooks` and `Tags` trees plus
+  `Recent`, `Todos`, `Search`, `Conflicts`, and
+  `Trash` collections, notes newest-updated first with
+  a title/created/updated sort toggle, todo/conflict/
+  trash/encryption/attachment badges, and notebook
+  context in virtual collections. `?` runs Joplin
+  query search; results carry notebook and snippet.
+  Note identity is `joplin://note/<id>` (collection is
+  context, kept in history/session); internal `:/<id>`
+  links open in zogg, embedded images render through
+  the sixel path, other attachments sit in an
+  expandable `Attachments` collection and in page info
+  (Enter downloads). Browsing is read-only; Joplin is
+  disabled in the anonymous shell account. Zogg talks
+  only to the Data API of a dedicated Joplin profile
+  running `joplin server start` as an external service
+  — no sync-folder writes, no profile database access.
+- **B34 — Joplin-backed zogg notes:** `notes_backend:
+  auto|filesystem|joplin` (default `auto`: configured
+  Joplin wins). New sidepanel notes are created in
+  Joplin's `Zogg/Notes` notebook (auto-created, tagged
+  `zogg-note`, `source_url` for web sources, hidden
+  metadata block with source identity/hash history/
+  snapshot reference; the editor shows only the user's
+  text). Lookup checks Joplin first, then an existing
+  filesystem note, which still opens locally; migration
+  is never automatic. Source snapshots are Markdown
+  resources on the note. Autosave is a debounced API
+  update with a local outbox when Joplin is unreachable
+  and a reload/overwrite/keep-both choice when the
+  note changed elsewhere — never a silent overwrite.
+  `M` opens EXPLORE at `Joplin/Notebooks/Zogg/Notes`
+  under the Joplin backend; explicit deletion
+  (Ctrl+Alt+D in the panel) moves the note to Joplin's
+  trash. Reading an ordinary Joplin note, the panel
+  creates a separate `Zogg/Notes` study note; on a zogg
+  note itself it edits that note directly, provenance
+  preserved.
+
 ## v2.11.0 — 2026-12-18
 
 - **B40 — Notes editor keybindings:** the notes editor
