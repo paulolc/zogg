@@ -79,8 +79,9 @@ func TestNavButtonsRightAligned299(t *testing.T) {
 	// Walk order between the buttons is unchanged.
 	m.histIdx = 1
 	m.tocOverride = tocOvrOpen
-	m.navTab = navTabHistory
-	m.navFocus = navFocusHistory
+	m.navTab = navTabExplore
+	m.navFocus = navFocusExplore
+	_ = m.setExploreSection(sectionHistory)
 	m.moveLink(dirLeft)
 	if m.navFocus != navFocusForward {
 		t.Fatalf("left from entries: focus=%v, want FORWARD", m.navFocus)
@@ -358,16 +359,19 @@ func TestPgUpPgDnNavbar299(t *testing.T) {
 	if m.tocSel != len(m.toc)-1 {
 		t.Errorf("PgDn clamp: tocSel = %d, want %d", m.tocSel, len(m.toc)-1)
 	}
-	// HISTORY tab pages the same way.
+	// HISTORY section pages the same way, by its content
+	// window (headers pinned, B37).
 	m.hist = make([]histEntry, 60)
 	for i := range m.hist {
 		m.hist[i] = histEntry{path: fmt.Sprintf("/tmp/%d.md", i)}
 	}
 	m.histIdx = 59
-	m.openHistoryTab()
+	_ = m.openHistoryTab()
 	sel := m.tocSel
+	page := m.exploreContentVisibleRows()
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyPgDown})
-	if m.tocSel != min(sel+rows, 59) || m.viewport.YOffset() != y {
+	if m.tocSel != min(sel+page, len(m.explore.rows)-1) ||
+		m.viewport.YOffset() != y {
 		t.Errorf("PgDn in HISTORY: tocSel = %d y = %d", m.tocSel, m.viewport.YOffset())
 	}
 	// In the body, PgDn still pages the body.

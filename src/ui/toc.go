@@ -149,6 +149,9 @@ const (
 	tocPressTab
 	// tocPressBorder drags the panel width (B33).
 	tocPressBorder
+	// tocPressRule is an accordion rule/blank row (B37):
+	// claimed, no-op — it does not dismiss the panel.
+	tocPressRule
 )
 
 // tocMinMargin resolves the panel's default-open threshold:
@@ -263,6 +266,9 @@ func (m *pagerModel) panelHeight() int {
 // too narrow for a box (under 5 cells) shows entries on every
 // row instead.
 func (m *pagerModel) tocVisibleRows() int {
+	if m.navTab == navTabExplore {
+		return max(1, m.exploreContentVisibleRows())
+	}
 	h := m.panelHeight()
 	if m.tocOpen() && m.tocPanelWidth() >= 5 {
 		h -= 5
@@ -326,6 +332,10 @@ func (m *pagerModel) tocEntryForLine(top int) int {
 
 // clampTocOffset keeps the panel's scroll offset in range.
 func (m *pagerModel) clampTocOffset() {
+	if m.navTab == navTabExplore {
+		m.clampExploreOffset()
+		return
+	}
 	if m.viewport.Height() <= 0 {
 		return
 	}
@@ -346,7 +356,7 @@ func (m *pagerModel) syncTocPanel() {
 		m.clampTocOffset()
 		return
 	}
-	if len(m.toc) == 0 || m.navTab == navTabHistory {
+	if len(m.toc) == 0 {
 		return
 	}
 	if cur := m.tocCurrent(); cur != m.tocCur {
@@ -428,13 +438,12 @@ func (m *pagerModel) toggleTocPanel() {
 		return
 	}
 	// `t` opens the navbar on the TOC tab (v2.9.5):
-	// closed, or open on HISTORY, it lands on TOC
-	// (headingless documents keep HISTORY, their only
-	// tab). `h` is the HISTORY counterpart.
+	// closed, or open on EXPLORE, it lands on TOC
+	// (headingless documents keep EXPLORE).
 	if len(m.toc) > 0 {
 		m.saveNavSelection()
 		m.navTab = navTabContents
-		if m.navFocus == navFocusHistory || m.navFocus == navFocusExplore {
+		if m.navFocus == navFocusExplore {
 			m.navFocus = navFocusContents
 			if !m.restoreNavSelection(navTabContents) {
 				idx := m.tocCursorEntry()
@@ -492,6 +501,16 @@ func (m *pagerModel) scrollTocPanel(delta int) {
 	m.clampTocOffset()
 }
 
+// panNavPanel pans the showing navbar panel horizontally
+// (B37): EXPLORE or TOC, per panel, no scrollbars.
+func (m *pagerModel) panNavPanel(delta int) {
+	if m.navTab == navTabExplore {
+		m.panExplorePanel(delta)
+		return
+	}
+	m.tocPan = max(0, m.tocPan+delta)
+}
+
 // moveTocSelection moves the link walk within the panel: down
 // and up move entry to entry (clamped at the ends), right
 // returns to the text without following, left goes nowhere —
@@ -547,14 +566,13 @@ func (m *pagerModel) restoreTocSelection() {
 	m.refreshContent()
 }
 
-// enterTocPanel moves the walk into the panel, remembering the
-// text selection current at this moment for the restoring
-// exits (v1.9.1). A collapsed panel expands to admit the walk —
-// in overlay mode where the margin cannot hold it. The
-// selection lands on the current visible section's entry (the
-// first entry when the view precedes every heading). The Left
-// key reaches entry only at the pan's left limit: panning has
-// priority (v1.9.3, superseding the v1.9.1 order).
+// enterTocPanel moves the walk into the panel, remembering
+// the text selection current at this moment for the
+// restoring exits (v1.9.1). The walk lands on the
+// last-used tab: EXPLORE (revealing the current document
+// in FILES/NOTES) or TOC's current section. The Left key
+// reaches entry only at the pan's left limit: panning has
+// priority (v1.9.3).
 func (m *pagerModel) enterTocPanel() {
 	if !m.navAvailable() {
 		return
@@ -562,38 +580,26 @@ func (m *pagerModel) enterTocPanel() {
 	if m.navTab == navTabExplore {
 		m.tocSavedSel = m.selIdx
 		m.selIdx = -1
-		// Leaving the body to the left lands on the
-		// current document, revealed in the tree
-		// (v2.12.2); async loads ride navCmd out of
-		// the walk entry points.
-		m.navCmd = tea.Batch(m.switchNavTab(navTabExplore),
-			m.revealCurrentInExplore())
+		section := m.explore.lastSection
+		if section == "" {
+			section = sectionFiles
+		}
+		cmd := m.switchNavTab(navTabExplore)
+		cmd = tea.Batch(cmd, m.setExploreSection(section))
+		m.selectExploreContext(section)
+		if section == sectionFiles || section == sectionNotes {
+			cmd = tea.Batch(cmd, m.revealCurrentInExplore())
+		}
+		m.navCmd = cmd
 		return
 	}
 	if len(m.toc) == 0 {
-		if len(m.hist) > 0 {
-			m.openHistoryTab()
-		} else {
-			m.tocSavedSel = m.selIdx
-			m.selIdx = -1
-			m.navCmd = tea.Batch(m.switchNavTab(navTabExplore),
-				m.revealCurrentInExplore())
-		}
-		return
-	}
-	if m.navTab == navTabHistory && len(m.hist) > 0 {
-		// HISTORY is the last-used tab: the walk enters
-		// it, on the current stop, whether the panel is
-		// open or collapsed to its strip (v2.9.5;
-		// v2.9.3 required it open, so body entry after
-		// collapsing HISTORY always landed on TOC).
 		m.tocSavedSel = m.selIdx
 		m.selIdx = -1
-		m.navFocus = navFocusHistory
-		m.tocOverride = tocOvrOpen
-		m.tocSel = len(m.hist) - 1 - m.histIdx
-		m.clampNavOffset()
-		m.refreshContent()
+		cmd := m.switchNavTab(navTabExplore)
+		cmd = tea.Batch(cmd, m.setExploreSection(sectionFiles),
+			m.revealCurrentInExplore())
+		m.navCmd = cmd
 		return
 	}
 	m.navTab = navTabContents
@@ -612,8 +618,6 @@ func (m *pagerModel) enterTocPanel() {
 	m.navSelValid[navTabContents] = true
 	m.tocFree = false
 	m.syncTocPanel()
-	// The text link's highlight comes off; the panel selection
-	// is painted at View time.
 	m.refreshContent()
 }
 
@@ -681,10 +685,79 @@ func (m *pagerModel) dismissTocPanel() {
 	}
 }
 
-// tocEntryAtRow maps a screen row to the panel entry shown on
-// it, or -1: the box's border rows and padding rows carry no
-// entry (v1.9.1).
+// navLayoutRow is one painted row of the EXPLORE
+// accordion between the tab junction and the bottom
+// border: a rule, a section header, a content row, or
+// blank fill inside the expanded section.
+type navLayoutRow struct {
+	kind string // rule|header|content|blank
+	row  int    // walk row index, header/content only
+}
+
+// exploreLayout maps the accordion's paint rows: headers
+// and rules pinned, the expanded section's content
+// scrolling in its window (B37). No top line over
+// BOOKMARKS — the tab junction is that line; a rule
+// stands before each later section title and after the
+// expanded title.
+func (m pagerModel) exploreLayout() []navLayoutRow {
+	area := max(0, m.panelHeight()-4)
+	var layout []navLayoutRow
+	sections := m.visibleSections()
+	// Walk rows by section.
+	headers := map[string]int{}
+	var content []int
+	for i, row := range m.explore.rows {
+		if row.kind == exploreSection {
+			headers[row.section] = i
+		} else {
+			content = append(content, i)
+		}
+	}
+	visible := m.exploreContentVisibleRows()
+	for i, sec := range sections {
+		if i > 0 {
+			layout = append(layout, navLayoutRow{kind: "rule", row: -1})
+		}
+		layout = append(layout, navLayoutRow{
+			kind: "header", row: headers[sec]})
+		if m.explore.section != sec {
+			continue
+		}
+		layout = append(layout, navLayoutRow{kind: "rule", row: -1})
+		shown := 0
+		for ci := m.tocOffset; ci < len(content) && shown < visible; ci++ {
+			layout = append(layout, navLayoutRow{
+				kind: "content", row: content[ci]})
+			shown++
+		}
+		for ; shown < visible; shown++ {
+			layout = append(layout, navLayoutRow{kind: "blank", row: -1})
+		}
+	}
+	for len(layout) < area {
+		layout = append(layout, navLayoutRow{kind: "blank", row: -1})
+	}
+	if len(layout) > area {
+		layout = layout[:area]
+	}
+	return layout
+}
+
+// tocEntryAtRow maps a screen row to the panel entry shown
+// on it, or -1: border/rule/blank rows carry no entry.
 func (m *pagerModel) tocEntryAtRow(y int) int {
+	if m.navTab == navTabExplore && m.tocPanelWidth() >= 5 {
+		layout := m.exploreLayout()
+		if y-3 < 0 || y-3 >= len(layout) {
+			return -1
+		}
+		lr := layout[y-3]
+		if lr.kind == "header" || lr.kind == "content" {
+			return lr.row
+		}
+		return -1
+	}
 	erow := y
 	if m.tocPanelWidth() >= 5 {
 		erow = y - 3 // the three box-tab rows (v2.9.3)
@@ -724,6 +797,8 @@ func (m *pagerModel) tocPressAt(x, y int) bool {
 			m.tocPress = tocPressBlank
 		case m.tocEntryAtRow(y) >= 0:
 			m.tocPress = tocPressEntry
+		case m.navTab == navTabExplore:
+			m.tocPress = tocPressRule
 		default:
 			m.tocPress = tocPressBlank
 		}
@@ -758,11 +833,6 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 	case tocPressEntry:
 		if y == row && x < m.tocPanelWidth() {
 			if idx := m.tocEntryAtRow(row); idx >= 0 {
-				if m.navTab == navTabHistory {
-					m.tocSel = idx
-					m.navFocus = navFocusHistory
-					return m.followNavSelection()
-				}
 				if m.navTab == navTabExplore {
 					m.navFocus = navFocusExplore
 					node := m.explore.rows[idx]
@@ -771,7 +841,12 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 					m.explore.lastClickNode = node.id
 					m.explore.lastClickAt = time.Now()
 					m.tocSel = idx
-					m.clampTocOffset()
+					m.clampExploreOffset()
+					if node.kind == exploreSection {
+						// A header click expands its
+						// section (or collapses it).
+						return m.loadExploreSelection(), true
+					}
 					if double {
 						return m.loadExploreSelection(), true
 					}
@@ -786,6 +861,8 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 				return m.followTocEntry(idx)
 			}
 		}
+		return nil, true
+	case tocPressRule:
 		return nil, true
 	case tocPressHandle:
 		// The `<` handle collapses the panel (v1.9.2), a
@@ -925,45 +1002,60 @@ func (m pagerModel) tocHandleCell(row, h, pw int) string {
 	return " "
 }
 
-// tocBoxRow renders one row of the open panel's box (v1.9.1):
-// the top and bottom borders, a padding row inside each, and
-// between them the entry rows — the left and right borders with
-// one cell of padding inside them, so entry text sits two cells
-// in from the panel's edge and the entry area is panel width − 4
-// cells wide. Rows past the last entry are blank — in overlay
-// mode they still cover the text beneath. On the vertically
-// middle row the right padding cell is the `<` collapse handle
-// (v1.9.3 — it sat on the border in v1.9.2), the counterpart of
-// the strip's `>`; it carries no box of its own.
+// tocBoxRow renders one row of the open panel's box: the
+// tab rows, then entries root-leftmost inside the borders
+// (B37 — no padding column), the accordion's pinned
+// headers/rules in EXPLORE, and the bottom border. The
+// `<` collapse handle rides the middle row's last inner
+// cell.
 func (m pagerModel) tocBoxRow(row, h, pw int) string {
 	if pw < 5 {
-		// Too narrow for a box: the entry text takes the row.
 		return "\x1b[0m" + m.navEntryText(row, pw) + "\x1b[0m"
 	}
 	inner := max(0, pw-2)
 	switch {
 	case row <= 2 && row < h-1:
-		// The HISTORY/TOC box tabs attached to the
-		// panel's top edge (v2.9.3): tab tops, labels,
-		// and the junction row that is the panel's top
-		// border. Entries start at row 3, as before.
 		return "\x1b[0m" + m.navTabBoxRow(row, pw) + "\x1b[0m"
 	case row == h-1:
 		return "\x1b[0m└" + strings.Repeat("─", inner) + "┘\x1b[0m"
-	case row == h-2:
-		return "\x1b[0m│" + strings.Repeat(" ", inner-1) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
-	default:
-		return "\x1b[0m│ " + m.navEntryText(row-3, max(0, pw-4)) + m.tocHandleCell(row, h, pw) + "│\x1b[0m"
 	}
+	entryRow := func(text string) string {
+		if row == h/2 {
+			// Handle in the last inner cell.
+			text = cellSlice(text, 0, max(0, inner-1))
+			pad := max(0, inner-1-runewidth.StringWidth(
+				buildPlainMap(text).plain))
+			return "\x1b[0m│" + text + strings.Repeat(" ", pad) +
+				m.tocHandleCell(row, h, pw) + "│\x1b[0m"
+		}
+		return "\x1b[0m│" + text + "│\x1b[0m"
+	}
+	if m.navTab == navTabExplore {
+		layout := m.exploreLayout()
+		if row-3 < 0 || row-3 >= len(layout) {
+			return entryRow(strings.Repeat(" ", inner))
+		}
+		lr := layout[row-3]
+		switch lr.kind {
+		case "rule":
+			return "\x1b[0m├" + strings.Repeat("─", inner) + "┤\x1b[0m"
+		case "header", "content":
+			return entryRow(m.exploreEntryText(lr.row, inner))
+		default:
+			return entryRow(strings.Repeat(" ", inner))
+		}
+	}
+	if row == h-2 {
+		return entryRow(strings.Repeat(" ", inner))
+	}
+	return entryRow(m.tocEntryText(row-3, inner))
 }
 
-// tocEntryText renders one entry row's text at the given width:
-// the entry indented by level, truncated plainly at the edge
-// and padded to the width. The entry the walk is on is inverse
-// video, as a selected link is, and that mark wins outright;
-// the current section's entry is underlined; the entry under
-// the mouse is bold — bold plus underline on the current
-// section (v2.1.0).
+// tocEntryText renders one TOC entry row: root headings
+// leftmost, indented by level below root, folded sections
+// marked `-`, long rows truncating and panning (B37).
+// Walk inverse over the row; current underlined and hover
+// bold over the heading text only.
 func (m pagerModel) tocEntryText(erow, w int) string {
 	idx := m.tocOffset + erow
 	if idx < 0 || idx >= len(m.toc) {
@@ -971,35 +1063,34 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 	}
 	e := m.toc[idx]
 	indent := min((e.level-1)*2, w)
-	// Folded sections carry a minus left of the title,
-	// minus only and only when folded (design B2); the two
-	// cells are reserved for every entry so titles align.
-	mark := "  "
+	mark := ""
 	if e.folded {
 		mark = "- "
 	}
-	text := cellSlice(e.text, 0, max(0, w-indent-2))
-	pad := w - indent - 2 - runewidth.StringWidth(text)
-	plain := strings.Repeat(" ", indent) + mark + text + strings.Repeat(" ", pad)
+	prefix := strings.Repeat(" ", indent) + mark
+	full := prefix + e.text
+	plain := panelPanSlice(full, m.tocPan, w)
 	hovered := idx == m.tocHover
+	style := ""
 	switch {
 	case idx == m.tocSel:
-		// Inverse wins outright (v2.1.0): no underline or
-		// bold inside it, current and hovered or not.
 		return revVideoOn + plain + revVideoOff
+	case idx == m.tocCurrent() && hovered:
+		style = tocCurrentHoverOn
 	case idx == m.tocCurrent():
-		// The underline spans the entry text only
-		// (v2.1.1): indent and padding stay plain.
-		if hovered {
-			return strings.Repeat(" ", indent) + mark + tocCurrentHoverOn + text + tocStyleOff + strings.Repeat(" ", pad)
-		}
-		return strings.Repeat(" ", indent) + mark + tocCurrentStyleOn + text + tocStyleOff + strings.Repeat(" ", pad)
+		style = tocCurrentStyleOn
+	case hovered:
+		style = tocHoverStyleOn
 	default:
-		if hovered {
-			return strings.Repeat(" ", indent) + mark + tocHoverStyleOn + text + tocStyleOff + strings.Repeat(" ", pad)
-		}
 		return plain
 	}
+	if m.tocPan > 0 {
+		return style + plain + tocStyleOff
+	}
+	text := cellSlice(e.text, 0, max(0, w-runewidth.StringWidth(prefix)))
+	pad := max(0, w-runewidth.StringWidth(prefix)-runewidth.StringWidth(text))
+	return prefix + style + text + tocStyleOff +
+		strings.Repeat(" ", pad)
 }
 
 // tocStripRow renders one row of the collapsed panel

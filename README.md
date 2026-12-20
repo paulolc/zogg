@@ -46,14 +46,23 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   sessions and restored on reopening by any route; an
   explicit `#anchor` target overrides it.
 - A table-of-contents side panel tracks the visible section and is
-  itself walkable; it carries HISTORY, EXPLORE and TOC box tabs
-  in that order attached to its top edge (`h` opens it on
-  HISTORY, `e` on EXPLORE, `t` on TOC, Tab cycles the three,
-  and entering from the body lands on the last-used tab — the
-  tabs themselves are not walk stops, the unselected tab is
-  dim, and each tab's shortcut letter (h/e/t) is underlined; collapsed, the panel is a vertical line with
-  a `>` handle — entries
-  newest first with the current stop marked) and a walkable
+  itself walkable; it carries EXPLORE and TOC box tabs attached
+  to its top edge (`e` opens EXPLORE at its last-used section,
+  `B` at BOOKMARKS, `h` at HISTORY, `t` on TOC, Tab cycles the
+  two, and entering from the body lands on the last-used tab —
+  the tabs themselves are not walk stops, the unselected tab is
+  dim, and each tab's shortcut letter (e/t) is underlined;
+  collapsed, the panel is a vertical line with a `>` handle).
+  EXPLORE is an accordion of BOOKMARKS, FILES, NOTES (Joplin)
+  and HISTORY sections, one expanded at a time, titles boxed
+  between rules with no top line over BOOKMARKS, headers pinned
+  while the expanded section scrolls; root elements sit in the
+  leftmost column, glyphs are single-width text (`▸`/`▾`, `·`,
+  `●` current, `★` bookmarked, `↗` web). All panels (EXPLORE,
+  TOC, docnote) scroll vertically and horizontally with no
+  scrollbars: wheel over the panel, Shift+wheel / horizontal
+  wheel / `Alt+←`/`Alt+→` pan. `/` is find in the expanded
+  section and `?` is help, everywhere. Walkable
   `< BACK` / `FORWARD >` buttons on their own row at the
   top-left edge, above the navbar (not on the breadcrumb bar),
   one blank cell between them, FORWARD's text right-aligned
@@ -122,16 +131,37 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   `index.md` (newest-updated first, source-missing marked).
   Pinned sidenotes fall back to tooltips while the panel is
   open.
+- Bookmarks (B37): `Ctrl+B` bookmarks the current document
+  (final URL incl. query, absolute path, or `joplin://note/<id>`;
+  heading fragment kept, default title `Document › Heading`)
+  through an add/edit dialog with a folder picker (last-used
+  folder default, new folder inline, Remove when editing); `★`
+  marks a bookmarked document in the status bar and in
+  HISTORY/FILES/NOTES rows, and `Ctrl+B` on a selected row
+  bookmarks it. Stored as one Markdown file,
+  `~/.local/share/zogg/bookmarks.md` (`bookmarks_file` config):
+  folders are nested headings, bookmarks `- [Title](destination)`,
+  unrecognised lines preserved verbatim, external edits picked
+  up on open/`r`. The same document may live in several folders,
+  never twice in one. In BOOKMARKS: `n` new folder, `F2` rename
+  (also edits a bookmark's destination), `Del` delete with
+  confirmation, `Ctrl+X`/`Ctrl+V` cut/paste, `Alt+↑`/`Alt+↓`
+  reorder, `s` cycles manual/title/recently-added. Broken
+  bookmarks stay visible with a `⚠` badge. Hidden, with no
+  `Ctrl+B` or star, in the anonymous shell.
 - EXPLORE tab: a virtual explorer over the filesystem (directory
   tree from the current document's directory, previewable
   files only by default with unsupported
-  hidden behind a count/`u` toggle, `/` filter, `?` recursive
-  filename search, `s` sort, `.` hidden) and, when a Joplin Data
+  hidden behind a count/`u` toggle, `/` recursive find under the
+  current directory, `s` sort, `.` hidden) and, when a Joplin Data
   API token is configured (`joplin_api_url` + `joplin_token_file`
   or `ZOGG_JOPLIN_TOKEN`, dedicated Joplin profile service,
-  disabled in the anonymous shell), over Joplin: Notebooks/Tags
-  trees, Recent/Todos/Search/Conflicts/Trash collections, `?`
-  Joplin query search, internal `:/<id>` links, attachments.
+  disabled in the anonymous shell), over Joplin in the NOTES
+  section: Notebooks/Tags trees, Recent/Todos/Search/Conflicts/
+  Trash collections, `/` Joplin query find, internal `:/<id>`
+  links, attachments. HISTORY is newest first, current marked,
+  forward dimmed; `/` finds over titles/URLs there and over
+  title/URL/folder path (breadcrumb results) in BOOKMARKS.
   Walking entries loads nothing; Enter on a document loads it
   and focuses the body, Enter on a directory/notebook/collection
   expands or collapses it in place (`l`/`h` walk the tree),

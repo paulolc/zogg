@@ -425,15 +425,14 @@ func TestBreadcrumbClickJumps(t *testing.T) {
 
 func TestNavbarTitleAndMarks(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
-	// Box tabs attached to the panel top (v2.9.3, design
-	// B30): left-aligned HISTORY/TOC boxes, labels on
-	// row 1 starting at cell 2, entries beneath.
+	// Box tabs attached to the panel top (v2.9.3; B37
+	// EXPLORE|TOC): labels on row 1 starting at cell 2.
 	line := strings.Split(m.View(), "\n")[1]
 	plainLine := plainOf(line)
-	if idx := len([]rune(plainLine[:strings.Index(plainLine, "HISTORY")])); idx != 2 {
+	if idx := len([]rune(plainLine[:strings.Index(plainLine, "EXPLORE")])); idx != 2 {
 		t.Errorf("tabs start at cell %d, want 2 (left-aligned): %q", idx, plainLine)
 	}
-	if !strings.HasPrefix(plainLine, "│ HISTORY │ EXPLORE │ TOC │") {
+	if !strings.HasPrefix(plainLine, "│ EXPLORE │ TOC │") {
 		t.Errorf("tab row missing: %q", plainLine)
 	}
 	if strings.Contains(tocTitleStyleOn, "38;") ||
@@ -442,7 +441,7 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 	}
 	// Collapsed strip has no title.
 	n := renderTocPager(t, tocBody, 100, 24)
-	if strings.Contains(plainOf(n.View()), "HISTORY") {
+	if strings.Contains(plainOf(n.View()), "EXPLORE") {
 		t.Error("tabs show in the collapsed strip")
 	}
 	// Clicking the tab row does not collapse the panel.
@@ -473,8 +472,8 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 		strings.Contains(got, "\x1b[1m") {
 		t.Errorf("current entry = %q, want underline over text only", got)
 	}
-	if plainOf(got) != strings.Repeat(" ", (s.toc[cur].level-1)*2+2)+curText+
-		strings.Repeat(" ", w-(s.toc[cur].level-1)*2-2-len(curText)) {
+	if plainOf(got) != strings.Repeat(" ", (s.toc[cur].level-1)*2)+curText+
+		strings.Repeat(" ", w-(s.toc[cur].level-1)*2-len(curText)) {
 		t.Errorf("current entry plain = %q", plainOf(got))
 	}
 	// Hover over current: bold in the default terminal colour plus underline, text only.
@@ -563,7 +562,7 @@ func TestBreadcrumbBlankRow(t *testing.T) {
 		!strings.Contains(string([]rune(got)[m.tocPanelWidth():]), "╭─") {
 		t.Errorf("blank row = %q, want panel top border + corner arm", got)
 	}
-	if got := plainOf(lines[2]); !strings.HasPrefix(got, "│ HISTORY │ EXPLORE │ TOC │") {
+	if got := plainOf(lines[2]); !strings.HasPrefix(got, "│ EXPLORE │ TOC │") {
 		t.Errorf("row 2 = %q, want the box-tab labels beside the first text row", got)
 	}
 	// Panel geometry: full v2.1.0 height, bottom border on

@@ -31,7 +31,7 @@ var (
 	// Version as provided by goreleaser; the source default identifies a
 	// build from source as zogg 2.9.9 (semantic versioning — release
 	// tooling may override this via ldflags).
-	Version = "2.13.4"
+	Version = "2.14.0"
 	// CommitSHA as provided by goreleaser.
 	CommitSHA = ""
 
@@ -73,6 +73,7 @@ var (
 	shellRenderers   bool
 	shellAnonymous   bool
 	notesDir         string
+	bookmarksFile    string
 	notesEditorKeys  string
 	notesBackend     string
 	joplinAPIURL     string
@@ -240,6 +241,7 @@ func validateOptions(cmd *cobra.Command) error {
 	shellRenderers = viper.GetBool("shell_renderers")
 	shellAnonymous = viper.GetBool("shell_anonymous")
 	notesDir = viper.GetString("notes_dir")
+	bookmarksFile = viper.GetString("bookmarks_file")
 	notesEditorKeys = viper.GetString("notes_editor_keys")
 	notesBackend = viper.GetString("notes_backend")
 	joplinAPIURL = viper.GetString("joplin_api_url")
@@ -550,6 +552,7 @@ func runTUI(path string, content string) error {
 	cfg.ShowImages = showImages
 	cfg.Sidenotes = sidenotesMode
 	cfg.NotesDir = notesDir
+	cfg.BookmarksFile = bookmarksFile
 	cfg.NotesEditorKeys = notesEditorKeys
 	cfg.NotesBackend = notesBackend
 	cfg.JoplinAPIURL = joplinAPIURL

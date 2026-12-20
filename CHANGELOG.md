@@ -8,6 +8,73 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.14.0 — 2026-12-20
+
+- B37 Bookmarks + accordion navigation (design approved
+  Dec 20, 2026): the navbar is EXPLORE | TOC; EXPLORE is
+  an accordion of BOOKMARKS, FILES, NOTES (Joplin
+  collections) and HISTORY sections in that order, one
+  expanded at a time, section titles boxed between rules
+  with no top line over BOOKMARKS, headers pinned while
+  the expanded section scrolls between the rules, root
+  elements in the leftmost column, single-width glyphs
+  (`▸`/`▾` sections and folders, `·` leaf, `●` current,
+  `★` bookmarked, `↗` web, `✎` has-docnote, `…` cut
+  row). `B` opens EXPLORE at BOOKMARKS, `h` at HISTORY,
+  `e` at the last-used section, `t` TOC, Tab cycles the
+  two tabs; `j`/`k` walk crosses headers.
+- Bookmarks are document identity + user title: final
+  URL incl. query, absolute file path, or
+  `joplin://note/<id>`, heading-anchor fragment kept
+  (default title `Document › Heading`), no snapshot or
+  passage reference. `Ctrl+B` in the body opens the
+  add/edit dialog (title prefilled, folder picker
+  defaulting to the last-used folder, new folder inline,
+  Remove when editing); `★` in the status bar when the
+  current document is bookmarked; `Ctrl+B` on a selected
+  HISTORY/FILES/NOTES entry bookmarks it; in text
+  contexts `Ctrl+B` stays cursor-left and the navbar
+  page-up alias is dropped (PgUp remains). The same
+  document may live in several folders, never twice in
+  one (re-adding edits); page-title changes never
+  auto-rename. Folders nest (empty kept, root bookmarks
+  allowed, sibling names unique case-insensitively);
+  `n` new folder, `F2` rename and edit destination,
+  `Del` delete with confirmation (non-empty folder
+  states its count), `Ctrl+X`/`Ctrl+V` cut/paste move,
+  `Alt+↑`/`Alt+↓` reorder, `s` cycles
+  manual/title/recently-added (remembered), folders
+  above bookmarks. Broken bookmarks stay visible with a
+  `⚠` badge; no auto-reattach.
+- Storage is one Markdown file,
+  `~/.local/share/zogg/bookmarks.md` (`bookmarks_file`
+  config): folders as nested headings, bookmarks
+  `- [Title](destination)`, external edits picked up on
+  open/`r`, unrecognised lines preserved verbatim on
+  rewrite; no Joplin backend, no browser import — the
+  file is the export. The anonymous shell hides
+  BOOKMARKS and NOTES, with no `Ctrl+B` and no star;
+  HISTORY and confined FILES remain.
+- `/` is find and `?` is help everywhere (the old
+  EXPLORE filter/`?`-search split is retired; `S` site
+  search remains): `/` searches the expanded section —
+  BOOKMARKS across all folders over title, URL/path and
+  folder path with breadcrumb results, FILES recursively
+  under the current directory (current-directory matches
+  first, relative paths), NOTES by Joplin query, HISTORY
+  over titles/URLs — live results, Enter loads, Esc
+  clears and restores tree and selection.
+- All panels (EXPLORE, TOC, docnote sidepanel) scroll
+  vertically and horizontally with no scrollbars and no
+  edge indicators beyond `…`: vertical by walk and wheel
+  over the panel, horizontal by Shift+wheel, horizontal
+  wheel, and `Alt+←`/`Alt+→` with panel focus; pan is
+  per panel and resets on section change; long rows
+  truncate and pan, never wrap.
+- Backlog registrations riding this release: B44 PDF
+  support and B45 EPUB support (registered Dec 20, 2026,
+  undesigned).
+
 ## v2.13.4 — 2026-12-19
 
 - Eight quirks (patch queue, Paulo's readings): the

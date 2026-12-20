@@ -94,6 +94,9 @@ type sessionState struct {
 	NavWidth   int    `json:"navWidth,omitempty"`
 	SortFiles  string `json:"sortFiles,omitempty"`
 	SortJoplin string `json:"sortJoplin,omitempty"`
+	// Bookmarks sort and last-used folder (B37).
+	SortBookmarks      string `json:"sortBookmarks,omitempty"`
+	LastBookmarkFolder string `json:"lastBookmarkFolder,omitempty"`
 }
 
 const sessionVersion = 1
@@ -186,12 +189,14 @@ func (m *pagerModel) saveSession() {
 	// not overwrite what the reader chose for noted ones.
 	collapsed := !m.notes.rememberedOpen
 	s := sessionState{Version: sessionVersion, Index: m.histIdx,
-		OpenHistory:    m.common.openHistory,
-		Scroll:         m.common.scrollPositions,
-		NotesCollapsed: &collapsed,
-		NavWidth:       m.navWidth,
-		SortFiles:      m.explore.sortFiles,
-		SortJoplin:     m.explore.sortJoplin}
+		OpenHistory:        m.common.openHistory,
+		Scroll:             m.common.scrollPositions,
+		NotesCollapsed:     &collapsed,
+		NavWidth:           m.navWidth,
+		SortFiles:          m.explore.sortFiles,
+		SortJoplin:         m.explore.sortJoplin,
+		SortBookmarks:      m.explore.sortBookmarks,
+		LastBookmarkFolder: m.explore.lastBookmarkFolder}
 	if m.notes.sidebar.manualWidth {
 		s.NotesWidth = m.notes.sidebar.width
 		s.NotesWidthManual = true
@@ -339,18 +344,19 @@ func loadNotesPanelState(cfg Config) (width int, manual, collapsed bool) {
 }
 
 // loadNavState reads navbar width and explorer sorts.
-func loadNavState(cfg Config) (width int, sortFiles, sortJoplin string) {
-	sortFiles, sortJoplin = "name", "updated"
+func loadNavState(cfg Config) (width int, sortFiles, sortJoplin,
+	sortBookmarks, lastBookmarkFolder string) {
+	sortFiles, sortJoplin, sortBookmarks = "name", "updated", "manual"
 	if cfg.sessionPersistence() == "memory" || cfg.StateFile == "" {
-		return width, sortFiles, sortJoplin
+		return width, sortFiles, sortJoplin, sortBookmarks, lastBookmarkFolder
 	}
 	data, err := os.ReadFile(cfg.StateFile)
 	if err != nil {
-		return width, sortFiles, sortJoplin
+		return width, sortFiles, sortJoplin, sortBookmarks, lastBookmarkFolder
 	}
 	var s sessionState
 	if err := json.Unmarshal(data, &s); err != nil {
-		return width, sortFiles, sortJoplin
+		return width, sortFiles, sortJoplin, sortBookmarks, lastBookmarkFolder
 	}
 	if s.SortFiles != "" {
 		sortFiles = s.SortFiles
@@ -358,7 +364,11 @@ func loadNavState(cfg Config) (width int, sortFiles, sortJoplin string) {
 	if s.SortJoplin != "" {
 		sortJoplin = s.SortJoplin
 	}
-	return s.NavWidth, sortFiles, sortJoplin
+	if s.SortBookmarks != "" {
+		sortBookmarks = s.SortBookmarks
+	}
+	return s.NavWidth, sortFiles, sortJoplin, sortBookmarks,
+		s.LastBookmarkFolder
 }
 
 // loadScrollPositions reads the per-document scroll

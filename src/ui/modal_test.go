@@ -356,29 +356,29 @@ func TestExitDialogBothModes(t *testing.T) {
 	}
 }
 
-func TestExitDialogEscFilterFirst(t *testing.T) {
+func TestExitDialogEscFindFirst(t *testing.T) {
 	m := exitFixture(t, false)
 	// Startup lands in EXPLORE (v2.12.1). While its
-	// filter input is open, Esc cancels the input first.
+	// find input is open, Esc cancels the find first
+	// (B37: `/` is find everywhere).
 	if m.pager.navFocus != navFocusExplore {
 		t.Fatalf("startup focus = %v, want EXPLORE", m.pager.navFocus)
 	}
-	m.pager.explore.inputMode = exploreInputFilter
-	m.pager.explore.input = "x"
-	m.pager.explore.filter = "x"
+	m.pager.explore.find = &exploreFindState{
+		section: m.pager.explore.section, query: "x", cursor: 1}
 	m2, _ := m.Update(kEsc)
 	m = m2.(model)
 	if m.exitDlg {
-		t.Error("Esc while filtering opened the exit dialog")
+		t.Error("Esc while finding opened the exit dialog")
 	}
-	if m.pager.explore.inputMode != exploreInputNone || m.pager.explore.filter != "" {
-		t.Error("Esc while filtering did not clear the filter")
+	if m.pager.explore.find != nil {
+		t.Error("Esc while finding did not clear the find")
 	}
 	// A second Esc leaves the navbar for the body; no dialog.
 	m2, _ = m.Update(kEsc)
 	m = m2.(model)
 	if m.exitDlg || m.pager.navFocus != navFocusBody {
-		t.Error("Esc after filter clear opened the dialog or stayed in navbar")
+		t.Error("Esc after find clear opened the dialog or stayed in navbar")
 	}
 }
 

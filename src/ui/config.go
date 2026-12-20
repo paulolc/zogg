@@ -233,6 +233,11 @@ type Config struct {
 	// file when possible.
 	JoplinStateDir string
 
+	// BookmarksFile is the bookmarks Markdown file (design
+	// B37); empty selects zogg/bookmarks.md under the user
+	// data directory (~/.local/share/zogg/bookmarks.md).
+	BookmarksFile string
+
 	// ExplorerRoots are additional named filesystem roots
 	// for EXPLORE (design B33), name -> path. The current
 	// document directory (or shell root) is always first.

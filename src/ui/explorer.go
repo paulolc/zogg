@@ -10,17 +10,18 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// EXPLORE tab (designs B33+B34, v2.12.0): one virtual
-// explorer engine over two providers — the filesystem and
-// Joplin. Navbar semantics are one for all tabs
-// (v2.12.1, superseding the B33 preview-on-selection-move
-// model): the cursor walks entries without loading
-// anything into the body; Enter on a document loads it
-// and focuses the body, Enter on a directory/notebook/
-// collection expands or collapses it in place; Right
-// leaves the navbar for the body, Left walks toward the
-// BACK/FORWARD buttons. l/h keep the tree walk
-// (expand/child, collapse/parent).
+// EXPLORE tab (designs B33+B34, v2.12.0; accordion
+// B37, v2.14.0): one virtual explorer engine over the
+// BOOKMARKS, FILES, NOTES (Joplin) and HISTORY accordion
+// sections, one expanded at a time. Navbar semantics are
+// one for all tabs (v2.12.1): the cursor walks entries
+// without loading anything into the body; Enter on a
+// document loads it and focuses the body, Enter on a
+// section header/directory/notebook/collection expands
+// or collapses it in place; Right leaves the navbar for
+// the body, Left walks toward the BACK/FORWARD buttons.
+// l/h keep the tree walk (expand/child, collapse/parent).
+// `/` finds in the expanded section; `?` is help.
 
 type exploreKind int
 
@@ -34,6 +35,10 @@ const (
 	exploreNote
 	exploreAttachment
 	exploreInfo // non-openable row (counts, errors, empty)
+	exploreSection
+	exploreBookmarkFolder
+	exploreBookmark
+	exploreHistory
 )
 
 type exploreNode struct {
@@ -49,6 +54,15 @@ type exploreNode struct {
 	parent   *exploreNode
 	children []*exploreNode
 	depth    int
+
+	// Accordion section (B37): bookmarks|files|notes|history.
+	section string
+	// dest is a bookmark/history document identity.
+	dest string
+	// histIdx is a HISTORY row's history index.
+	histIdx int
+	// bm is a BOOKMARKS row's store item.
+	bm *bmItem
 
 	expandable bool
 	expanded   bool
@@ -83,7 +97,8 @@ type exploreNode struct {
 
 func (n *exploreNode) isDocument() bool {
 	switch n.kind {
-	case exploreFile, exploreNote, exploreAttachment:
+	case exploreFile, exploreNote, exploreAttachment,
+		exploreBookmark, exploreHistory:
 		return !n.broken
 	}
 	return false
@@ -97,26 +112,50 @@ func (n *exploreNode) documentPath() string {
 		return joplinNoteURI(n.joplinID)
 	case exploreAttachment:
 		return "joplin://resource/" + n.joplinID
+	case exploreBookmark, exploreHistory:
+		base, _ := splitFragment(n.dest)
+		return base
 	}
 	return ""
 }
 
-type exploreInputMode int
-
-const (
-	exploreInputNone exploreInputMode = iota
-	exploreInputFilter
-	exploreInputSearch
-)
+// exploreFindState is the `/` find input over the
+// expanded section (B37): live results replace the
+// section's rows; Esc restores the saved walk.
+type exploreFindState struct {
+	section string
+	query   string
+	cursor  int // rune cursor in query
+	gen     int
+	// scope is the FILES search root (current directory).
+	scope string
+	// saved walk, restored on Esc.
+	savedSelID string
+	savedSel   int
+	savedOff   int
+	results    []*exploreNode
+	searching  bool
+}
 
 type explorerState struct {
 	roots []*exploreNode
 	rows  []*exploreNode
 	byID  map[string]*exploreNode
 
-	inputMode exploreInputMode
-	input     string
-	filter    string
+	find *exploreFindState
+
+	// Accordion state (B37): the expanded section (""
+	// for none) and the last-used section `e` returns to.
+	section     string
+	lastSection string
+	// pan is the panel's horizontal pan offset in cells.
+	pan int
+
+	bookmarks          *bookmarkStore
+	bmExpanded         map[string]bool
+	sortBookmarks      string // manual|title|recent
+	lastBookmarkFolder string
+	cutBM              *bmItem
 
 	sortFiles  string // name|updated|size
 	sortJoplin string // updated|title|created
@@ -145,10 +184,14 @@ type exploreChildrenMsg struct {
 
 type exploreSearchMsg struct {
 	provider string
+	section  string
 	query    string
+	gen      int
 	children []*exploreNode
 	err      error
 }
+
+type exploreFindTickMsg struct{ gen int }
 
 type exploreDownloadMsg struct {
 	name string
@@ -175,8 +218,13 @@ func (m *pagerModel) ensureExplorer() tea.Cmd {
 	m.explore.byID = map[string]*exploreNode{}
 
 	start := m.explorerStartDir()
+	if m.explore.section == "" && m.explore.lastSection == "" {
+		m.explore.section = sectionFiles
+		m.explore.lastSection = sectionFiles
+	}
 	files := &exploreNode{
-		id: "files:" + start, provider: "files", kind: exploreRoot,
+		id: "files:" + start, provider: "files", section: sectionFiles,
+		kind:  exploreRoot,
 		label: "Files", detail: start, path: start, rootPath: start,
 		expandable: true, expanded: true,
 	}
@@ -197,7 +245,8 @@ func (m *pagerModel) ensureExplorer() tea.Cmd {
 			continue
 		}
 		m.explore.roots = append(m.explore.roots, &exploreNode{
-			id: "files:" + path, provider: "files", kind: exploreRoot,
+			id: "files:" + path, provider: "files", section: sectionFiles,
+			kind:  exploreRoot,
 			label: name, detail: path, path: path, rootPath: path,
 			expandable: true,
 		})
@@ -205,7 +254,8 @@ func (m *pagerModel) ensureExplorer() tea.Cmd {
 
 	if joplinConfigured(cfg) {
 		joplin := &exploreNode{
-			id: "joplin:", provider: "joplin", kind: exploreRoot,
+			id: "joplin:", provider: "joplin", section: sectionNotes,
+			kind:  exploreRoot,
 			label: "Joplin", expandable: true, expanded: true,
 		}
 		for _, c := range []struct{ id, label string }{
@@ -218,9 +268,10 @@ func (m *pagerModel) ensureExplorer() tea.Cmd {
 			{"joplin:trash", "Trash"},
 		} {
 			child := &exploreNode{
-				id: c.id, provider: "joplin", kind: exploreCollection,
+				id: c.id, provider: "joplin", section: sectionNotes,
+				kind:  exploreCollection,
 				label: c.label, context: "Joplin/" + c.label,
-				expandable: true, parent: joplin, depth: 1,
+				expandable: true, parent: joplin, depth: 0,
 			}
 			joplin.children = append(joplin.children, child)
 		}
@@ -248,43 +299,84 @@ func (m *pagerModel) explorerStartDir() string {
 	return "."
 }
 
-// rebuildExploreRows flattens the visible tree, applying
-// the title filter (ancestors of matches are kept).
+// rebuildExploreRows flattens the accordion walk: every
+// visible section's header, plus the expanded section's
+// rows (or its `/` find results). Headers are walk rows;
+// content rows scroll beneath them.
 func (m *pagerModel) rebuildExploreRows() {
+	if m.explore.section != "" && !m.sectionVisible(m.explore.section) {
+		m.explore.section = sectionFiles
+	}
 	m.explore.byID = map[string]*exploreNode{}
+	// Register every tree node for async load completion,
+	// expanded or not.
+	var register func(n *exploreNode)
+	register = func(n *exploreNode) {
+		if n.id != "" {
+			m.explore.byID[n.id] = n
+		}
+		for _, c := range n.children {
+			register(c)
+		}
+	}
+	for _, r := range m.explore.roots {
+		register(r)
+	}
 	var rows []*exploreNode
-	var walk func(n *exploreNode)
-	walk = func(n *exploreNode) {
+	var walk func(n *exploreNode, depth int)
+	walk = func(n *exploreNode, depth int) {
+		n.depth = depth
+		if n.section == "" {
+			n.section = m.explore.section
+		}
 		m.explore.byID[n.id] = n
 		rows = append(rows, n)
 		if n.expanded {
 			for _, c := range n.children {
 				c.parent = n
-				c.depth = n.depth + 1
-				walk(c)
+				walk(c, depth+1)
 			}
 		}
 	}
-	for _, r := range m.explore.roots {
-		r.depth = 0
-		walk(r)
-	}
-	if f := strings.ToLower(strings.TrimSpace(m.explore.filter)); f != "" {
-		keep := map[*exploreNode]bool{}
-		for _, n := range rows {
-			if strings.Contains(strings.ToLower(n.label+" "+n.detail), f) {
-				for p := n; p != nil; p = p.parent {
-					keep[p] = true
+	for _, sec := range m.visibleSections() {
+		header := &exploreNode{
+			id: "section:" + sec, provider: sec, section: sec,
+			kind: exploreSection, label: sectionLabel(sec),
+			expandable: true, expanded: m.explore.section == sec,
+			loaded: true,
+		}
+		m.explore.byID[header.id] = header
+		rows = append(rows, header)
+		if m.explore.section != sec {
+			continue
+		}
+		if f := m.explore.find; f != nil && f.section == sec {
+			if len(f.results) == 0 {
+				label := "No matches"
+				if f.searching {
+					label = "Searching…"
+				} else if strings.TrimSpace(f.query) == "" {
+					label = "Type to find"
 				}
+				rows = append(rows, &exploreNode{
+					id: "find:empty", provider: sec, section: sec,
+					kind: exploreInfo, label: label,
+				})
 			}
-		}
-		filtered := rows[:0]
-		for _, n := range rows {
-			if keep[n] {
-				filtered = append(filtered, n)
+			for _, n := range f.results {
+				n.depth = 0
+				n.section = sec
+				m.explore.byID[n.id] = n
+				rows = append(rows, n)
 			}
+			continue
 		}
-		rows = filtered
+		for _, n := range m.sectionContent(sec) {
+			// The NOTES collections sit directly under the
+			// header (root elements leftmost); their parent
+			// is the hidden Joplin root.
+			walk(n, 0)
+		}
 	}
 	m.explore.rows = rows
 	if m.tocSel >= len(rows) {
@@ -293,7 +385,7 @@ func (m *pagerModel) rebuildExploreRows() {
 	if m.tocSel < 0 {
 		m.tocSel = 0
 	}
-	m.clampTocOffset()
+	m.clampExploreOffset()
 }
 
 func (m *pagerModel) exploreSelected() *exploreNode {
@@ -364,27 +456,51 @@ func findExploreNode(roots []*exploreNode, id string) *exploreNode {
 }
 
 // loadExploreSelection is Enter in EXPLORE, with the
-// navbar semantics every tab shares (v2.12.1): a
-// directory/notebook/collection expands or collapses in
-// place, staying in the navbar; a document loads into
-// the body as an ordinary history stop and focus moves
-// to the body; a non-image attachment downloads.
+// navbar semantics every tab shares (v2.12.1): a section
+// header expands its section (collapsing the previous; an
+// expanded header collapses to none), a directory/
+// notebook/collection/folder expands or collapses in
+// place, a document loads into the body as an ordinary
+// history stop and focus moves to the body; a non-image
+// attachment downloads.
 func (m *pagerModel) loadExploreSelection() tea.Cmd {
 	n := m.exploreSelected()
 	if n == nil {
 		return nil
 	}
 	switch n.kind {
-	case exploreRoot, exploreDir, exploreCollection, exploreNotebook, exploreTag:
+	case exploreSection:
+		if m.explore.section == n.section {
+			cmd := m.setExploreSection("")
+			m.selectExploreHeader(n.section)
+			return cmd
+		}
+		cmd := m.setExploreSection(n.section)
+		m.selectExploreContext(n.section)
+		return cmd
+	case exploreRoot, exploreDir, exploreCollection, exploreNotebook,
+		exploreTag, exploreBookmarkFolder:
 		return m.toggleExploreNode(n)
 	case exploreInfo:
 		return nil
+	case exploreHistory:
+		m.finishExploreFind()
+		m.navSelExplore = n.id
+		m.navSelValid[navTabExplore] = true
+		m.navFocus = navFocusBody
+		m.tocSel = -1
+		m.tocSavedSel = -1
+		cmd, _ := m.historyJump(n.histIdx)
+		return cmd
+	case exploreBookmark:
+		return m.openBookmarkNode(n)
 	case exploreAttachment:
 		if n.resource == nil || !n.resource.isImage() {
 			return m.downloadExploreAttachment(n)
 		}
 	}
 	cfg := m.common.cfg
+	m.finishExploreFind()
 	m.pendingExploreContext = n.context
 	m.navSelExplore = n.id
 	m.navSelValid[navTabExplore] = true
@@ -400,7 +516,65 @@ func (m *pagerModel) loadExploreSelection() tea.Cmd {
 	}
 }
 
+// selectExploreHeader lands the walk on a section header.
+func (m *pagerModel) selectExploreHeader(section string) {
+	for i, row := range m.explore.rows {
+		if row.kind == exploreSection && row.section == section {
+			m.tocSel = i
+			m.clampExploreOffset()
+			return
+		}
+	}
+}
+
+// openBookmarkNode loads a bookmark's destination by kind,
+// fragment as the pending anchor.
+func (m *pagerModel) openBookmarkNode(n *exploreNode) tea.Cmd {
+	if n.broken {
+		return m.showStatusMessage(pagerStatusMessage{
+			"Bookmark is broken: " + n.dest, true})
+	}
+	m.finishExploreFind()
+	m.pendingExploreContext = n.context
+	m.navSelExplore = n.id
+	m.navSelValid[navTabExplore] = true
+	m.navFocus = navFocusBody
+	m.tocSel = -1
+	m.tocSavedSel = -1
+	base, frag := splitFragment(n.dest)
+	if frag != "" {
+		m.pendingAnchor = frag
+		m.pendingAnchorPath = base
+	}
+	switch {
+	case isRemoteURL(base):
+		return m.openRemoteCmd(base, false)
+	case isJoplinURI(base):
+		if id, ok := parseJoplinNoteURI(base); ok {
+			return m.openJoplinCmd(id, n.context)
+		}
+		return m.showStatusMessage(pagerStatusMessage{
+			"Cannot open " + n.dest, true})
+	default:
+		return m.openFileCmd(base, n.label)
+	}
+}
+
 func (m *pagerModel) toggleExploreNode(n *exploreNode) tea.Cmd {
+	if n.kind == exploreBookmarkFolder && n.bm != nil {
+		m.ensureBookmarks()
+		m.explore.bmExpanded[n.bm.folderPath()] = !n.expanded
+		m.rebuildExploreRows()
+		// Keep the walk on the folder.
+		for i, row := range m.explore.rows {
+			if row.id == n.id {
+				m.tocSel = i
+				break
+			}
+		}
+		m.clampExploreOffset()
+		return nil
+	}
 	if !n.expandable {
 		return nil
 	}
@@ -417,23 +591,60 @@ func (m *pagerModel) moveExploreSelection(delta int) tea.Cmd {
 		return nil
 	}
 	m.tocSel = min(max(0, m.tocSel+delta), len(m.explore.rows)-1)
-	m.clampTocOffset()
+	m.clampExploreOffset()
 	return nil
 }
 
 func (m *pagerModel) pageExploreSelection(delta int) tea.Cmd {
-	page := max(1, m.tocVisibleRows())
+	page := max(1, m.exploreContentVisibleRows())
 	return m.moveExploreSelection(delta * page)
 }
 
-// refreshExplore reloads the selected node's children (or
-// its parent collection) and the current Joplin note.
+// refreshExplore reloads the expanded section: external
+// bookmark edits, the selected node's children, history.
 func (m *pagerModel) refreshExplore() tea.Cmd {
+	switch m.explore.section {
+	case sectionBookmarks:
+		m.ensureBookmarks().reload()
+		m.rebuildExploreRows()
+		m.explore.status = "Bookmarks reloaded"
+		return nil
+	case sectionHistory:
+		m.rebuildExploreRows()
+		m.selectExploreContext(sectionHistory)
+		return nil
+	}
 	n := m.exploreSelected()
 	if n == nil {
 		return nil
 	}
 	target := n
+	if target.kind == exploreSection {
+		// Reload the section's roots.
+		var cmds []tea.Cmd
+		for _, root := range m.explore.roots {
+			if root.section == target.section {
+				root.loaded = false
+				root.loading = false
+				root.children = nil
+				if root.provider == "joplin" {
+					// Collections are static; reload each.
+					root.loaded = true
+					for _, c := range root.children {
+						c.loaded = false
+						c.children = nil
+						if c.expanded {
+							cmds = append(cmds, m.loadExploreNode(c))
+						}
+					}
+					continue
+				}
+				cmds = append(cmds, m.loadExploreNode(root))
+			}
+		}
+		m.rebuildExploreRows()
+		return tea.Batch(cmds...)
+	}
 	if !n.expandable && n.parent != nil {
 		target = n.parent
 	}
@@ -460,6 +671,24 @@ func (m *pagerModel) refreshExplore() tea.Cmd {
 func (m *pagerModel) resortExplore() tea.Cmd {
 	n := m.exploreSelected()
 	if n == nil {
+		return nil
+	}
+	if m.explore.section == sectionBookmarks {
+		switch m.explore.sortBookmarks {
+		case "manual":
+			m.explore.sortBookmarks = "title"
+		case "title":
+			m.explore.sortBookmarks = "recent"
+		default:
+			m.explore.sortBookmarks = "manual"
+		}
+		m.explore.status = "Bookmarks sort: " + m.explore.sortBookmarks
+		m.rebuildExploreRows()
+		m.saveSession()
+		return nil
+	}
+	if m.explore.section == sectionHistory {
+		m.explore.status = "History is newest first"
 		return nil
 	}
 	if n.provider == "joplin" {
@@ -539,138 +768,37 @@ func (m *pagerModel) reloadExploreFiles() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// runExploreSearch executes a filename (Files) or Joplin
-// query search and installs the results as a collection.
-func (m *pagerModel) runExploreSearch(query string) tea.Cmd {
-	n := m.exploreSelected()
-	provider := "files"
-	rootPath := ""
-	if n != nil {
-		provider = n.provider
-		rootPath = n.rootPath
-		if rootPath == "" && n.parent != nil {
-			rootPath = n.parent.rootPath
-		}
-	}
-	if provider == "files" && rootPath == "" {
-		rootPath = m.explorerStartDir()
-	}
-	cfg := m.common.cfg
-	sortJoplin := m.explore.sortJoplin
-	showHidden := m.explore.showHidden
-	m.explore.status = "Searching…"
-	return func() tea.Msg {
-		var children []*exploreNode
-		var err error
-		if provider == "joplin" {
-			children, err = searchJoplinNodes(cfg, query, sortJoplin)
-		} else {
-			children, err = searchFileNodes(cfg, rootPath, query, showHidden)
-		}
-		return exploreSearchMsg{provider: provider, query: query, children: children, err: err}
-	}
-}
-
+// onExploreSearch installs async `/` find results when
+// they still match the live query.
 func (m *pagerModel) onExploreSearch(msg exploreSearchMsg) tea.Cmd {
+	f := m.explore.find
+	if f == nil || f.gen != msg.gen || f.section != msg.section {
+		return nil
+	}
+	f.searching = false
 	if msg.err != nil {
 		m.explore.status = msg.err.Error()
-		return nil
+		f.results = nil
+	} else {
+		f.results = msg.children
+		m.explore.status = fmt.Sprintf("%d result(s) for %q",
+			len(msg.children), msg.query)
 	}
-	m.explore.status = fmt.Sprintf("%d result(s) for %q", len(msg.children), msg.query)
-	// Install/replace the results collection under the
-	// provider root.
-	for _, root := range m.explore.roots {
-		if root.provider != msg.provider {
-			continue
-		}
-		id := root.id + ":results"
-		var results *exploreNode
-		for _, c := range root.children {
-			if c.id == id {
-				results = c
-			}
-		}
-		if results == nil {
-			results = &exploreNode{
-				id: id, provider: msg.provider, kind: exploreCollection,
-				parent: root, expandable: true,
-			}
-			// Results first under Files; after Search in Joplin.
-			if msg.provider == "files" {
-				root.children = append([]*exploreNode{results}, root.children...)
-			} else {
-				root.children = append(root.children, results)
-			}
-		}
-		results.label = "Results: " + msg.query
-		results.context = root.label + "/Search/" + msg.query
-		results.children = msg.children
-		results.loaded = true
-		results.expanded = true
-		root.expanded = true
-		m.rebuildExploreRows()
-		for i, row := range m.explore.rows {
-			if row == results {
-				m.tocSel = i
-				break
-			}
-		}
-		m.clampTocOffset()
-		return nil
-	}
+	m.rebuildExploreRows()
+	m.selectFirstFindResult()
 	return nil
 }
 
 // exploreKey handles keys while EXPLORE has focus. It
-// reports whether the key was consumed.
+// reports whether the key was consumed. `?` is not
+// consumed: it is help, everywhere (B37).
 func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	if m.explore.inputMode != exploreInputNone {
-		switch msg.String() {
-		case keyEsc:
-			m.explore.inputMode = exploreInputNone
-			m.explore.input = ""
-			if m.explore.filter != "" {
-				m.explore.filter = ""
-				m.rebuildExploreRows()
-			}
-			return nil, true
-		case keyEnter:
-			mode := m.explore.inputMode
-			value := strings.TrimSpace(m.explore.input)
-			m.explore.inputMode = exploreInputNone
-			m.explore.input = ""
-			if mode == exploreInputSearch {
-				if value == "" {
-					return nil, true
-				}
-				return m.runExploreSearch(value), true
-			}
-			m.explore.filter = value
-			m.rebuildExploreRows()
-			return nil, true
-		case "backspace":
-			runes := []rune(m.explore.input)
-			if len(runes) > 0 {
-				m.explore.input = string(runes[:len(runes)-1])
-			}
-			if m.explore.inputMode == exploreInputFilter {
-				m.explore.filter = m.explore.input
-				m.rebuildExploreRows()
-			}
-			return nil, true
-		default:
-			if msg.Text != "" {
-				m.explore.input += msg.Text
-				if m.explore.inputMode == exploreInputFilter {
-					m.explore.filter = m.explore.input
-					m.rebuildExploreRows()
-				}
-				return nil, true
-			}
-			return nil, true
-		}
+	if m.explore.find != nil {
+		return m.exploreFindKey(msg), true
 	}
-
+	if m.bookmarkDlg != nil {
+		return m.bookmarkDialogKey(msg), true
+	}
 	switch msg.String() {
 	case "j", "down", "ctrl+n":
 		return m.moveExploreSelection(1), true
@@ -678,18 +806,43 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.moveExploreSelection(-1), true
 	case "pgdown", "ctrl+f", "space":
 		return m.pageExploreSelection(1), true
-	case "pgup", "ctrl+b":
+	case "pgup":
+		// Ctrl+B is bookmark now, not page-up (B37).
 		return m.pageExploreSelection(-1), true
 	case "g", "home":
 		m.tocSel = 0
-		m.clampTocOffset()
+		m.clampExploreOffset()
 		return nil, true
 	case "G", "end":
 		m.tocSel = max(0, len(m.explore.rows)-1)
-		m.clampTocOffset()
+		m.clampExploreOffset()
 		return nil, true
+	case "alt+left":
+		m.panExplorePanel(-m.panCfg().step)
+		return nil, true
+	case "alt+right":
+		m.panExplorePanel(m.panCfg().step)
+		return nil, true
+	case "alt+up":
+		return m.reorderSelectedBookmark(-1), true
+	case "alt+down":
+		return m.reorderSelectedBookmark(1), true
+	case "ctrl+b":
+		return m.bookmarkSelectedEntry(), true
+	case "ctrl+x":
+		return m.cutSelectedBookmark(), true
+	case "ctrl+v":
+		return m.pasteBookmark(), true
 	case "l":
 		n := m.exploreSelected()
+		if n != nil && n.kind == exploreSection {
+			if m.explore.section != n.section {
+				cmd := m.setExploreSection(n.section)
+				m.selectExploreContext(n.section)
+				return cmd, true
+			}
+			return m.moveExploreSelection(1), true
+		}
 		if n != nil && n.expandable && !n.expanded {
 			return m.toggleExploreNode(n), true
 		}
@@ -698,7 +851,15 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case "h":
+		if m.explore.section == sectionHistory {
+			// `h` again closes the panel (v2.13.3
+			// semantics): fall through to the global key.
+			return nil, false
+		}
 		n := m.exploreSelected()
+		if n != nil && n.kind == exploreSection {
+			return nil, true
+		}
 		if n != nil && n.expandable && n.expanded && n.kind != exploreRoot {
 			return m.toggleExploreNode(n), true
 		}
@@ -709,29 +870,23 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 					break
 				}
 			}
-			m.clampTocOffset()
+			m.clampExploreOffset()
 			return nil, true
+		}
+		// Root element: land on its section header.
+		if n != nil {
+			m.selectExploreHeader(n.section)
 		}
 		return nil, true
 	case "right":
-		// Navbar walk (v2.12.1): no rightward stop
-		// inside the tab, so Right leaves for the body,
-		// as in TOC/HISTORY. l expands the tree.
 		m.leaveTocPanel()
 		return nil, true
 	case "left":
-		// Toward BACK/FORWARD, as in TOC/HISTORY.
 		m.moveNavSelection(dirLeft)
 		return nil, true
 	case keyEnter:
 		return m.loadExploreSelection(), true
 	case keyEsc:
-		if m.explore.filter != "" {
-			m.explore.filter = ""
-			m.rebuildExploreRows()
-			return nil, true
-		}
-		// Esc ladder (v2.13.1): docnote panel before navbar.
 		if m.notes.sidebar.open {
 			return m.collapseNotesPanel(), true
 		}
@@ -739,26 +894,43 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.restoreTocSelection()
 		return nil, true
 	case "/":
-		m.explore.inputMode = exploreInputFilter
-		m.explore.input = m.explore.filter
-		return nil, true
+		return m.startExploreFind(), true
 	case "?":
-		m.explore.inputMode = exploreInputSearch
-		m.explore.input = ""
+		return nil, false // help, everywhere
+	case "n":
+		if m.explore.section == sectionBookmarks {
+			return m.newBookmarkFolder(), true
+		}
+		return nil, false
+	case "f2":
+		if m.explore.section == sectionBookmarks {
+			return m.renameSelectedBookmark(), true
+		}
+		return nil, true
+	case "delete":
+		if m.explore.section == sectionBookmarks {
+			return m.deleteSelectedBookmark(), true
+		}
 		return nil, true
 	case "s":
 		return m.resortExplore(), true
 	case ".":
+		if m.explore.section != sectionFiles {
+			return nil, true
+		}
 		m.explore.showHidden = !m.explore.showHidden
 		m.explore.status = fmt.Sprintf("Hidden files: %v", m.explore.showHidden)
 		return m.reloadExploreFiles(), true
 	case "u":
+		if m.explore.section != sectionFiles {
+			return nil, true
+		}
 		m.explore.showUnsupported = !m.explore.showUnsupported
 		m.explore.status = fmt.Sprintf("Unsupported files: %v", m.explore.showUnsupported)
 		return m.reloadExploreFiles(), true
 	case "r":
 		return m.refreshExplore(), true
-	case "t", "e", "m", "M", "q", "o", "i", "b", "f":
+	case "t", "e", "m", "M", "q", "o", "i", "b", "f", "B":
 		return nil, false
 	}
 	if msg.Text != "" {
@@ -767,27 +939,95 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	return nil, false
 }
 
-// exploreStatusLine is the status-bar text while EXPLORE
-// is showing: input prompt, filter, selection, sync state.
-func (m *pagerModel) exploreStatusLine() string {
-	switch m.explore.inputMode {
-	case exploreInputFilter:
-		return "Filter: " + m.explore.input + "▌"
-	case exploreInputSearch:
+// exploreFindKey handles the `/` find input: typing
+// updates live results, Up/Down walk them, Enter loads
+// the selected result, Esc restores the tree and walk.
+// Text keys edit the query (Ctrl+B is cursor-left here).
+func (m *pagerModel) exploreFindKey(msg tea.KeyPressMsg) tea.Cmd {
+	f := m.explore.find
+	runes := []rune(f.query)
+	switch msg.String() {
+	case keyEsc:
+		m.cancelExploreFind()
+		return nil
+	case keyEnter:
 		n := m.exploreSelected()
-		if n != nil && n.provider == "joplin" {
-			return "Joplin search: " + m.explore.input + "▌"
+		if n == nil || n.kind == exploreSection || n.kind == exploreInfo {
+			return nil
 		}
-		return "Find file: " + m.explore.input + "▌"
+		return m.loadExploreSelection()
+	case "down", "ctrl+n":
+		return m.moveExploreSelection(1)
+	case "up", "ctrl+p":
+		return m.moveExploreSelection(-1)
+	case "pgdown":
+		return m.pageExploreSelection(1)
+	case "pgup":
+		return m.pageExploreSelection(-1)
+	case "backspace":
+		if f.cursor > 0 {
+			runes = append(runes[:f.cursor-1], runes[f.cursor:]...)
+			f.cursor--
+			f.query = string(runes)
+			return m.updateExploreFind()
+		}
+	case "delete":
+		if f.cursor < len(runes) {
+			runes = append(runes[:f.cursor], runes[f.cursor+1:]...)
+			f.query = string(runes)
+			return m.updateExploreFind()
+		}
+	case "left", "ctrl+b":
+		if f.cursor > 0 {
+			f.cursor--
+		}
+	case "right", "ctrl+f":
+		if f.cursor < len(runes) {
+			f.cursor++
+		}
+	case "home", "ctrl+a":
+		f.cursor = 0
+	case "end", "ctrl+e":
+		f.cursor = len(runes)
+	case "ctrl+u":
+		f.query = string(runes[f.cursor:])
+		f.cursor = 0
+		return m.updateExploreFind()
+	case "ctrl+k":
+		f.query = string(runes[:f.cursor])
+		return m.updateExploreFind()
+	default:
+		if msg.Text != "" {
+			text := []rune(msg.Text)
+			runes = append(runes[:f.cursor],
+				append(text, runes[f.cursor:]...)...)
+			f.cursor += len(text)
+			f.query = string(runes)
+			return m.updateExploreFind()
+		}
+	}
+	return nil
+}
+
+// panExplorePanel pans the EXPLORE rows horizontally.
+func (m *pagerModel) panExplorePanel(delta int) {
+	m.explore.pan = max(0, m.explore.pan+delta)
+}
+
+// exploreStatusLine is the status-bar text while EXPLORE
+// is showing: find prompt, status, sync state, context.
+func (m *pagerModel) exploreStatusLine() string {
+	if f := m.explore.find; f != nil {
+		runes := []rune(f.query)
+		cur := min(max(0, f.cursor), len(runes))
+		return "Find " + sectionLabel(f.section) + ": " +
+			string(runes[:cur]) + "▌" + string(runes[cur:])
 	}
 	parts := []string{}
-	if m.explore.filter != "" {
-		parts = append(parts, "filter: "+m.explore.filter)
-	}
 	if m.explore.status != "" {
 		parts = append(parts, m.explore.status)
 	}
-	if m.explore.joplinStatus != "" {
+	if m.explore.joplinStatus != "" && m.explore.section == sectionNotes {
 		parts = append(parts, "Joplin "+m.explore.joplinStatus)
 	}
 	if n := m.exploreSelected(); n != nil && n.context != "" {
@@ -800,7 +1040,8 @@ func (m *pagerModel) exploreStatusLine() string {
 // Joplin/Notebooks/Zogg/Notes (the M index when Joplin is
 // the notes backend, design B34 item 18).
 func (m *pagerModel) openExplorerAtJoplinNotes() tea.Cmd {
-	cmd := tea.Batch(m.ensureExplorer(), m.switchNavTab(navTabExplore))
+	cmd := tea.Batch(m.ensureExplorer(), m.switchNavTab(navTabExplore),
+		m.setExploreSection(sectionNotes))
 	m.tocOverride = tocOvrOpen
 	m.tocFree = false
 	m.syncTocPanel()
@@ -883,10 +1124,7 @@ func (m *pagerModel) revealCurrentInExplore() tea.Cmd {
 	if m.explore.roots == nil {
 		return nil
 	}
-	if m.explore.filter != "" {
-		m.explore.filter = ""
-		m.rebuildExploreRows()
-	}
+	m.explore.find = nil
 	doc := m.renderedPath
 	if doc == "" {
 		doc = m.currentDocument.localPath
@@ -895,12 +1133,14 @@ func (m *pagerModel) revealCurrentInExplore() tea.Cmd {
 		return nil
 	}
 	if _, ok := parseJoplinNoteURI(doc); ok {
+		_ = m.setExploreSection(sectionNotes)
 		m.explore.pendingReveal = true
 		return m.advanceReveal()
 	}
 	if isJoplinURI(doc) {
 		return nil // resource document: no tree node
 	}
+	_ = m.setExploreSection(sectionFiles)
 	// Filesystem document: it must live under a Files
 	// root. When it does not (loaded via Open/history
 	// from elsewhere), the Files root retargets to the
@@ -958,7 +1198,7 @@ func (m *pagerModel) selectExploreNode(n *exploreNode) {
 	}
 	m.navSelExplore = n.id
 	m.navSelValid[navTabExplore] = true
-	m.clampNavOffset()
+	m.clampExploreOffset()
 }
 
 // advanceReveal takes the reveal one step: select the

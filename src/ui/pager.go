@@ -256,6 +256,13 @@ type pagerModel struct {
 	// while the bottom input line is open.
 	saveAs *saveAsState
 
+	// Bookmark dialog (design B37), non-nil while open.
+	bookmarkDlg *bookmarkDialog
+	// tocPan/notesPan are the panels' horizontal pan
+	// offsets (B37; EXPLORE's is explore.pan).
+	tocPan   int
+	notesPan int
+
 	// In-page search (design B15; ui/search.go): the active
 	// search, nil when none; searchQuery is the session's
 	// remembered string, pre-filling the next `/`.
@@ -390,6 +397,11 @@ func newPagerModel(common *commonModel) pagerModel {
 	}
 	m.explore.sortFiles = common.sortFiles
 	m.explore.sortJoplin = common.sortJoplin
+	m.explore.sortBookmarks = common.sortBookmarks
+	m.explore.lastBookmarkFolder = common.lastBookmarkFolder
+	if bookmarksEnabled(common.cfg) {
+		m.ensureBookmarks()
+	}
 	m.initWatcher()
 	return m
 }
@@ -1934,14 +1946,20 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.sitePanelEdit != nil {
 			return m, m.sitePanelPaste(msg)
 		}
-		if m.explore.inputMode != exploreInputNone {
-			// The EXPLORE filter/search input owns the
-			// keyboard, paste included (v2.12.2).
-			m.explore.input += msg.Content
-			if m.explore.inputMode == exploreInputFilter {
-				m.explore.filter = m.explore.input
-				m.rebuildExploreRows()
-			}
+		if m.bookmarkDlg != nil {
+			return m, m.bookmarkDialogPaste(msg)
+		}
+		if m.explore.find != nil {
+			// The EXPLORE find input owns the keyboard,
+			// paste included.
+			f := m.explore.find
+			runes := []rune(f.query)
+			text := []rune(sanitizePaste(msg.Content))
+			runes = append(runes[:f.cursor],
+				append(text, runes[f.cursor:]...)...)
+			f.cursor += len(text)
+			f.query = string(runes)
+			return m, m.updateExploreFind()
 		}
 		return m, nil
 	case notesSaveMsg:
@@ -1956,6 +1974,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		return m, cmd
 	case exploreSearchMsg:
 		return m, m.onExploreSearch(msg)
+	case exploreFindTickMsg:
+		return m, m.onExploreFindTick(msg)
 	case exploreDownloadMsg:
 		return m, m.onExploreDownload(msg)
 	case joplinNoteLoadMsg:
@@ -1982,32 +2002,36 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.notes.conflict != nil {
 			return m, m.conflictKey(msg)
 		}
-		// EXPLORE focus (B33/B34): its own key set; Tab
-		// cycles panels; t/e/m/M/q/o/i/b/f keep their
+		// The bookmark dialog is modal (B37).
+		if m.bookmarkDlg != nil {
+			return m, m.bookmarkDialogKey(msg)
+		}
+		// EXPLORE focus (B33/B34/B37): its own key set; Tab
+		// cycles panels; t/e/B/m/M/q/o/i/b/f keep their
 		// global meaning (h is the tree collapse here).
 		if m.navFocus == navFocusExplore && m.tocOpen() &&
 			!m.notesFocused() && m.saveAs == nil && m.siteSearchDlg == nil &&
 			(m.search == nil || !m.search.editing) && !m.sourceView {
 			switch msg.String() {
 			case "tab", "]":
-				if m.explore.inputMode == exploreInputNone {
+				if m.explore.find == nil {
 					return m, m.cycleNavTab(1)
 				}
 				if cmd, ok := m.exploreKey(msg); ok {
 					return m, cmd
 				}
 			case "shift+tab", "[":
-				if m.explore.inputMode == exploreInputNone {
+				if m.explore.find == nil {
 					return m, m.cycleNavTab(-1)
 				}
 				if cmd, ok := m.exploreKey(msg); ok {
 					return m, cmd
 				}
-			case "t", "e", "m", "M", "q", "o", "i", "b", "f":
+			case "t", "e", "m", "M", "q", "o", "i", "b", "f", "B":
 				// Fall through to the global keys — but
-				// never while typing in the filter/search
-				// input, where they are text.
-				if m.explore.inputMode != exploreInputNone {
+				// never while typing in the find input,
+				// where they are text.
+				if m.explore.find != nil {
 					if cmd, ok := m.exploreKey(msg); ok {
 						return m, cmd
 					}
@@ -2224,8 +2248,30 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				return m, tea.ClearScreen
 			}
 		case "h":
-			// History tab (design B30).
-			m.openHistoryTab()
+			// HISTORY accordion section (B37).
+			return m, m.openHistoryTab()
+		case "B":
+			// BOOKMARKS accordion section (B37).
+			return m, m.openExploreSection(sectionBookmarks)
+		case "ctrl+b":
+			// Bookmark the current document (B37); text
+			// contexts handled their Ctrl+B above.
+			if m.navFocus == navFocusExplore && m.tocOpen() {
+				return m, m.bookmarkSelectedEntry()
+			}
+			return m, m.bookmarkCurrent()
+		case "alt+left", "alt+right":
+			// Panel pan with panel focus (B37); in the
+			// body Alt+arrows keep any other meaning
+			// (none) and do nothing.
+			if m.navFocus != navFocusBody && m.tocOpen() {
+				delta := m.panCfg().step
+				if msg.String() == "alt+left" {
+					delta = -delta
+				}
+				m.panNavPanel(delta)
+				return m, nil
+			}
 			return m, nil
 
 		case "tab", "]":
@@ -2477,6 +2523,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.bookmarkDlg != nil {
+			if msg.Button == tea.MouseLeft {
+				return m, m.bookmarkDialogClick(msg.X, msg.Y)
+			}
+			return m, nil
+		}
 		if m.saveAs != nil {
 			// The Save As dialog claims the mouse (B16,
 			// v2.4.5 buttons): a click activates a button
@@ -2626,29 +2678,42 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 		}
 		// The wheel over the open notes panel (design
-		// B38) scrolls the note when it has focus; the
-		// body never moves under the pointer there.
+		// B38) scrolls the note; Shift+wheel and the
+		// horizontal wheel pan it (B37). The body never
+		// moves under the pointer there.
 		if m.notes.sidebar.open && !m.sourceView {
 			if x0, _, w, _ := m.notesPanelRect(); msg.X >= x0 && msg.X < x0+w {
-				if m.notes.sidebar.focused {
-					switch msg.Button {
-					case tea.MouseWheelDown, tea.MouseWheelRight:
-						m.notesMoveVisualRows(3, false)
-					case tea.MouseWheelUp, tea.MouseWheelLeft:
-						m.notesMoveVisualRows(-3, false)
-					}
+				step := m.panCfg().step
+				switch {
+				case msg.Button == tea.MouseWheelRight ||
+					(msg.Mod&tea.ModShift != 0 && msg.Button == tea.MouseWheelDown):
+					m.notesPan = max(0, m.notesPan+step)
+				case msg.Button == tea.MouseWheelLeft ||
+					(msg.Mod&tea.ModShift != 0 && msg.Button == tea.MouseWheelUp):
+					m.notesPan = max(0, m.notesPan-step)
+				case m.notes.sidebar.focused && msg.Button == tea.MouseWheelDown:
+					m.notesMoveVisualRows(3, false)
+				case m.notes.sidebar.focused && msg.Button == tea.MouseWheelUp:
+					m.notesMoveVisualRows(-3, false)
 				}
 				return m, nil
 			}
 		}
-		// The wheel over the open table-of-contents panel
-		// scrolls the panel alone (design B1); the text never
-		// moves. The panel is hidden in source view (B19).
+		// The wheel over the open navbar panel scrolls the
+		// panel alone; Shift+wheel and the horizontal
+		// wheel pan it (B37). Hidden in source view (B19).
 		if !m.sourceView && m.tocOpen() && msg.X < m.tocPanelWidth() {
-			switch msg.Button {
-			case tea.MouseWheelDown, tea.MouseWheelRight:
+			step := m.panCfg().step
+			switch {
+			case msg.Button == tea.MouseWheelRight ||
+				(msg.Mod&tea.ModShift != 0 && msg.Button == tea.MouseWheelDown):
+				m.panNavPanel(step)
+			case msg.Button == tea.MouseWheelLeft ||
+				(msg.Mod&tea.ModShift != 0 && msg.Button == tea.MouseWheelUp):
+				m.panNavPanel(-step)
+			case msg.Button == tea.MouseWheelDown:
 				m.scrollTocPanel(3)
-			case tea.MouseWheelUp, tea.MouseWheelLeft:
+			case msg.Button == tea.MouseWheelUp:
 				m.scrollTocPanel(-3)
 			}
 			if !m.tsel.dragging {
@@ -2813,6 +2878,10 @@ func (m pagerModel) View() string {
 		content = overlayModal(content, m.common.width,
 			m.common.height, m.siteSearchModal())
 	}
+	if m.bookmarkDlg != nil {
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.bookmarkModal())
+	}
 	if m.notes.reattach != nil {
 		content = overlayModal(content, m.common.width,
 			m.common.height, m.reattachModal())
@@ -2954,6 +3023,9 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	// mode, return to normal mode; a find/replace prompt
 	// cancels.
 	histHintText := " b - Back  f - Forward "
+	if m.currentBookmarked() {
+		histHintText += "★ "
+	}
 	if m.notesFocused() {
 		switch {
 		case m.notes.promptKind != notesPromptNone:
@@ -2992,9 +3064,6 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 				note = n.label
 			}
 		}
-	} else if m.navFocus == navFocusHistory && m.tocSel >= 0 && m.tocSel < len(m.hist) {
-		note = fmt.Sprintf("%d/%d  %s", m.tocSel+1, len(m.hist),
-			m.historyLabel(m.hist[m.histEntryAt(m.tocSel)]))
 	} else if m.navTab == navTabContents && m.tocSel >= 0 && m.tocSel < len(m.toc) {
 		// zogg: show the table-of-contents entry the walk is
 		// on (design B1), as the link note shows a selected link.
@@ -3075,12 +3144,15 @@ func (m pagerModel) helpView() (s string) {
 	s += "b        back                " + "f       forward" + "   " + "esc/q   exit" + "\n"
 	s += "mouse    wheel scrolls       " + "click   follow link" + "\n"
 	s += "drag     select text         " + "y       copy selection" + "\n"
-	s += "t        toc panel           " + "h       history panel" + "\n"
+	s += "t        toc panel           " + "h       history section" + "\n"
 	s += "m        notes panel         " + "M       notes index" + "\n"
 	s += "ctrl+alt+d  delete Joplin zogg note (to trash)" + "\n"
-	s += "tab      history/explore/toc " + "shift+wheel pan sideways" + "\n"
-	s += "explore  j/k walk · enter open/expand · → body · / filter · ? search\n"
-	s += "         s sort · . hidden · u unsupported · r refresh\n"
+	s += "tab      explore/toc         " + "shift+wheel pan sideways" + "\n"
+	s += "B        bookmarks section   " + "ctrl+b  bookmark document" + "\n"
+	s += "explore  j/k walk · enter open/expand · → body · / find · ? help\n"
+	s += "         s sort · . hidden · u unsupported · r refresh · alt+←/→ pan\n"
+	s += "bookmarks n new folder · F2 rename · del delete · ctrl+x/v move\n"
+	s += "         alt+↑/↓ reorder · folder field ↑/↓ picks, type new path\n"
 	s += "v        view source         " + "esc      cancel loading" + "\n"
 	s += "s        save as             " + "tab      toggle save form" + "\n"
 	s += "/        search              " + "S       site search" + "\n"

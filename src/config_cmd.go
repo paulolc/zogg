@@ -80,6 +80,10 @@ shell_renderers: false
 # notes_dir (empty means ~/.local/share/zogg/docnotes), with a snapshot
 # of the source version each note was written against
 #notes_dir: ""
+# bookmarks (Ctrl+B adds, B browses): one Markdown file, folders as
+# headings, bookmarks as list links (empty means
+# ~/.local/share/zogg/bookmarks.md)
+#bookmarks_file: ""
 # notes editor keybindings: msedit (Shift-selection, Ctrl+Z/Y/X/C/V,
 # Ctrl+F/H find/replace, Ctrl+G go to line) or vim (normal/insert/
 # visual subset: hjkl w b e 0 $ gg G, d/c/y operators, / search)
@@ -90,9 +94,9 @@ notes_editor_keys: msedit
 # access itself also needs sshd none-auth for the account; neither
 # is enabled by default
 shell_anonymous: false
-# EXPLORE tab (e opens it; Tab cycles HISTORY/EXPLORE/TOC): Files tree
-# plus, when Joplin is configured, a Joplin provider
-# (Notebooks/Tags/Recent/Todos/Search/Conflicts/Trash).
+# EXPLORE tab (e opens it; Tab cycles EXPLORE/TOC): accordion of
+# BOOKMARKS, FILES, NOTES (Joplin, when configured:
+# Notebooks/Tags/Recent/Todos/Search/Conflicts/Trash) and HISTORY.
 # Extra named filesystem roots for EXPLORE:
 # explorer_roots:
 #   dev: "~/dev"

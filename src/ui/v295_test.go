@@ -28,10 +28,10 @@ func TestCodeBackgroundBottomCorner(t *testing.T) {
 
 func TestSelectedTabTitleWhite(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText.\n", 200, 40)
-	m.navTab = navTabHistory
+	m.navTab = navTabExplore
 	if row := m.navTabBoxRow(1, 40); !strings.Contains(row,
-		"\x1b[1;38;2;255;255;255m\x1b[4mH\x1b[24mISTORY") {
-		t.Errorf("HISTORY label not full white: %q", row)
+		"\x1b[1;38;2;255;255;255m\x1b[4mE\x1b[24mXPLORE") {
+		t.Errorf("EXPLORE label not full white: %q", row)
 	}
 	m.navTab = navTabContents
 	if row := m.navTabBoxRow(1, 40); !strings.Contains(row,
@@ -47,16 +47,18 @@ func TestNavbarEntryLastUsedTab(t *testing.T) {
 		{path: m.renderedPath, title: "Title"},
 	}
 	m.histIdx = 1
-	// h opens HISTORY; collapse; body entry returns to
-	// HISTORY, the last-used tab, not TOC.
+	// h opens EXPLORE at HISTORY; collapse; body entry
+	// returns there, the last-used section, not TOC.
 	m, _ = m.update(tea.KeyPressMsg{Code: 'h', Text: "h"})
-	if m.navTab != navTabHistory {
-		t.Fatalf("h: tab=%v", m.navTab)
+	if m.navTab != navTabExplore || m.explore.section != sectionHistory {
+		t.Fatalf("h: tab=%v section=%q", m.navTab, m.explore.section)
 	}
 	m.collapseTocPanel()
 	m.enterTocPanel()
-	if m.navTab != navTabHistory || m.navFocus != navFocusHistory {
-		t.Errorf("body entry after HISTORY: tab=%v focus=%v", m.navTab, m.navFocus)
+	if m.navTab != navTabExplore || m.navFocus != navFocusExplore ||
+		m.explore.section != sectionHistory {
+		t.Errorf("body entry after HISTORY: tab=%v focus=%v section=%q",
+			m.navTab, m.navFocus, m.explore.section)
 	}
 	// t opens TOC even from HISTORY showing.
 	m, _ = m.update(tea.KeyPressMsg{Code: 't', Text: "t"})
@@ -72,10 +74,12 @@ func TestNavbarEntryLastUsedTab(t *testing.T) {
 	if m.navTab != navTabContents || m.navFocus != navFocusContents {
 		t.Errorf("body entry after TOC: tab=%v focus=%v", m.navTab, m.navFocus)
 	}
-	// h from TOC showing switches to HISTORY.
+	// h from TOC showing switches to EXPLORE/HISTORY.
 	m, _ = m.update(tea.KeyPressMsg{Code: 'h', Text: "h"})
-	if m.navTab != navTabHistory || m.navFocus != navFocusHistory {
-		t.Errorf("h from TOC: tab=%v focus=%v", m.navTab, m.navFocus)
+	if m.navTab != navTabExplore || m.navFocus != navFocusExplore ||
+		m.explore.section != sectionHistory {
+		t.Errorf("h from TOC: tab=%v focus=%v section=%q",
+			m.navTab, m.navFocus, m.explore.section)
 	}
 }
 

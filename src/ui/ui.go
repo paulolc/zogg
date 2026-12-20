@@ -228,12 +228,14 @@ type commonModel struct {
 	// notesWidth / notesCollapsed are the notes panel's
 	// remembered geometry (design B38), loaded from the
 	// state file for the pager's initial panel state.
-	notesWidth       int
-	notesWidthManual bool
-	notesCollapsed   bool
-	navWidth         int
-	sortFiles        string
-	sortJoplin       string
+	notesWidth         int
+	notesWidthManual   bool
+	notesCollapsed     bool
+	navWidth           int
+	sortFiles          string
+	sortJoplin         string
+	sortBookmarks      string
+	lastBookmarkFolder string
 }
 
 type model struct {
@@ -347,19 +349,21 @@ func armHistoryAppend(m *model, cfg Config) {
 
 func newModel(cfg Config, content string) tea.Model {
 	notesWidth, notesWidthManual, notesCollapsed := loadNotesPanelState(cfg)
-	navWidth, sortFiles, sortJoplin := loadNavState(cfg)
+	navWidth, sortFiles, sortJoplin, sortBookmarks, lastBookmarkFolder := loadNavState(cfg)
 	common := commonModel{
-		cfg:              cfg,
-		styles:           newStyles(true),
-		openHistory:      loadOpenHistory(cfg),
-		persistedFolds:   loadPersistedFolds(cfg),
-		scrollPositions:  loadScrollPositions(cfg),
-		notesWidth:       notesWidth,
-		notesWidthManual: notesWidthManual,
-		notesCollapsed:   notesCollapsed,
-		navWidth:         navWidth,
-		sortFiles:        sortFiles,
-		sortJoplin:       sortJoplin,
+		cfg:                cfg,
+		styles:             newStyles(true),
+		openHistory:        loadOpenHistory(cfg),
+		persistedFolds:     loadPersistedFolds(cfg),
+		scrollPositions:    loadScrollPositions(cfg),
+		notesWidth:         notesWidth,
+		notesWidthManual:   notesWidthManual,
+		notesCollapsed:     notesCollapsed,
+		navWidth:           navWidth,
+		sortFiles:          sortFiles,
+		sortJoplin:         sortJoplin,
+		sortBookmarks:      sortBookmarks,
+		lastBookmarkFolder: lastBookmarkFolder,
 	}
 
 	m := model{
@@ -799,7 +803,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.openDialogPaste(msg)
 		}
 		if m.state == stateShowDocument &&
-			(m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || m.pager.notesFocused() || (m.pager.search != nil && m.pager.search.editing) || m.pager.explore.inputMode != exploreInputNone) {
+			(m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || m.pager.notesFocused() || (m.pager.search != nil && m.pager.search.editing) || m.pager.explore.find != nil || m.pager.bookmarkDlg != nil) {
 			var cmd tea.Cmd
 			m.pager, cmd = m.pager.update(msg)
 			return m, cmd
@@ -823,7 +827,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// as with Save As.
 			return m, m.openDialogKey(msg)
 		}
-		if m.state == stateShowDocument && (m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || m.pager.notesFocused() || m.pager.notes.reattach != nil || (m.pager.search != nil && m.pager.search.editing) || m.pager.explore.inputMode != exploreInputNone) &&
+		if m.state == stateShowDocument && (m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || m.pager.notesFocused() || m.pager.notes.reattach != nil || (m.pager.search != nil && m.pager.search.editing) || m.pager.explore.find != nil || m.pager.bookmarkDlg != nil) &&
 			(msg.String() != "ctrl+c" || m.pager.notesFocused()) {
 			// Ctrl+C is copy in the focused notes editor
 			// (design B40); elsewhere it still opens the

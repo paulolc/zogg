@@ -50,11 +50,14 @@ Still to be implemented:
   a message to future self; study sessions carry their
   own history and bookmarks.
 - **B36 — Search history entries.**
-- **B37 — Bookmarks:** folders and search.
+- **B37 — Bookmarks:** folders and search; accordion
+  EXPLORE navigation (v2.14.0).
 - **B39 — ASCII-art math:** LaTeX to Diagon translator,
   Diagon layout engine, Unicode inline.
 - **B42 — Focus mode.**
 - **B43 — AI assistant/discussion.**
+- **B44 — PDF support.**
+- **B45 — EPUB support.**
 - **Also noted:** one-line undescribed items carried from the
   mdh plan (link-catalog diagnostics, `--root` confinement,
   broken-link styling, `--ascii`, `mdh.style`, `mdhed`).
@@ -526,9 +529,90 @@ building. Search history entries (Paulo, Dec 18, 2026).
 
 ### B37 — Bookmarks
 
-Status: registered Dec 18, 2026, undesigned; grill before
-building. Bookmarks with folders and search (Paulo,
-Dec 18, 2026).
+Status: registered Dec 18, 2026; design grilled and
+approved Dec 20, 2026 (Paulo's amendments incorporated);
+implemented in v2.14.0. Bookmarks with folders and search
+(Paulo, Dec 18, 2026), delivered with the accordion
+navigation restructure below as one release.
+
+Design (approved Dec 20, 2026):
+
+- A bookmark is a document identity — final URL exactly
+  (query kept), absolute file path, or `joplin://note/<id>`
+  — plus a user-owned title. Bookmarking at a heading
+  anchor keeps the fragment; the default title is
+  `Document › Heading`. No snapshot, hash or passage
+  reference. A changed page title never auto-renames a
+  bookmark. The same document may live in several folders,
+  never twice in one folder; re-adding edits the existing
+  entry.
+- Navbar is EXPLORE | TOC only. EXPLORE is an accordion
+  of sections in the order BOOKMARKS, FILES, NOTES
+  (Joplin collections), HISTORY, one expanded at a time.
+  `B` opens EXPLORE at BOOKMARKS, `h` at HISTORY, `e` at
+  the last-used section, `t` TOC, Tab cycles the two
+  tabs. `j`/`k` walk crosses section headers, Enter/`l`
+  expands a header, Enter on a leaf loads and focuses the
+  body, Right leaves for the body, Left toward
+  BACK/FORWARD; existing navbar semantics preserved.
+- Section titles are boxed between rules with shared
+  walls and no top line over BOOKMARKS; expanded title
+  full white, collapsed dim, selected reverse video;
+  headers pinned, expanded rows scroll between rules.
+  Root elements start at the leftmost column, indentation
+  only below root. Glyphs are single-width text only:
+  `▸`/`▾` closed/open (sections and folders), `·` leaf,
+  `●` current document, `★` bookmarked, `↗` web, `✎`
+  has-docnote, `…` cut row. No emoji icons.
+- All panels (EXPLORE, TOC, docnote sidepanel) scroll
+  vertically and horizontally with no scrollbars and no
+  edge indicators beyond `…`: vertical by walk and wheel
+  over the panel, horizontal by Shift+wheel, horizontal
+  wheel and `Alt+←`/`Alt+→` with panel focus (plain
+  arrows keep their meanings). Pan is per panel and
+  resets on section change; long rows truncate and pan,
+  never wrap.
+- `Ctrl+B` in the body opens the add/edit bookmark dialog
+  (title prefilled/editable, folder picker defaulting to
+  the last folder used, new folder inline, Save/Cancel;
+  an existing bookmark edits, with Remove). `★` in the
+  status bar marks a bookmarked document. `Ctrl+B` on a
+  selected HISTORY/FILES/NOTES entry bookmarks it; in
+  text contexts `Ctrl+B` stays cursor-left; the navbar
+  `Ctrl+B` page-up alias is dropped (PgUp remains).
+- Folders nest, empty folders are kept, root bookmarks
+  are allowed, sibling names are unique
+  case-insensitively. In BOOKMARKS: `n` new folder, `F2`
+  rename (and edit destination), `Del` delete with
+  confirmation (a non-empty folder states the count and
+  deletes its contents; no undo), `Ctrl+X`/`Ctrl+V`
+  cut/paste move. Manual order is the default and is
+  preserved; `Alt+↑`/`Alt+↓` reorder within a folder;
+  `s` cycles manual/title/recently-added, remembered;
+  folders above bookmarks.
+- `/` is find and `?` is help, everywhere. `/` searches
+  the expanded section: BOOKMARKS all folders (title,
+  URL/path, folder path; breadcrumb results), FILES
+  recursively under the current directory
+  (current-directory matches first, relative paths),
+  NOTES as Joplin query, HISTORY over titles/URLs. Live
+  results, Enter loads, Esc clears and restores tree and
+  selection. The old EXPLORE filter/`?`-search split is
+  retired; `S` remains site search.
+- Storage is one Markdown file,
+  `~/.local/share/zogg/bookmarks.md` (config
+  `bookmarks_file`): folders as nested headings,
+  bookmarks as `- [Title](destination)`. External edits
+  are picked up on open/`r`; unrecognised lines are
+  preserved verbatim on rewrite. No Joplin backend, no
+  browser import. Broken bookmarks stay visible with an
+  error badge; `F2` edits the destination; no
+  auto-reattach.
+- Anonymous shell: BOOKMARKS and NOTES sections hidden,
+  no `Ctrl+B`, no star; HISTORY and confined FILES
+  remain. A personalized shell account has its own file.
+- Out of scope: tags, descriptions, favicons, recent
+  collection, link bookmarking, import, B35 session sets.
 
 ### B38 — Notepad sidebar
 
@@ -837,6 +921,33 @@ selection, docnote) and the warn-once rule; session
 logging, resumption and association (document, passage,
 docnote); panel placement in the generic right sidebar;
 toggle key; shell/anonymous availability.
+
+### B44 — PDF support
+
+Status: registered Dec 20, 2026, undesigned; grill before
+building. PDF support (Paulo, Dec 20, 2026). Open: what
+opening a PDF means in the pager — extracted text as a
+document, page structure and outline/TOC, search, links,
+images, scanned/image-only PDFs; conversion route
+(native library vs external tool, as with HTML); local
+files and web PDFs; identity, history, scroll position,
+bookmarks and docnotes for a PDF; EXPLORE listing and
+preview; shell confinement and anonymous availability.
+
+### B45 — EPUB support
+
+Status: registered Dec 20, 2026, undesigned; grill before
+building. EPUB support (Paulo, Dec 20, 2026). Open: what
+opening an EPUB means in the pager — spine/chapter
+structure and TOC, internal links and anchors, images,
+metadata (title, author); conversion route (native
+unpacking/conversion vs external tool); local files and
+web EPUBs; identity, history, scroll position, bookmarks
+and docnotes for a book and for a chapter within it;
+EXPLORE listing and preview; shell confinement and
+anonymous availability. Related: B44 PDF support — shared
+document-identity and conversion questions, designed
+separately.
 
 ### B7 — Form widgets
 

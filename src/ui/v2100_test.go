@@ -491,13 +491,13 @@ func TestNavButtonsTopRowFrame2100(t *testing.T) {
 	}
 	histRow := -1
 	for i, line := range frame {
-		if strings.Contains(plainOf(line), "HISTORY") {
+		if strings.Contains(plainOf(line), "EXPLORE") {
 			histRow = i
 			break
 		}
 	}
 	if histRow <= 0 {
-		t.Errorf("navbar HISTORY tab row = %d, want below buttons row 0", histRow)
+		t.Errorf("navbar EXPLORE tab row = %d, want below buttons row 0", histRow)
 	}
 	// Click geometry: row 0 claims the buttons.
 	m2 := m

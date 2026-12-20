@@ -11,12 +11,12 @@ import (
 
 func TestNavTabDimAndKeyUnderline(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText.\n", 200, 40)
-	m.navTab = navTabHistory
+	m.navTab = navTabExplore
 	row := m.navTabBoxRow(1, 40)
-	// Selected HISTORY: white bold, H underlined.
+	// Selected EXPLORE: white bold, E underlined.
 	if !strings.Contains(row,
-		"\x1b[1;38;2;255;255;255m\x1b[4mH\x1b[24mISTORY") {
-		t.Errorf("selected HISTORY styling: %q", row)
+		"\x1b[1;38;2;255;255;255m\x1b[4mE\x1b[24mXPLORE") {
+		t.Errorf("selected EXPLORE styling: %q", row)
 	}
 	// Unselected TOC: dim, T underlined.
 	if !strings.Contains(row, "\x1b[2m\x1b[4mT\x1b[24mOC") {
@@ -24,8 +24,8 @@ func TestNavTabDimAndKeyUnderline(t *testing.T) {
 	}
 	m.navTab = navTabContents
 	row = m.navTabBoxRow(1, 40)
-	if !strings.Contains(row, "\x1b[2m\x1b[4mH\x1b[24mISTORY") {
-		t.Errorf("unselected HISTORY not dim/underlined: %q", row)
+	if !strings.Contains(row, "\x1b[2m\x1b[4mE\x1b[24mXPLORE") {
+		t.Errorf("unselected EXPLORE not dim/underlined: %q", row)
 	}
 	if !strings.Contains(row,
 		"\x1b[1;38;2;255;255;255m\x1b[4mT\x1b[24mOC") {

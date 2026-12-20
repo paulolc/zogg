@@ -378,6 +378,23 @@ func searchFileNodes(cfg Config, root, query string, showHidden bool) ([]*explor
 		}
 		return nil
 	})
+	// Current-directory matches first, then by relative
+	// path depth and name (B37 `/` find).
+	sort.SliceStable(nodes, func(i, j int) bool {
+		di := strings.Count(nodes[i].detail, string(filepath.Separator))
+		dj := strings.Count(nodes[j].detail, string(filepath.Separator))
+		if nodes[i].detail == "." {
+			di = -1
+		}
+		if nodes[j].detail == "." {
+			dj = -1
+		}
+		if di != dj {
+			return di < dj
+		}
+		return strings.ToLower(nodes[i].label) <
+			strings.ToLower(nodes[j].label)
+	})
 	return nodes, err
 }
 

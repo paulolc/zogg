@@ -105,13 +105,13 @@ func TestNavbarTitleUppercaseBlankLine(t *testing.T) {
 	lines := strings.Split(m.View(), "\n")
 	// Panel rows since v2.9.3: box-tab tops, labels,
 	// junction, entries.
-	if !strings.HasPrefix(plainOf(lines[0]), "┌─────────┬─────────┬─────┐") {
+	if !strings.HasPrefix(plainOf(lines[0]), "┌─────────┬─────┐") {
 		t.Errorf("row 0 = %q, want square-corner tab tops", plainOf(lines[0]))
 	}
-	if !strings.HasPrefix(plainOf(lines[1]), "│ HISTORY │ EXPLORE │ TOC │") {
+	if !strings.HasPrefix(plainOf(lines[1]), "│ EXPLORE │ TOC │") {
 		t.Errorf("row 1 = %q, want box-tab labels", plainOf(lines[1]))
 	}
-	if plain2 := plainOf(lines[2]); !strings.HasPrefix(plain2, "├─────────┴─────────┘     └") {
+	if plain2 := plainOf(lines[2]); !strings.HasPrefix(plain2, "├─────────┘     └") {
 		t.Errorf("row 2 = %q, want tab junction with TOC open into panel", plain2)
 	}
 	if m.tocEntryAtRow(2) != -1 || m.tocEntryAtRow(3) != m.tocOffset {

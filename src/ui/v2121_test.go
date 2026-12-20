@@ -9,23 +9,24 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// v2.12.1: one navbar semantics, HISTORY|EXPLORE|TOC,
-// lowercase e, no editor shortcut, old listing disabled.
+// v2.12.1: one navbar semantics, lowercase e, no editor
+// shortcut, old listing disabled. v2.14.0 (B37): tabs are
+// EXPLORE|TOC; HISTORY is an accordion section.
 
 func TestNavTabOrderAndJunction(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText.\n", 200, 40)
-	// Tops and labels: HISTORY | EXPLORE | TOC.
+	// Tops and labels: EXPLORE | TOC.
 	if got := plainOf(m.navTabBoxRow(0, 60)); !strings.HasPrefix(got,
-		"┌─────────┬─────────┬─────┐") {
+		"┌─────────┬─────┐") {
 		t.Errorf("tops = %q", got)
 	}
 	if got := plainOf(m.navTabBoxRow(1, 60)); !strings.HasPrefix(got,
-		"│ HISTORY │ EXPLORE │ TOC │") {
+		"│ EXPLORE │ TOC │") {
 		t.Errorf("labels = %q", got)
 	}
-	// Shortcut letters underlined (h/e/t).
+	// Shortcut letters underlined (e/t).
 	labels := m.navTabBoxRow(1, 60)
-	for _, want := range []string{"\x1b[4mH\x1b[24m", "\x1b[4mE\x1b[24m", "\x1b[4mT\x1b[24m"} {
+	for _, want := range []string{"\x1b[4mE\x1b[24m", "\x1b[4mT\x1b[24m"} {
 		if !strings.Contains(labels, want) {
 			t.Errorf("labels missing underline %q: %q", want, labels)
 		}
@@ -34,9 +35,8 @@ func TestNavTabOrderAndJunction(t *testing.T) {
 	// the showing tab is open, its right wall closes into
 	// the panel top border in an aligned corner.
 	for tab, want := range map[navTabKind]string{
-		navTabHistory:  "│         └─────────┴─────┴",
-		navTabExplore:  "├─────────┘         └─────┴",
-		navTabContents: "├─────────┴─────────┘     └",
+		navTabExplore:  "│         └─────┴",
+		navTabContents: "├─────────┘     └",
 	} {
 		m.navTab = tab
 		if got := plainOf(m.navTabBoxRow(2, 60)); !strings.HasPrefix(got, want) {
@@ -49,11 +49,11 @@ func TestNavTabOrderAndJunction(t *testing.T) {
 	// Panel exactly tab width: right wall is the border.
 	m.navTab = navTabContents
 	if got := plainOf(m.navTabBoxRow(2, navTabsWidth)); got !=
-		"├─────────┴─────────┘     │" {
+		"├─────────┘     │" {
 		t.Errorf("junction exact width = %q", got)
 	}
 	// Narrower than the tabs: right edge still closes.
-	for _, pw := range []int{10, 20, 26} {
+	for _, pw := range []int{10, 14, 17} {
 		for row := 0; row < 3; row++ {
 			got := []rune(plainOf(m.navTabBoxRow(row, pw)))
 			if len(got) != pw {
@@ -76,9 +76,8 @@ func TestNavTabOrderAndJunction(t *testing.T) {
 		}
 	}
 	// Mouse tab mapping follows the order.
-	if m.navTabAtX(2, 60) != int(navTabHistory) ||
-		m.navTabAtX(15, 60) != int(navTabExplore) ||
-		m.navTabAtX(24, 60) != int(navTabContents) {
+	if m.navTabAtX(2, 60) != int(navTabExplore) ||
+		m.navTabAtX(13, 60) != int(navTabContents) {
 		t.Error("navTabAtX order wrong")
 	}
 }
@@ -209,10 +208,19 @@ func TestExploreMouseSelectOnlyDoubleLoads(t *testing.T) {
 		t.Fatal("other.md not in rows")
 	}
 	rendered := m.renderedPath
+	screenRow := -1
+	for i, lr := range m.exploreLayout() {
+		if lr.row == idx {
+			screenRow = i + 3
+		}
+	}
+	if screenRow < 0 {
+		t.Fatal("other.md not in accordion layout")
+	}
 	// Single click: select only, body untouched.
 	m.tocPress = tocPressEntry
-	m.tocPressRow = idx + 3
-	cmd, ok := m.tocReleaseAt(5, idx+3)
+	m.tocPressRow = screenRow
+	cmd, ok := m.tocReleaseAt(5, screenRow)
 	if !ok || cmd != nil {
 		t.Errorf("single click cmd=%v ok=%v, want select only", cmd, ok)
 	}
@@ -221,8 +229,8 @@ func TestExploreMouseSelectOnlyDoubleLoads(t *testing.T) {
 	}
 	// Double click: loads like Enter.
 	m.tocPress = tocPressEntry
-	m.tocPressRow = idx + 3
-	cmd, ok = m.tocReleaseAt(5, idx+3)
+	m.tocPressRow = screenRow
+	cmd, ok = m.tocReleaseAt(5, screenRow)
 	if !ok || cmd == nil {
 		t.Fatal("double click did not load")
 	}

@@ -267,23 +267,25 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 	if !strings.HasPrefix(lines[0], "< BACK") {
 		t.Errorf("line 0 = %q, want BACK at the top-left edge", lines[0])
 	}
-	if !strings.HasPrefix(lines[1], "┌─────────┬─────────┬─────┐") {
+	if !strings.HasPrefix(lines[1], "┌─────────┬─────┐") {
 		t.Errorf("line 1 = %q, want tab tops below the buttons row", lines[2])
 	}
-	if !strings.HasPrefix(lines[2], "│ HISTORY │ EXPLORE │ TOC │") {
+	if !strings.HasPrefix(lines[2], "│ EXPLORE │ TOC │") {
 		t.Errorf("line 2 = %q, want box-tab labels", lines[3])
 	}
-	if !strings.HasPrefix(lines[3], "├─────────┴─────────┘     └") {
+	if !strings.HasPrefix(lines[3], "├─────────┘     └") {
 		t.Errorf("line 3 = %q, want junction, TOC open", lines[4])
 	}
 	// h opens history; the junction flips.
 	m, _ = m.update(key('h'))
-	if m.navTab != navTabHistory || m.navFocus != navFocusHistory {
-		t.Fatalf("h: tab=%v focus=%v", m.navTab, m.navFocus)
+	if m.navTab != navTabExplore || m.navFocus != navFocusExplore ||
+		m.explore.section != sectionHistory {
+		t.Fatalf("h: tab=%v focus=%v section=%q", m.navTab, m.navFocus,
+			m.explore.section)
 	}
 	lines = strings.Split(plainOf(m.View()), "\n")
-	if !strings.HasPrefix(lines[3], "│         └─────────┴─────┴") {
-		t.Errorf("history line 3 = %q, want junction, HISTORY open", lines[4])
+	if !strings.HasPrefix(lines[3], "│         └─────┴") {
+		t.Errorf("history line 3 = %q, want junction, EXPLORE open", lines[4])
 	}
 	// The tabs are not walk stops: never inverse, and
 	// Left/Right move entries <-> PREVIOUS/body, never
@@ -293,36 +295,41 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 		t.Error("tab label inverse video (walkable look)")
 	}
 	m.moveLink(dirLeft)
-	if m.navFocus != navFocusBack || m.navTab != navTabHistory {
+	if m.navFocus != navFocusBack || m.navTab != navTabExplore {
 		t.Fatalf("left from history entries: focus=%v tab=%v",
 			m.navFocus, m.navTab)
 	}
 	m.moveLink(dirRight)
-	if m.navFocus != navFocusHistory || m.navTab != navTabHistory {
+	if m.navFocus != navFocusExplore || m.navTab != navTabExplore {
 		t.Fatalf("right from PREVIOUS: focus=%v tab=%v",
 			m.navFocus, m.navTab)
 	}
 	m.moveLink(dirRight)
-	if m.navFocus != navFocusBody || m.navTab != navTabHistory {
-		t.Fatalf("right from history entries: focus=%v tab=%v, want body/history",
+	if m.navFocus != navFocusBody || m.navTab != navTabExplore {
+		t.Fatalf("right from history entries: focus=%v tab=%v, want body/explore",
 			m.navFocus, m.navTab)
 	}
-	// Tab toggles panels, walk landing on the entries.
-	// Tab order HISTORY -> EXPLORE -> TOC (v2.12.1).
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if m.navTab != navTabExplore || m.navFocus != navFocusExplore {
-		t.Fatalf("tab: tab=%v focus=%v, want EXPLORE entries",
-			m.navTab, m.navFocus)
-	}
+	// Tab cycles the two tabs (B37), walk landing on the
+	// entries; EXPLORE keeps its HISTORY section.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
 	if m.navTab != navTabContents || m.navFocus != navFocusContents {
-		t.Fatalf("tab again: tab=%v focus=%v, want TOC entries",
+		t.Fatalf("tab: tab=%v focus=%v, want TOC entries",
 			m.navTab, m.navFocus)
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if m.navTab != navTabHistory || m.navFocus != navFocusHistory {
-		t.Fatalf("tab thrice: tab=%v focus=%v, want HISTORY entries",
+	if m.navTab != navTabExplore || m.navFocus != navFocusExplore {
+		t.Fatalf("tab again: tab=%v focus=%v, want EXPLORE entries",
 			m.navTab, m.navFocus)
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.navTab != navTabContents {
+		t.Fatalf("tab thrice: tab=%v, want TOC", m.navTab)
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.navTab != navTabExplore || m.navFocus != navFocusExplore ||
+		m.explore.section != sectionHistory {
+		t.Fatalf("tab thrice: tab=%v focus=%v section=%q, want EXPLORE/HISTORY",
+			m.navTab, m.navFocus, m.explore.section)
 	}
 }
 

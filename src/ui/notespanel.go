@@ -969,6 +969,13 @@ func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 		if idx := r - 1; idx >= 0 && idx < len(editorLines) {
 			text = editorLines[idx]
 		}
+		if m.notesPan > 0 {
+			// Horizontal pan (B37): window the styled
+			// line at the pan offset, … marking the cut.
+			plain := buildPlainMap(text).plain
+			window := panelPanSlice(plain, m.notesPan, max(inner-2, 0))
+			return "\x1b[0m│ " + window + " │\x1b[0m"
+		}
 		pad := max(inner-2-plainWidth(text), 0)
 		return "\x1b[0m│ " + text + "\x1b[0m" +
 			strings.Repeat(" ", pad) + " │\x1b[0m"

@@ -362,7 +362,7 @@ func TestSidepanelExitFocusBody2133(t *testing.T) {
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: '?', Text: "?"})
 	// Esc closes the docnote panel, focus body.
-	m.navFocus = navFocusHistory
+	m.navFocus = navFocusExplore
 	m, _ = m.update(kEsc)
 	if m.notes.sidebar.open || m.navFocus != navFocusBody {
 		t.Fatal("docnote Esc close did not focus body")
@@ -392,7 +392,8 @@ func TestSidepanelExitFocusBody2133(t *testing.T) {
 	m.notes.sidebar.open = true
 	m.notes.sidebar.focused = false
 	m = typeNotesKeys(m, "h")
-	if !m.tocOpen() || m.navFocus != navFocusHistory {
+	if !m.tocOpen() || m.navFocus != navFocusExplore ||
+		m.explore.section != sectionHistory {
 		t.Fatal("h did not open HISTORY walk")
 	}
 	m = typeNotesKeys(m, "h")

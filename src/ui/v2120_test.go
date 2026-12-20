@@ -654,29 +654,28 @@ func TestExploreKeysFilterSearchSort(t *testing.T) {
 	root := m.explore.roots[0]
 	children, _ := loadExploreChildren(m.common.cfg, root, "name", "updated", false, false)
 	m.onExploreChildren(exploreChildrenMsg{nodeID: root.id, children: children})
-	// Filter input.
+	// Find input (B37: `/` is find in the section).
 	if _, ok := m.exploreKey(tea.KeyPressMsg{Text: "/"}); !ok {
 		t.Fatal("/ not consumed")
 	}
 	m.exploreKey(tea.KeyPressMsg{Text: "doc"})
-	if m.explore.filter != "doc" {
-		t.Errorf("filter = %q", m.explore.filter)
+	if m.explore.find == nil || m.explore.find.query != "doc" {
+		t.Errorf("find = %+v", m.explore.find)
 	}
-	m.exploreKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if m.explore.inputMode != exploreInputNone {
-		t.Error("filter input still open")
+	m.exploreKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.explore.find != nil {
+		t.Error("find input still open after Esc")
 	}
 	// Sort toggle.
 	m.exploreKey(tea.KeyPressMsg{Text: "s"})
 	if m.explore.sortFiles != "updated" {
 		t.Errorf("sort = %q", m.explore.sortFiles)
 	}
-	// Search input opens.
-	m.exploreKey(tea.KeyPressMsg{Text: "?"})
-	if m.explore.inputMode != exploreInputSearch {
-		t.Error("search input not open")
+	// `?` is help everywhere (B37): EXPLORE does not
+	// consume it as a search input.
+	if _, ok := m.exploreKey(tea.KeyPressMsg{Text: "?"}); ok {
+		t.Error("? consumed by EXPLORE; it is help")
 	}
-	m.exploreKey(tea.KeyPressMsg{Code: tea.KeyEscape})
 }
 
 func TestJoplinSelfNoteProvenanceAndAttachments(t *testing.T) {
@@ -725,12 +724,12 @@ func TestJoplinSelfNoteProvenanceAndAttachments(t *testing.T) {
 func TestExploreInputTypingOwnsKeyboard(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\nText.\n", 200, 40)
 	_ = m.switchNavTab(navTabExplore)
-	m.exploreKey(tea.KeyPressMsg{Text: "?"})
+	m.exploreKey(tea.KeyPressMsg{Text: "/"})
 	for _, r := range "beta mM[" {
 		m, _ = m.update(tea.KeyPressMsg{Text: string(r)})
 	}
-	if m.explore.input != "beta mM[" {
-		t.Errorf("search input = %q, want typed text", m.explore.input)
+	if m.explore.find == nil || m.explore.find.query != "beta mM[" {
+		t.Errorf("find input = %+v, want typed text", m.explore.find)
 	}
 	if m.navTab != navTabExplore {
 		t.Errorf("typing switched tab to %v", m.navTab)

@@ -22,11 +22,13 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 	m.histIdx = 1
 	// h opens history, current stop selected, newest first.
 	m, _ = m.update(tea.KeyPressMsg{Code: 'h', Text: "h"})
-	if m.navTab != navTabHistory || m.navFocus != navFocusHistory {
-		t.Fatalf("h: tab=%v focus=%v", m.navTab, m.navFocus)
+	if m.navTab != navTabExplore || m.navFocus != navFocusExplore ||
+		m.explore.section != sectionHistory {
+		t.Fatalf("h: tab=%v focus=%v section=%q", m.navTab, m.navFocus,
+			m.explore.section)
 	}
 	view := plainOf(m.View())
-	for _, want := range []string{"│ HISTORY │ EXPLORE │ TOC │", "Forward Doc", "Title › alpha", "First Doc", "< BACK", "FORWARD >"} {
+	for _, want := range []string{"│ EXPLORE │ TOC │", "▾ HISTORY", "Forward Doc", "Title › alpha", "First Doc", "< BACK", "FORWARD >"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("history view missing %q", want)
 		}
@@ -50,32 +52,41 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 	}
 	m.moveLink(dirRight)
 	m.moveLink(dirRight)
-	if m.navFocus != navFocusHistory || m.navTab != navTabHistory {
+	if m.navFocus != navFocusExplore || m.navTab != navTabExplore {
 		t.Fatalf("right from buttons: focus=%v tab=%v", m.navFocus, m.navTab)
 	}
 	m.moveLink(dirRight)
 	if m.navFocus != navFocusBody {
 		t.Fatalf("right from history entries: focus=%v, want body", m.navFocus)
 	}
-	// Tab order HISTORY -> EXPLORE -> TOC (v2.12.1).
+	// Tab cycles the two tabs (B37): from EXPLORE showing
+	// it lands on TOC, again back on EXPLORE/HISTORY.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if m.navFocus != navFocusExplore || m.navTab != navTabExplore {
-		t.Fatalf("tab to EXPLORE: focus=%v tab=%v", m.navFocus, m.navTab)
+	if m.navFocus != navFocusContents || m.navTab != navTabContents {
+		t.Fatalf("tab to TOC: focus=%v tab=%v", m.navFocus, m.navTab)
 	}
-	// [ ] switches tabs.
 	m, _ = m.update(tea.KeyPressMsg{Code: '[', Text: "["})
-	if m.navTab != navTabHistory {
-		t.Error("[ did not switch to history")
+	if m.navTab != navTabExplore {
+		t.Error("[ did not switch to EXPLORE")
 	}
-	// Down/up navigate history entries; Enter on current
-	// stop is a no-op jump.
+	m, _ = m.update(tea.KeyPressMsg{Code: ']', Text: "]"})
+	if m.navTab != navTabContents {
+		t.Error("] did not switch to TOC")
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: '[', Text: "["})
+	if m.navTab != navTabExplore || m.explore.section != sectionHistory {
+		t.Error("] did not switch back to EXPLORE/HISTORY")
+	}
+	// Down/up navigate history entries from the current
+	// stop (newest first: forward, current, oldest).
+	sel := m.tocSel
 	m.moveLink(dirDown)
-	if m.tocSel != 2 {
-		t.Errorf("down in history: sel=%d, want 2 (oldest)", m.tocSel)
+	if m.tocSel != sel+1 {
+		t.Errorf("down in history: sel=%d, want %d (oldest)", m.tocSel, sel+1)
 	}
 	m.moveLink(dirUp)
-	if m.tocSel != 1 {
-		t.Errorf("up in history: sel=%d, want 1", m.tocSel)
+	if m.tocSel != sel {
+		t.Errorf("up in history: sel=%d, want %d", m.tocSel, sel)
 	}
 }
 

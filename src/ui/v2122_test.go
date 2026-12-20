@@ -20,7 +20,7 @@ import (
 func TestJunctionCornersAllTabsWidths(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText.\n", 200, 40)
 	for _, pw := range []int{20, 26, 27, 28, 39, 50, 60} {
-		for _, tab := range []navTabKind{navTabHistory, navTabExplore, navTabContents} {
+		for _, tab := range []navTabKind{navTabExplore, navTabContents} {
 			m.navTab = tab
 			junction := []rune(plainOf(m.navTabBoxRow(2, pw)))
 			if len(junction) != pw {
@@ -182,7 +182,7 @@ func TestNavContextAndTabSelectionMemory(t *testing.T) {
 	}
 	m.histIdx = 2
 	// Walk TOC to Beta, Tab to EXPLORE, Tab back: TOC
-	// selection kept.
+	// selection kept (B37: two tabs).
 	_ = m.switchNavTab(navTabContents)
 	beta := -1
 	for i, e := range m.toc {
@@ -191,7 +191,6 @@ func TestNavContextAndTabSelectionMemory(t *testing.T) {
 		}
 	}
 	m.tocSel = beta
-	_ = m.cycleNavTab(1) // HISTORY
 	_ = m.cycleNavTab(1) // EXPLORE
 	if m.navTab != navTabExplore {
 		t.Fatalf("cycle to %v, want EXPLORE", m.navTab)
@@ -200,23 +199,35 @@ func TestNavContextAndTabSelectionMemory(t *testing.T) {
 	if m.navTab != navTabContents || m.tocSel != beta {
 		t.Errorf("back on TOC sel=%d, want Beta %d", m.tocSel, beta)
 	}
-	// HISTORY selection kept across switches too.
-	_ = m.cycleNavTab(1) // HISTORY (from TOC)
-	if m.tocSel != 0 {   // current stop row (newest first)
-		t.Errorf("HISTORY sel=%d, want current stop row 0", m.tocSel)
+	// HISTORY section selection: h lands on the current
+	// stop; walking to the oldest is kept across a tab
+	// cycle through EXPLORE's other sections.
+	_ = m.openHistoryTab()
+	if m.explore.section != sectionHistory {
+		t.Fatalf("section = %q, want HISTORY", m.explore.section)
 	}
-	m.tocSel = 2 // walk to oldest
-	_ = m.cycleNavTab(1)
-	_ = m.cycleNavTab(-1)
-	if m.navTab != navTabHistory || m.tocSel != 2 {
-		t.Errorf("HISTORY sel kept = %d tab %v, want 2", m.tocSel, m.navTab)
+	cur := m.explore.rows[m.tocSel]
+	if cur.kind != exploreHistory || cur.histIdx != m.histIdx {
+		t.Errorf("HISTORY sel = %+v, want current stop", cur)
 	}
-	// Leaving body to the left lands on context: current
-	// stop in HISTORY, current section in TOC.
+	// Walk to the oldest stop (last history row).
+	for i, row := range m.explore.rows {
+		if row.kind == exploreHistory {
+			m.tocSel = i
+		}
+	}
+	_ = m.cycleNavTab(1)  // TOC
+	_ = m.cycleNavTab(-1) // EXPLORE, HISTORY section kept
+	if m.navTab != navTabExplore || m.explore.section != sectionHistory {
+		t.Errorf("back: tab %v section %q", m.navTab, m.explore.section)
+	}
+	// Leaving body to the left lands on the last-used
+	// section context.
 	m.leaveTocPanel()
 	m.enterTocPanel()
-	if m.navTab != navTabHistory || m.tocSel != 0 {
-		t.Errorf("Left entry HISTORY sel=%d, want current stop 0", m.tocSel)
+	if m.navTab != navTabExplore || m.explore.section != sectionHistory {
+		t.Errorf("Left entry tab %v section %q, want EXPLORE/HISTORY",
+			m.navTab, m.explore.section)
 	}
 }
 
@@ -253,9 +264,9 @@ func TestExploreInputOwnsKeyboardAtModelLevel(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText.\n", 200, 40)
 	mdl := model{common: m.common, state: stateShowDocument, pager: m}
 	_ = mdl.pager.switchNavTab(navTabExplore)
-	// Open search input, type a query full of global keys.
+	// Open find input (B37 `/`), type a query full of global keys.
 	var tm tea.Model
-	tm, _ = mdl.Update(tea.KeyPressMsg{Text: "?"})
+	tm, _ = mdl.Update(tea.KeyPressMsg{Text: "/"})
 	mdl = tm.(model)
 	for _, r := range "annotations oiqehtmM[]" {
 		tm, _ = mdl.Update(tea.KeyPressMsg{Text: string(r)})
@@ -267,14 +278,16 @@ func TestExploreInputOwnsKeyboardAtModelLevel(t *testing.T) {
 			t.Fatalf("typing %q opened the exit dialog", r)
 		}
 	}
-	if got := mdl.pager.explore.input; got != "annotations oiqehtmM[]" {
-		t.Errorf("search input = %q", got)
+	if mdl.pager.explore.find == nil ||
+		mdl.pager.explore.find.query != "annotations oiqehtmM[]" {
+		t.Errorf("find input = %+v", mdl.pager.explore.find)
 	}
 	// Paste lands in the input too.
 	tm, _ = mdl.Update(tea.PasteMsg{Content: " pasted"})
 	mdl = tm.(model)
-	if !strings.HasSuffix(mdl.pager.explore.input, " pasted") {
-		t.Errorf("paste missing: %q", mdl.pager.explore.input)
+	if mdl.pager.explore.find == nil ||
+		!strings.HasSuffix(mdl.pager.explore.find.query, " pasted") {
+		t.Errorf("paste missing: %+v", mdl.pager.explore.find)
 	}
 }
 
