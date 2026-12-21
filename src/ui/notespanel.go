@@ -137,10 +137,6 @@ type notesPanel struct {
 	conflict      *joplinConflictState
 	conflictFocus int
 
-	// pendingRef is a body selection left pending for
-	// reference insertion on first write (design B41).
-	pendingRef *pendingDocRef
-
 	// Info panel (v2.13.1): generated, non-editable,
 	// collapsed by default; infoSelected is the cursor
 	// standing on the frame title as one unit (v2.13.3).
@@ -430,7 +426,6 @@ func (m *pagerModel) syncNotesForDocument() tea.Cmd {
 	np.reattach = nil
 	np.conflict = nil
 	np.explicitOpen = false
-	np.pendingRef = nil
 	np.backend = ""
 	np.joplinNoteID = ""
 	np.joplinUpdated = 0
@@ -566,8 +561,8 @@ func (m *pagerModel) scheduleNotesSave() tea.Cmd {
 }
 
 // toggleNotesPanel is `m` in the body: open and focus,
-// collapse when open and unfocused, and — with a text
-// selection — a pending passage reference (B41).
+// collapse when open and unfocused. Selecting text
+// creates nothing (B46): references are explicit.
 func (m *pagerModel) toggleNotesPanel() tea.Cmd {
 	if !m.common.cfg.notesEnabled() {
 		return m.showStatusMessage(pagerStatusMessage{
@@ -593,11 +588,7 @@ func (m *pagerModel) toggleNotesPanel() tea.Cmd {
 	if np.sidebar.open && !np.sidebar.focused && !m.tsel.active {
 		return m.collapseNotesPanel()
 	}
-	cmd := m.openNotesPanel()
-	if arm := m.armPendingFromSelection(); arm != nil {
-		return tea.Batch(cmd, arm)
-	}
-	return cmd
+	return m.openNotesPanel()
 }
 
 // openNotesPanel expands the sidebar and focuses the
@@ -631,7 +622,6 @@ func (m *pagerModel) openNotesPanel() tea.Cmd {
 // Focus lands on the main text (v2.13.3).
 func (m *pagerModel) collapseNotesPanel() tea.Cmd {
 	np := &m.notes
-	np.pendingRef = nil
 	m.flushNotes()
 	reserved := m.notesReservedWidth()
 	np.sidebar.open = false
@@ -654,39 +644,6 @@ func (m *pagerModel) rerenderForNotes() tea.Cmd {
 	}
 	body := string(utils.RemoveFrontmatter([]byte(m.currentDocument.Body)))
 	return m.renderCmd(body, nil, "", false)
-}
-
-// pendingDocRef is a body selection awaiting reference
-// insertion (design B41): the generated reference, the
-// document it pins, and its opening words for the panel
-// status.
-type pendingDocRef struct {
-	ref        docRef
-	identity   noteIdentity
-	sourceBody string
-	opening    string
-}
-
-// setPendingDocRef maps the current body selection to a
-// passage reference against the current document version.
-// The selection stays painted; clearing it cancels.
-func (m *pagerModel) setPendingDocRef() bool {
-	np := &m.notes
-	if !m.tsel.active || !np.hasIdentity {
-		return false
-	}
-	plain := extractPlainText(np.sourceBody)
-	start, end, ok := m.selectionPlainRange(plain)
-	if !ok {
-		return false
-	}
-	hash := strings.TrimPrefix(np.docHash, "sha256:")
-	ref := makeDocRef(hash, plain, start, end)
-	np.pendingRef = &pendingDocRef{
-		ref: ref, identity: np.identity,
-		sourceBody: np.sourceBody, opening: ref.openingWords(),
-	}
-	return true
 }
 
 // openNotesIndex is `M`: regenerate the index and open it
@@ -1023,9 +980,6 @@ func (m pagerModel) notesStatusText() string {
 	if np.changed || noteChangedFlag(np.doc.meta) {
 		tail += " · source changed"
 	}
-	if np.pendingRef != nil {
-		tail += " · ¶ ref pending: " + np.pendingRef.opening + "…"
-	}
 	if m.notesVimKeys() {
 		switch np.vimMode {
 		case vimInsert:
@@ -1164,7 +1118,7 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 	_ = m.focusNotesEditor()
 	m.notesClickPlaceCursor(x-x0-2, y-y0-1)
 	m.clearRefHighlightIfDeselected()
-	return m.armPendingFromSelection(), true
+	return nil, true
 }
 
 // notesMouseMotion handles the resize drag.
@@ -1196,11 +1150,7 @@ func (m *pagerModel) notesMouseRelease(x, y int) (tea.Cmd, bool) {
 				return m.showStatusMessage(pagerStatusMessage{
 					"No note for this document (piped input, or a note itself)", true}), true
 			}
-			cmd := m.openNotesPanel()
-			if arm := m.armPendingFromSelection(); arm != nil {
-				return tea.Batch(cmd, arm), true
-			}
-			return cmd, true
+			return m.openNotesPanel(), true
 		}
 		return nil, true
 	}

@@ -223,9 +223,10 @@ func TestReferenceRestingLinkStyle2133(t *testing.T) {
 	if !strings.Contains(m.cleanContent, m.linkStyleOn) {
 		t.Errorf("body link lacks %q:\n%q", m.linkStyleOn, m.cleanContent)
 	}
-	selectRenderedLine(t, &m, "quoted passage")
 	m = typeNotesKeys(m, "m")
-	m = typeNotesKeys(m, "thought")
+	seedExistingDocRef(t, &m,
+		"The quoted passage stands here today.", "thought")
+	m.notes.cursor = len([]rune(m.notes.editor.Value()))
 	joined := strings.Join(m.notes.renderEditorLines(&m), "\n")
 	if !strings.Contains(joined, m.linkStyleOn) ||
 		!strings.Contains(joined, "¶ ") {
@@ -294,12 +295,28 @@ func TestExactPassageHighlight2133(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := notesPager(t, tc.body, 200, 40)
-			selectRenderedSpan(t, &m, tc.needle, tc.occurrence)
 			m = typeNotesKeys(m, "m")
-			if m.notes.pendingRef == nil {
-				t.Fatal("no pending reference for tiny selection")
+			// Seed an existing B41 reference to the
+			// needle's occurrence (creation is B46 now;
+			// exact highlight of existing refs stays).
+			plain := extractPlainText(m.notes.sourceBody)
+			text := string(plain.runes)
+			idx := -1
+			for n := 0; n <= tc.occurrence; n++ {
+				k := strings.Index(text[idx+1:], tc.needle)
+				if k < 0 {
+					t.Fatalf("occurrence %d of %q not in plain text", tc.occurrence, tc.needle)
+				}
+				idx = idx + 1 + k
 			}
-			m = typeNotesKeys(m, "thought")
+			start := len([]rune(text[:idx]))
+			hash := strings.TrimPrefix(m.notes.docHash, "sha256:")
+			ref := makeDocRef(hash, plain, start, start+len([]rune(tc.needle)))
+			if m.notes.doc != nil {
+				_, _ = ensureSnapshot(m.common.cfg, m.notes.doc, m.notes.sourceBody)
+			}
+			m.seedDocRefSnapshot(hash, m.notes.sourceBody, m.notes.identity, m.notes.title)
+			m.notes.setEditorValue(ref.raw+"\nthought", 0)
 			atoms := editorAtoms(m.notes.editor.Value())
 			if len(atoms) != 1 {
 				t.Fatalf("atoms = %d, want 1", len(atoms))

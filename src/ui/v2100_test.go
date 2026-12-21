@@ -219,7 +219,10 @@ func TestNotesToggleTypeAutosave2100(t *testing.T) {
 // B41 replaced citation capture: m with a selection
 // leaves a pending passage reference, inserted on first
 // write. Full coverage in v2130_test.go.
+
 func TestNotesCitationCapture2100(t *testing.T) {
+	// B46: selecting text and opening the note creates
+	// nothing; typing inserts nothing but the typing.
 	body := "# Book\n\n## Chapter One\n\nThe quoted passage stands here.\n"
 	m, _ := notesPager(t, body, 160, 40)
 	line := -1
@@ -240,22 +243,13 @@ func TestNotesCitationCapture2100(t *testing.T) {
 	if !m.notes.sidebar.open || !m.notesFocused() {
 		t.Fatal("m with selection did not open+focus")
 	}
-	if m.notes.pendingRef == nil {
-		t.Fatal("selection did not leave a pending reference")
-	}
-	if got := m.notes.editor.Value(); strings.Contains(got, "> ") {
-		t.Errorf("citation blockquote still captured:\n%s", got)
-	}
 	m = typeNotesKeys(m, "my thought")
 	got := m.notes.editor.Value()
-	if !strings.Contains(got, "#:~:text=") ||
-		!strings.Contains(got, "my thought") {
-		t.Errorf("reference not inserted on first write:\n%s", got)
+	if strings.Contains(got, "#:~:text=") || strings.Contains(got, "> ") {
+		t.Errorf("automatic reference inserted:\n%s", got)
 	}
-	m.flushNotes()
-	data, err := os.ReadFile(m.notes.doc.path)
-	if err != nil || !strings.Contains(string(data), "#:~:text=") {
-		t.Errorf("reference not saved: %v\n%s", err, data)
+	if !strings.Contains(got, "my thought") {
+		t.Errorf("typed text missing:\n%s", got)
 	}
 }
 

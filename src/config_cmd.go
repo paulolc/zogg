@@ -111,6 +111,15 @@ shell_anonymous: false
 # new notes are created in Joplin's Zogg/Notes notebook;
 # existing filesystem notes still open locally.
 notes_backend: auto
+# hypothes.is references (Ctrl+r writes / Ctrl+R collects a passage
+# reference into the docnote) and annotations (a annotates a
+# selection; layers in EXPLORE > ANNOTATIONS). The token comes from
+# this file (mode 600) — never put the token itself in this config.
+#hypothesis_token_file: "~/.config/hypothesis/api-token"
+#hypothesis_force_private: false
+# annotation rendering: hyperlinked or invisible (enabled layers
+# always activate on walk/hover either way)
+annotations_style: hyperlinked
 `
 
 var configCmd = &cobra.Command{

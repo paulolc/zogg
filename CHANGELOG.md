@@ -8,6 +8,52 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.15.0 — 2026-12-20
+
+- B46 References rework (designed and approved Dec 20,
+  2026): passage references are hypothes.is annotations.
+  Identity is the annotation URL, meaning is the link's
+  descriptive text (author if known, title, opening
+  words; canonical locator never inferred). Creation is
+  explicit only — automatic reference creation, the
+  pending reference and Alt+R are removed; existing B41
+  references are left exactly as they are and keep
+  rendering and following. `Ctrl+r` writes: create from
+  the body selection, insert quote + citation after the
+  end of the note cursor's line, focus to the note.
+  `Ctrl+R` collects: insert, focus stays/returns to the
+  text, a closed panel stays closed. Visibility follows
+  the document (public web public; file/Joplin private;
+  `hypothesis_force_private` overrides). Deduplication
+  by document + quote + context. Offline: a reserve of
+  50 pre-created IDs spent by PATCH, queue with pending
+  count in the status; empty reserve creates nothing.
+  Following a hyp.is link resolves quote, then context,
+  then position, highlighting mid-screen; orphaned is
+  stated; a vanished document opens the citation+quote
+  card. Token from `hypothesis_token_file`; anonymous
+  shell creation disabled. Body reload is `r`/F5 only.
+- B29 Annotations (designed and approved Dec 20, 2026):
+  a brief explanation attached to a snippet, shown
+  where the snippet occurs. A layer is just a set of
+  annotations active at a given time (tags
+  `zogg-annotation`, `zogg-layer:<name>`, `zogg-global`;
+  multiple layers per annotation, no local database).
+  Global annotations show on every exact whole-snippet
+  occurrence in the document; specific ones on their
+  anchored occurrence. `a` annotates the selection
+  (defaults: last-used layer, single-word global);
+  brief is the body's first paragraph, detail follows.
+  Global rendering option `annotations_style:
+  hyperlinked|invisible`; enabled layers always
+  activate on walk/hover with stacked briefs in layer
+  order; Enter/click expands to full body and edit.
+  ANNOTATIONS section in the EXPLORE accordion: layers
+  with toggles (Space) and counts, selecting a layer
+  lists its annotations in document order, Enter jumps.
+  Active layers remembered per document. Always
+  private; same offline reserve; anonymous shell none.
+
 ## v2.14.0 — 2026-12-20
 
 - B37 Bookmarks + accordion navigation (design approved

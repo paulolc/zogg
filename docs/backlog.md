@@ -42,8 +42,10 @@ Still to be implemented:
   - **B7.5 — Dropdowns:** select one value from a list.
 - **B26 — Narrow CSS hidden-element filter:** unneeded
   (Dec 17, 2026; native readability covers the case).
-- **B29 — Annotations:** local store in W3C Web
-  Annotation format, optional hypothes.is sync.
+- **B29 — Annotations:** brief explanations on snippets,
+  layers as sets, global/specific; designed Dec 20, 2026.
+- **B46 — References rework:** hypothes.is passage
+  references replacing B41 creation; designed Dec 20, 2026.
 - **B31 — Inline WYSIWYG editing:** edit Markdown in
   place, rendered on the spot.
 - **B35 — Savepoint/restore:** resume where I left, with
@@ -244,78 +246,84 @@ only via configured renderer. No sixel → alt text.
 
 ### B29 — Annotations
 
-Status: registered Dec 17, 2026, undesigned; design grill
-before building. Local store first, in W3C Web Annotation
-format (text-quote selectors), optional sync to
-hypothes.is via API token (Paulo's choice Dec 17, 2026).
-Self-hosted Hypothesis `h` rejected as heavy
-(PostgreSQL/Elasticsearch/RabbitMQ, extension built for
-public service); no federated annotation protocol exists.
-Open: anchor identity for local files, marker/tooltip UX
-(sidenote machinery), create/edit/delete keys, sync
-direction and conflict handling.
+Status: implemented in v2.15.0 (Dec 20, 2026). Designed Dec 20, 2026 (use-case first, then grill;
+Paulo approved all 12 items, item 7 amended). Supersedes
+the Dec 17 registration and Dec 18 mechanics draft; the
+local-store-first, frozen-version,
+study/review-mode and field-set draft is not the design.
+Full record: `~/.local/share/zogg/design/zogg-annotations-usecase.md`.
 
-Mechanics draft (Dec 18, 2026 brainstorm):
+Use case (Paulo): reading dense texts (e.g. the Vishnu
+Purana, flooded with names and epithets), attach brief
+explanations to words/passages not understood — character
+names, concepts, abbreviations, acronyms — popping up on
+hover or keyboard walk. Brief first; detail on demand.
 
-- An annotation is a note attached to a contiguous citation
-  (text-quote selector with prefix/suffix context).
-- A document can carry multiple annotation layers; each layer
-  holds multiple annotations. Layers are shown independently
-  or cumulatively, each highlighted in a different text colour.
-- A layer corresponds to a document note containing all the
-  layer's annotations. Open: stored note vs generated view of
-  the layer (drift risk if both are stored).
-- All annotations are logged and indexed globally, queryable
-  across documents. Subject/study notes aggregate annotations
-  across sources; the document is an attribute of each
-  annotation.
-- Annotations address a specific document version, frozen in
-  time. First annotation on a document saves a copy of it
-  under version control; later document changes are added to
-  that version control. Open: full VCS vs captured copy +
-  content hash + quote re-anchoring, with remap confirmed
-  only when ambiguous; orphan flagging when re-anchoring fails.
-- Two implicit modes, same interface: study annotations on
-  external/frozen sources (accumulate, no resolution state),
-  and review annotations on a versioned document (reviewers
-  annotate version N, author responds in thread, incorporates
-  or rejects, issues N+1; annotations stay anchored to N).
-  Review adds an optional per-annotation state: open,
-  responded, incorporated, rejected. Annotating one's own
-  living notes is not a design target.
-- Annotation text is small (400 chars as guidance), and may
-  link to other Markdown documents or web pages.
-- Fields: title, summary, body, references, discussion/
-  commentary thread; history is metadata. Open: title
-  mandatory vs optional/derived; summary/body/references as
-  separate fields vs one body with links; discussion and
-  commentary as one thread.
-- AI assistant, when available: calling it opens a full
-  chatbot panel on the right side of the body, starting a
-  session seeded with the annotation and context. The session
-  is logged independently, associated with the annotation,
-  and resumable later. The assistant can consult the document
-  for context and set all annotation fields, for the user to
-  accept or edit; it assists with explaining, translating,
-  defining and analysing the citation. Whatever context is
-  needed is sent; the user is warned once, no per-message
-  consent (AI assistance presupposes trust in the provider).
-- Store: local first, W3C Web Annotation format, optional
-  hypothes.is sync (Paulo's choice Dec 17, 2026). Self-hosted
-  Hypothesis `h` rejected as heavy; no federated annotation
-  protocol exists.
-- Passage position scheme (proposed Dec 18, 2026:
-  canonical plain-text layer, block + rune offset +
-  length written `¶412:34+38`, stored with quote
-  selector + snapshot hash): **superseded Dec 19, 2026
-  by B41** (docnotes and snapshot-pinned text-fragment
-  references). Do not implement this scheme; passage
-  identification for annotations, when B29 is designed,
-  builds on B41 references.
-- Still open: anchor identity for local files, marker/tooltip
-  UX (sidenote machinery), create/edit/delete keys, sync
-  direction and conflict handling, layer-note representation,
-  version-freeze mechanism, field set.
+Definition: an annotation is a brief explanation attached
+to a text snippet, shown where the snippet occurs.
+
+Mechanism, three parts and nothing else:
+
+- A hypothes.is annotation: local anchor on one occurrence,
+  body is the explanation. Same object as a reference
+  (see B46), distinguished by tag.
+- Layer membership: a layer is just a set of annotations
+  active at a given time. Layers are enabled/disabled;
+  annotations in active layers show/react. The mechanism
+  does not know what a glossary, a meaning, a person, or
+  an important passage is; those are sets the user names.
+  Reading-depth use (glossary layer of brief global
+  annotations when beginning/returning, contextual layer
+  of specific deeper ones when deep in the text) encodes
+  itself without special machinery.
+- Scope flag: specific (its occurrence) or global (shown
+  on all occurrences of the word/text in the document).
+  The hypothes.is annotation is always local; global is a
+  zogg-side marking.
+
+Settled grill (Dec 20, 2026):
+
+1. Membership in several layers at once; stored as
+   hypothes.is tags `zogg-annotation`,
+   `zogg-layer:<name>`, `zogg-global`. No local database.
+2. Active layers remembered per document; new document
+   starts with the last-used set.
+3. Global scope stops at the document in v1;
+   cross-document glossary is a later question.
+4. Global matching: exact text, whole-snippet boundaries,
+   case-sensitive. Variants get their own annotation.
+5. Brief and detail are one body: first paragraph is the
+   brief in the tooltip, the rest detail shown expanded.
+6. Creation: select text in body, one key (`a` if free in
+   body bindings, to verify), small editor with snippet
+   shown; choose layer (existing or new name), toggle
+   global. Defaults: last-used active layer; specific,
+   except single-word selections default global.
+7. Visibility (Paulo's amendment): an option makes
+   annotations invisible or hyperlinked (snippet in link
+   style). Either way, annotations in enabled layers
+   always activate when walked over or hovered: brief in
+   tooltip, Enter/click expands to full body and edit.
+   Open detail: option global or per layer.
+8. Several active annotations on one snippet stack briefs
+   in the tooltip, in layer order.
+9. Always private, unlike references. Another person's
+   comments would be their own layer; automatic
+   annotations are a layer, inactive by default, accepted
+   by moving into one's own layer.
+10. Navbar: ANNOTATIONS section in the EXPLORE accordion,
+    layers with toggles and counts; selecting a layer
+    lists its annotations in document order, Enter jumps
+    to the occurrence.
+11. Offline: same reserve of pre-created hypothes.is IDs
+    as references; empty reserve means clear status,
+    nothing provisional.
+12. Deleting deletes the hypothes.is annotation; removing
+    from a layer only drops the tag. Anonymous shell: no
+    creation, none shown.
+
+Relation to B43: the Dec 18 AI chatbot panel draft is not
+part of this design; B43 remains its own open item.
 
 ### B30 — Navbar browse history tab
 
@@ -948,6 +956,89 @@ EXPLORE listing and preview; shell confinement and
 anonymous availability. Related: B44 PDF support — shared
 document-identity and conversion questions, designed
 separately.
+
+### B46 — References rework: hypothes.is passage references
+
+Status: implemented in v2.15.0 (Dec 20, 2026). Designed Dec 20, 2026, closed on paper; Paulo
+approved closure items 1-9 and amended item 10. A redesign
+of B41's passage references, numbered B46 at Paulo's
+instruction Dec 20, 2026. Docnotes (B41) stay. Full record with
+examples: `~/.local/share/zogg/design/zogg-references-examples.md`.
+
+Paulo's definition: so that it is possible to
+unequivocally refer to a specific passage in a document
+and return to it without question. References are
+universal hyperlinks to passages in the text. The B41
+model (identity, locator, stored form, rendered form,
+insertion flow, resolution, scope) was rejected whole
+Dec 20, 2026: "All of them are not OK."
+
+Design essence: identity is a hypothes.is annotation URL;
+meaning is the link's descriptive text. Neither does the
+other's job; the cryptic ID is quarantined inside the
+link target. "Cryptic stuff is a big no no" in editor
+and Markdown source.
+
+- Form: always quote + citation, inserted after the end
+  of the line where the note cursor is; line never split.
+  Blockquote quote in plain text, citation parenthetical
+  hyperlinked. Standard descriptive form: provenance plus
+  discriminator — author if known, title, then canonical
+  locator where one exists, otherwise passage opening
+  words in quotes. Wrap inside link text only.
+- Creation is explicit only; automatic reference creation
+  in the note is dropped completely (no pending reference,
+  no insertion on first typed character, Alt+R dies).
+  Ctrl+r writes: create from body selection, insert in
+  note, focus to note after the reference (panel opens if
+  closed). Ctrl+R collects: insert, focus returns/stays
+  in text, closed panel stays closed, status confirms.
+  No selection: status message, nothing created. Body
+  reload stays `r`/F5. Vim Ctrl+r is redo only with no
+  body selection. Implementation check: whether Paulo's
+  Windows Terminal over ssh distinguishes Ctrl+R from
+  Ctrl+r; fallback collect key chosen then if needed.
+- Visibility follows document: public web, public
+  reference; local file/Joplin/non-public, private.
+  Config can force private always. No per-reference
+  prompt.
+- Annotation body carries standard citation, full exact
+  quote, tag `zogg-reference`. Descriptive text generated
+  from author metadata/byline, title, opening words;
+  canonical locator never inferred, manual edit after.
+- Local identity: file path for files, `joplin://note/<id>`
+  for Joplin, always private. PDF/EPUB fingerprints join
+  with B44/B45.
+- Deduplication: same document + exact quote + context
+  reuses the existing annotation. Reserve-spend duplicate
+  reconciled at PATCH time.
+- Offline reserve: 50 pre-created hypothes.is IDs,
+  replenished online below half, private placeholders
+  until spent, offline PATCH queue with pending count in
+  status. Empty reserve offline: clear status, nothing
+  inserted, no provisional form. PATCH retargeting
+  verified in hypothesis/h source and live Dec 20, 2026
+  (placeholder created, retargeted, read back, deleted).
+  Reserve born in public group can be made private when
+  spent, not vice versa.
+- Resolution: fetch annotation, open document, anchor
+  exact quote, then context, then position; highlight
+  mid-screen. Changed: best anchor, inexact/orphaned in
+  status. Moved/vanished: citation+quote card with
+  original URI. No snapshot.
+- Editor: ordinary Markdown link, descriptive text
+  editable, walkable, Enter follows, no atomic token.
+  Deleting link text does not delete the annotation.
+- Config: token from `hypothesis_token_file` (Paulo's
+  token file on lifthrasir, never in chat or memory);
+  no token, Ctrl+r explains itself and does nothing.
+  Anonymous shell creation disabled. Selection is
+  contiguous rendered text incl. cross-paragraph/code/
+  table; images not referenceable.
+- Existing B41 references (Paulo's amendment): ignore
+  them, leave them as they are. No migration or
+  conversion; they keep rendering/following as now. Only
+  creation machinery for new references is removed.
 
 ### B7 — Form widgets
 

@@ -422,6 +422,9 @@ func (m *pagerModel) applyFolds() {
 		}
 	}
 	m.links = links
+	// Annotation occurrence stops ride in the link
+	// list (design B29), rebuilt with the display.
+	m.rebuildAnnotationLinks()
 
 	// Display anchors: visible headings only.
 	m.anchors = map[string]int{}
@@ -560,7 +563,6 @@ func (m *pagerModel) setFolds(changes map[string]bool, anchorKey string) {
 		m.foldState[k] = v
 	}
 	m.tsel = textSel{}
-	m.notes.pendingRef = nil
 	m.applyFolds()
 
 	// Restore selection by identity.

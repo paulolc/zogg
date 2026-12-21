@@ -31,7 +31,7 @@ var (
 	// Version as provided by goreleaser; the source default identifies a
 	// build from source as zogg 2.9.9 (semantic versioning — release
 	// tooling may override this via ldflags).
-	Version = "2.14.0"
+	Version = "2.15.0"
 	// CommitSHA as provided by goreleaser.
 	CommitSHA = ""
 
@@ -78,6 +78,9 @@ var (
 	notesBackend     string
 	joplinAPIURL     string
 	joplinTokenFile  string
+	hypTokenFile     string
+	hypForcePrivate  bool
+	annotationsStyle string
 	explorerRoots    map[string]string
 	showAllFiles     bool
 	showLineNumbers  bool
@@ -246,6 +249,9 @@ func validateOptions(cmd *cobra.Command) error {
 	notesBackend = viper.GetString("notes_backend")
 	joplinAPIURL = viper.GetString("joplin_api_url")
 	joplinTokenFile = viper.GetString("joplin_token_file")
+	hypTokenFile = viper.GetString("hypothesis_token_file")
+	hypForcePrivate = viper.GetBool("hypothesis_force_private")
+	annotationsStyle = viper.GetString("annotations_style")
 	explorerRoots = viper.GetStringMapString("explorer_roots")
 	mouse = viper.GetBool("mouse")
 	pager = viper.GetBool("pager")
@@ -557,6 +563,21 @@ func runTUI(path string, content string) error {
 	cfg.NotesBackend = notesBackend
 	cfg.JoplinAPIURL = joplinAPIURL
 	cfg.JoplinTokenFile = joplinTokenFile
+	cfg.HypothesisTokenFile = hypTokenFile
+	cfg.HypothesisForcePrivate = hypForcePrivate
+	cfg.AnnotationsStyle = annotationsStyle
+	cfg.HypothesisToken = strings.TrimSpace(os.Getenv("ZOGG_HYPOTHESIS_TOKEN"))
+	if cfg.HypothesisToken == "" && hypTokenFile != "" {
+		tokenPath := hypTokenFile
+		if strings.HasPrefix(tokenPath, "~/") {
+			if home, err := os.UserHomeDir(); err == nil {
+				tokenPath = filepath.Join(home, tokenPath[2:])
+			}
+		}
+		if data, err := os.ReadFile(tokenPath); err == nil {
+			cfg.HypothesisToken = strings.TrimSpace(string(data))
+		}
+	}
 	cfg.ExplorerRoots = explorerRoots
 	// Joplin token: environment first, then the token
 	// file (mode 600; never the config file itself).
@@ -803,6 +824,8 @@ func init() {
 	viper.SetDefault("shell_anonymous", false)
 	viper.SetDefault("notes_editor_keys", "msedit")
 	viper.SetDefault("notes_backend", "auto")
+	viper.SetDefault("hypothesis_force_private", false)
+	viper.SetDefault("annotations_style", "hyperlinked")
 
 	rootCmd.AddCommand(configCmd, manCmd)
 }

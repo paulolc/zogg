@@ -15,16 +15,18 @@ import (
 // while the expanded section's rows scroll between rules.
 
 const (
-	sectionBookmarks = "bookmarks"
-	sectionFiles     = "files"
-	sectionNotes     = "notes"
-	sectionHistory   = "history"
+	sectionBookmarks   = "bookmarks"
+	sectionFiles       = "files"
+	sectionNotes       = "notes"
+	sectionAnnotations = "annotations"
+	sectionHistory     = "history"
 )
 
 var accordionOrder = []struct{ id, label string }{
 	{sectionBookmarks, "BOOKMARKS"},
 	{sectionFiles, "FILES"},
 	{sectionNotes, "NOTES"},
+	{sectionAnnotations, "ANNOTATIONS"},
 	{sectionHistory, "HISTORY"},
 }
 
@@ -51,6 +53,10 @@ func (m *pagerModel) visibleSections() []string {
 			}
 		case sectionNotes:
 			if !bookmarksEnabled(cfg) || !joplinConfigured(cfg) {
+				continue
+			}
+		case sectionAnnotations:
+			if !bookmarksEnabled(cfg) {
 				continue
 			}
 		}
@@ -232,6 +238,8 @@ func (m *pagerModel) sectionContent(section string) []*exploreNode {
 		return m.bookmarkNodes()
 	case sectionHistory:
 		return m.historyNodes()
+	case sectionAnnotations:
+		return m.annotationNodes()
 	case sectionNotes:
 		for _, root := range m.explore.roots {
 			if root.provider == "joplin" {
@@ -339,6 +347,9 @@ func (m *pagerModel) setExploreSection(section string) tea.Cmd {
 	var cmd tea.Cmd
 	if section == sectionBookmarks {
 		m.ensureBookmarks().reload()
+	}
+	if section == sectionAnnotations {
+		cmd = tea.Batch(cmd, m.loadAnnotationsCmd())
 	}
 	if section == sectionFiles || section == sectionNotes {
 		cmd = m.ensureExplorer()

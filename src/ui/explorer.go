@@ -39,6 +39,8 @@ const (
 	exploreBookmarkFolder
 	exploreBookmark
 	exploreHistory
+	exploreAnnLayer   // ANNOTATIONS layer row (B29)
+	exploreAnnotation // ANNOTATIONS annotation row (B29)
 )
 
 type exploreNode struct {
@@ -63,6 +65,9 @@ type exploreNode struct {
 	histIdx int
 	// bm is a BOOKMARKS row's store item.
 	bm *bmItem
+	// annLayer/annID identify ANNOTATIONS rows (B29).
+	annLayer string
+	annID    string
 
 	expandable bool
 	expanded   bool
@@ -150,6 +155,10 @@ type explorerState struct {
 	lastSection string
 	// pan is the panel's horizontal pan offset in cells.
 	pan int
+
+	// annExpanded is the ANNOTATIONS layer whose
+	// annotations are listed (B29).
+	annExpanded string
 
 	bookmarks          *bookmarkStore
 	bmExpanded         map[string]bool
@@ -494,6 +503,23 @@ func (m *pagerModel) loadExploreSelection() tea.Cmd {
 		return cmd
 	case exploreBookmark:
 		return m.openBookmarkNode(n)
+	case exploreAnnLayer:
+		if m.explore.annExpanded == n.annLayer {
+			m.explore.annExpanded = ""
+		} else {
+			m.explore.annExpanded = n.annLayer
+		}
+		m.rebuildExploreRows()
+		for i, row := range m.explore.rows {
+			if row.id == n.id {
+				m.tocSel = i
+				break
+			}
+		}
+		m.clampExploreOffset()
+		return nil
+	case exploreAnnotation:
+		return m.jumpToAnnotation(n.annID)
 	case exploreAttachment:
 		if n.resource == nil || !n.resource.isImage() {
 			return m.downloadExploreAttachment(n)
@@ -561,6 +587,22 @@ func (m *pagerModel) openBookmarkNode(n *exploreNode) tea.Cmd {
 }
 
 func (m *pagerModel) toggleExploreNode(n *exploreNode) tea.Cmd {
+	if n.kind == exploreAnnLayer {
+		if m.explore.annExpanded == n.annLayer {
+			m.explore.annExpanded = ""
+		} else {
+			m.explore.annExpanded = n.annLayer
+		}
+		m.rebuildExploreRows()
+		for i, row := range m.explore.rows {
+			if row.id == n.id {
+				m.tocSel = i
+				break
+			}
+		}
+		m.clampExploreOffset()
+		return nil
+	}
 	if n.kind == exploreBookmarkFolder && n.bm != nil {
 		m.ensureBookmarks()
 		m.explore.bmExpanded[n.bm.folderPath()] = !n.expanded
@@ -798,6 +840,19 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 	if m.bookmarkDlg != nil {
 		return m.bookmarkDialogKey(msg), true
+	}
+	if msg.String() == "space" {
+		if n := m.exploreSelected(); n != nil && n.kind == exploreAnnLayer {
+			m.toggleAnnLayer(n.annLayer)
+			for i, row := range m.explore.rows {
+				if row.id == n.id {
+					m.tocSel = i
+					break
+				}
+			}
+			m.clampExploreOffset()
+			return nil, true
+		}
 	}
 	switch msg.String() {
 	case "j", "down", "ctrl+n":

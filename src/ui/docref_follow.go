@@ -329,6 +329,12 @@ func (m *pagerModel) computeRefSpans(hl *refHighlightState) []refSpan {
 			hi = ln
 		}
 	}
+	if hl.srcLo == 0 && hl.srcHi == 0 {
+		// hypothes.is resolution (B46): no source lines
+		// are known; the whole document is the candidate
+		// range and context disambiguates.
+		lo, hi = 0, len(plainLines)-1
+	}
 	if lo < 0 {
 		return nil
 	}

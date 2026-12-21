@@ -151,11 +151,6 @@ func (m *pagerModel) notesInsertText(text string, typing bool) tea.Cmd {
 	if text == "" {
 		return nil
 	}
-	// B41: first inserted text or paste inserts the
-	// pending passage reference before it, as its own
-	// undo step. Motions, operators and deletions never
-	// reach here, so they never trigger.
-	refCmd := m.insertPendingDocRef()
 	runes := np.editorRunes()
 	start, end := np.cursor, np.cursor
 	if np.selActive {
@@ -182,11 +177,7 @@ func (m *pagerModel) notesInsertText(text string, typing bool) tea.Cmd {
 	b.WriteString(text)
 	b.WriteString(string(runes[end:]))
 	last := []rune(text)
-	cmd := m.notesMutate(b.String(), start+len(last), typing, last[len(last)-1])
-	if refCmd != nil {
-		return tea.Batch(refCmd, cmd)
-	}
-	return cmd
+	return m.notesMutate(b.String(), start+len(last), typing, last[len(last)-1])
 }
 
 // deleteRange deletes [start,end) as one undo step,
@@ -635,11 +626,15 @@ func (m *pagerModel) notesKey(msg tea.KeyPressMsg) tea.Cmd {
 	if np.promptKind != notesPromptNone {
 		return m.notesPromptKey(msg)
 	}
-	// Alt+R inserts the selected passage's reference
-	// above the cursor line (v2.13.1), both binding sets;
-	// Ctrl+R stays body reload / Vim redo.
-	if msg.String() == "alt+r" {
-		return m.insertSelectedDocRef()
+	// Ctrl+r writes / Ctrl+R collects a reference from
+	// the body selection (design B46), both binding
+	// sets. With no body selection Ctrl+r keeps its
+	// editor meaning (Vim redo). Alt+R is gone.
+	if isCollectKey(msg) {
+		return m.createReference(true)
+	}
+	if msg.String() == "ctrl+r" && m.tsel.active {
+		return m.createReference(false)
 	}
 	if (msg.String() == "enter" || msg.String() == "space") &&
 		np.infoSelected {
@@ -653,6 +648,13 @@ func (m *pagerModel) notesKey(msg tea.KeyPressMsg) tea.Cmd {
 		if a, ok := np.atomSelected(); ok &&
 			(!m.notesVimKeys() || np.vimMode == vimNormal) {
 			return m.followDocRef(a.ref)
+		}
+		// Enter on a hypothes.is reference link in the
+		// note follows it (design B46): ordinary
+		// Markdown, no atomic token.
+		if id, ok := hypLinkAtCursor(np.editor.Value(), np.cursor); ok &&
+			(!m.notesVimKeys() || np.vimMode == vimNormal) {
+			return m.followHypReference(id)
 		}
 	}
 	// Keys other than movement/Enter/Esc act on the note
@@ -1160,26 +1162,18 @@ func (m *pagerModel) notesVimNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 		np.ensureCursorVisible(m)
 		return nil
 	case "o":
-		refCmd := m.insertPendingDocRef()
 		runes = np.editorRunes()
 		end := lineEndOffset(runes, np.cursor)
 		np.vimMode = vimInsert
 		cmd := m.notesMutate(
 			string(runes[:end])+"\n"+string(runes[end:]), end+1, false, 0)
-		if refCmd != nil {
-			return tea.Batch(refCmd, cmd)
-		}
 		return cmd
 	case "O":
-		refCmd := m.insertPendingDocRef()
 		runes = np.editorRunes()
 		start := lineStartOffset(runes, np.cursor)
 		np.vimMode = vimInsert
 		cmd := m.notesMutate(
 			string(runes[:start])+"\n"+string(runes[start:]), start, false, 0)
-		if refCmd != nil {
-			return tea.Batch(refCmd, cmd)
-		}
 		return cmd
 	case "v":
 		np.vimMode = vimVisual
@@ -1209,11 +1203,7 @@ func (m *pagerModel) notesVimNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "p", "P":
-		refCmd := m.insertPendingDocRef()
 		cmd := m.vimPaste(key == "P")
-		if refCmd != nil {
-			return tea.Batch(refCmd, cmd)
-		}
 		return cmd
 	case "u":
 		return m.notesUndo()

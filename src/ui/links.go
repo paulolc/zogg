@@ -53,6 +53,10 @@ const (
 	// kindDocRef is a B41 passage reference rendered as
 	// its compact ¶ label; kindDocRefLive is a snapshot
 	// view's route back to the live document.
+	// kindAnnotation is an annotation occurrence stop
+	// (design B29): walkable, tooltip on walk/hover,
+	// Enter expands to full body and edit.
+	kindAnnotation
 	kindDocRef
 	kindDocRefLive
 )
@@ -97,7 +101,10 @@ type docLink struct {
 	// kindNote / kindImage stops (designs B8/B28).
 	noteIdx  int
 	imageIdx int
-	frags    []spanFrag
+	// annIDs are the annotations stacked on this stop
+	// (design B29).
+	annIDs []string
+	frags  []spanFrag
 	// line and col give the position of the link's first fragment
 	// (rendered line, cell column) for positional navigation.
 	line, col int

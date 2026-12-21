@@ -233,6 +233,34 @@ type Config struct {
 	// file when possible.
 	JoplinStateDir string
 
+	// HypothesisTokenFile names a file containing only the
+	// hypothes.is API token (designs B46/B29). Main reads
+	// it; the token itself never enters the config file.
+	HypothesisTokenFile string
+
+	// HypothesisToken is the hypothes.is API token, loaded
+	// by main from HypothesisTokenFile. Never shown/logged.
+	HypothesisToken string
+
+	// HypothesisAPIURL overrides the hypothes.is API base
+	// (tests); empty selects https://hypothes.is/api.
+	HypothesisAPIURL string
+
+	// HypothesisStateDir holds the offline reserve and
+	// PATCH queue; empty selects zogg/hypothesis under the
+	// user's data directory.
+	HypothesisStateDir string
+
+	// HypothesisForcePrivate makes every reference private
+	// (design B46); default visibility follows the document.
+	HypothesisForcePrivate bool
+
+	// AnnotationsStyle is the global annotation rendering
+	// option (design B29): "hyperlinked" (default) or
+	// "invisible". Either way enabled layers activate on
+	// walk/hover.
+	AnnotationsStyle string
+
 	// BookmarksFile is the bookmarks Markdown file (design
 	// B37); empty selects zogg/bookmarks.md under the user
 	// data directory (~/.local/share/zogg/bookmarks.md).

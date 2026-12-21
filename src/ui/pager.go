@@ -258,6 +258,11 @@ type pagerModel struct {
 
 	// Bookmark dialog (design B37), non-nil while open.
 	bookmarkDlg *bookmarkDialog
+
+	// Annotations (design B29): current document's
+	// annotations and the create/edit dialog.
+	ann    annState
+	annDlg *annDialog
 	// tocPan/notesPan are the panels' horizontal pan
 	// offsets (B37; EXPLORE's is explore.pan).
 	tocPan   int
@@ -829,7 +834,7 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) tea.Cmd {
 	// Fold the document into the notes state (design
 	// B38/B34): load its note, flag a changed source,
 	// offer reattach for a moved/redirected one.
-	cmd := m.syncNotesForDocument()
+	cmd := tea.Batch(m.syncNotesForDocument(), m.loadAnnotationsCmd())
 	if hadRestore || navigated {
 		m.applyRefReturn()
 	}
@@ -1287,6 +1292,14 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 	}
 	if link.kind == kindDocRefLive {
 		return m.followDocRefLive(link.dest)
+	}
+	if link.kind == kindAnnotation {
+		return m.openAnnotationEdit(link.annIDs), true
+	}
+	if id, ok := parseHypID(link.dest); ok {
+		// hypothes.is reference link (design B46):
+		// resolve to the passage, not the web page.
+		return m.followHypReference(id), true
 	}
 	if link.kind == kindNote {
 		return m.followNote(link)
@@ -1949,6 +1962,10 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.bookmarkDlg != nil {
 			return m, m.bookmarkDialogPaste(msg)
 		}
+		if m.annDlg != nil {
+			m.annotationDialogPaste(msg.Content)
+			return m, nil
+		}
 		if m.explore.find != nil {
 			// The EXPLORE find input owns the keyboard,
 			// paste included.
@@ -1978,6 +1995,14 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		return m, m.onExploreFindTick(msg)
 	case exploreDownloadMsg:
 		return m, m.onExploreDownload(msg)
+	case annLoadedMsg:
+		return m, m.onAnnLoaded(msg)
+	case annSavedMsg:
+		return m, m.onAnnSaved(msg)
+	case refCreatedMsg:
+		return m, m.onRefCreated(msg)
+	case hypFollowMsg:
+		return m, m.onHypFollow(msg)
 	case joplinNoteLoadMsg:
 		return m, m.onJoplinNoteLoad(msg)
 	case joplinNoteSaveMsg:
@@ -2003,6 +2028,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, m.conflictKey(msg)
 		}
 		// The bookmark dialog is modal (B37).
+		if m.annDlg != nil {
+			return m, m.annotationDialogKey(msg)
+		}
 		if m.bookmarkDlg != nil {
 			return m, m.bookmarkDialogKey(msg)
 		}
@@ -2131,6 +2159,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				return m, m.sitePanelKey(msg)
 			}
 		}
+		if isCollectKey(msg) {
+			return m, m.createReference(true)
+		}
 		// Esc first dismisses a text selection, if one is active.
 		switch msg.String() {
 		case "q", keyEsc:
@@ -2227,7 +2258,18 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				cmds = append(cmds, m.copySelectionSource())
 			}
 
-		case "r", "f5", "ctrl+r":
+		case "a":
+			// Annotate the selection (design B29).
+			return m, m.openAnnotationDialog()
+		case "ctrl+r":
+			// Reference writes (design B46): focus to
+			// the note after insertion.
+			return m, m.createReference(false)
+		case "ctrl+shift+r":
+			// Reference collects (design B46): focus
+			// stays in the text.
+			return m, m.createReference(true)
+		case "r", "f5":
 			if m.currentDocument.joplinID != "" {
 				return m, m.openJoplinCmd(m.currentDocument.joplinID, m.currentDocument.joplinContext)
 			}
@@ -2629,8 +2671,16 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			m.crumbHover = -1
 			m.tocHoverAt(msg.X, msg.Y-m.breadcrumbHeight())
 			m.hoverNote = -1
-			if idx := m.linkAt(msg.X, msg.Y-m.topChromeHeight()); idx >= 0 && m.links[idx].kind == kindNote {
-				m.hoverNote = m.links[idx].noteIdx
+			m.ann.hoverIDs = nil
+			if idx := m.linkAt(msg.X, msg.Y-m.topChromeHeight()); idx >= 0 {
+				if m.links[idx].kind == kindNote {
+					m.hoverNote = m.links[idx].noteIdx
+				}
+				if m.links[idx].kind == kindAnnotation {
+					// Enabled layers always activate
+					// on hover (design B29).
+					m.ann.hoverIDs = m.links[idx].annIDs
+				}
 			}
 			return m, nil
 		}
@@ -2859,7 +2909,7 @@ func (m pagerModel) View() string {
 	}
 
 	content := b.String()
-	content = m.paintNotesPanel(m.paintSitePanelEdit(m.paintNoteOverlays(m.paintTextSelection(m.paintRefHighlight(m.paintSelection(content))))))
+	content = m.paintNotesPanel(m.paintSitePanelEdit(m.paintAnnotations(m.paintNoteOverlays(m.paintTextSelection(m.paintRefHighlight(m.paintSelection(content)))))))
 	if m.overlayImage >= 0 &&
 		m.overlayImage < len(m.canonImages) {
 		// Image frame overlaying the text (v2.8.3; zoom
@@ -2881,6 +2931,10 @@ func (m pagerModel) View() string {
 	if m.bookmarkDlg != nil {
 		content = overlayModal(content, m.common.width,
 			m.common.height, m.bookmarkModal())
+	}
+	if m.annDlg != nil {
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.annotationModal())
 	}
 	if m.notes.reattach != nil {
 		content = overlayModal(content, m.common.width,
@@ -2906,6 +2960,9 @@ func (m pagerModel) linkNote(logo, histHint, scrollPercent, helpNote string) str
 	}
 	if link.kind == kindNote && link.noteIdx < len(m.canonNotes) {
 		dest = "enter/p: pin note  " + m.canonNotes[link.noteIdx].text
+	}
+	if link.kind == kindAnnotation {
+		dest = "enter: annotation  " + link.text
 	}
 	if link.kind == kindImage && link.imageIdx < len(m.canonImages) {
 		dest = m.canonImages[link.imageIdx].src
@@ -3149,6 +3206,8 @@ func (m pagerModel) helpView() (s string) {
 	s += "ctrl+alt+d  delete Joplin zogg note (to trash)" + "\n"
 	s += "tab      explore/toc         " + "shift+wheel pan sideways" + "\n"
 	s += "B        bookmarks section   " + "ctrl+b  bookmark document" + "\n"
+	s += "a        annotate selection  " + "ctrl+r  reference (write)" + "\n"
+	s += "ctrl+R   reference (collect) " + "annotations: EXPLORE section, space toggles layer\n"
 	s += "explore  j/k walk · enter open/expand · → body · / find · ? help\n"
 	s += "         s sort · . hidden · u unsupported · r refresh · alt+←/→ pan\n"
 	s += "bookmarks n new folder · F2 rename · del delete · ctrl+x/v move\n"

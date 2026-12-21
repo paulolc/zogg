@@ -97,13 +97,14 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   (title, canonical source, hash history) and a snapshot of the
   source Markdown as displayed. A changed source flags
   "source changed" in panel and index; a moved file or
-  redirected URL offers reattach by content hash. `m` with a
-  body selection leaves a pending passage reference (B41): on
-  first typed character, a snapshot-pinned
-  `<snapshot-hash>#:~:text=…` line inserts on its own line
-  immediately above the cursor line; `Alt+R` in the editor
-  re-inserts the currently selected passage the same way,
-  mid-writing included. In the editor the reference is
+  redirected URL offers reattach by content hash. Passage
+  references are hypothes.is annotations (B46): select text,
+  `Ctrl+r` writes a quote + descriptive citation hyperlink
+  into the note after the cursor line and focuses the note,
+  `Ctrl+R` collects it and stays in the text; selecting or
+  typing alone creates nothing. Existing pre-B46
+  snapshot-pinned references are left as they are. In the
+  editor such a reference is
   atomic — always rendered `¶ opening words — breadcrumb`
   with hyperlink formatting, never edited as text; the cursor
   reaching it selects it whole and does nothing else; only

@@ -25,25 +25,16 @@ func longDocBody() string {
 	return b.String()
 }
 
-// seedAtomDocnote creates a docnote with one reference
-// via the real pending flow, then resets the buffer to a
-// stale v2.13.0 stored form around it.
+// seedAtomDocnote creates a docnote carrying one
+// existing (pre-B46) reference, buffer reset to the
+// stored form around it.
 func seedAtomDocnote(t *testing.T) pagerModel {
 	t.Helper()
 	m, _ := notesPager(t, longDocBody(), 160, 40)
-	selectRenderedLine(t, &m, "quoted passage")
 	m = typeNotesKeys(m, "m")
-	m = typeNotesKeys(m, "thought")
+	ref := seedExistingDocRef(t, &m,
+		"The quoted passage stands here today.", "thought")
 	m.flushNotes()
-	var ref docRef
-	for _, l := range strings.Split(m.notes.editor.Value(), "\n") {
-		if r, ok := parseDocRefLine(l); ok {
-			ref = r
-		}
-	}
-	if ref.hash == "" {
-		t.Fatal("no reference seeded")
-	}
 	m.notes.setEditorValue("above line\n"+ref.raw+"\nbelow line", 0)
 	m.notes.sidebar.open = true
 	m.notes.sidebar.focused = true
@@ -158,47 +149,22 @@ func TestAtomBrokenAndMiddleScroll2131(t *testing.T) {
 }
 
 func TestInsertionAboveCursorLine2131(t *testing.T) {
+	// B46: typing after a selection inserts only the
+	// typing; Alt+R is gone and inserts nothing.
 	body := "# Book\n\nThe quoted passage stands here today.\n"
-	// First typed character: reference above cursor line.
 	m, _ := notesPager(t, body, 160, 40)
 	m = typeNotesKeys(m, "m")
 	m = typeNotesKeys(m, "first\nsecond")
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	selectRenderedLine(t, &m, "quoted passage")
 	m = typeNotesKeys(m, "m")
-	if m.notes.pendingRef == nil {
-		t.Fatal("no pending reference")
-	}
 	m = typeNotesKeys(m, "x")
-	lines := strings.Split(m.notes.editor.Value(), "\n")
-	if len(lines) != 3 || lines[0] != "first" ||
-		!strings.Contains(lines[1], "#:~:text=") || lines[2] != "secondx" {
-		t.Errorf("insertion placement wrong:\n%s", m.notes.editor.Value())
+	if strings.Contains(m.notes.editor.Value(), "#:~:text=") {
+		t.Errorf("automatic reference inserted:\n%s", m.notes.editor.Value())
 	}
-	// Alt+R mid-writing, panel already open, selection
-	// made after opening: re-inserts above cursor line.
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	selectRenderedLine(t, &m, "quoted passage")
-	// Click straight into the editor (arms pending), then Alt+R.
-	x0, y0, _, _ := m.notesPanelRect()
-	m.notesMouseClick(x0+5, y0+5)
 	m, _ = m.update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt})
-	if n := strings.Count(m.notes.editor.Value(), "#:~:text="); n != 2 {
-		t.Errorf("Alt+R inserted %d references total, want 2:\n%s",
-			n, m.notes.editor.Value())
-	}
-	// Vim mode Alt+R too; Ctrl+R stays redo.
-	m2, _ := notesPager(t, body, 160, 40)
-	m2.common.cfg.NotesEditorKeys = "vim"
-	m2 = typeNotesKeys(m2, "m")
-	m2 = typeNotesKeys(m2, "iseed")
-	m2, _ = m2.update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	m2, _ = m2.update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	selectRenderedLine(t, &m2, "quoted passage")
-	m2 = typeNotesKeys(m2, "m")
-	m2, _ = m2.update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt})
-	if !strings.Contains(m2.notes.editor.Value(), "#:~:text=") {
-		t.Errorf("vim Alt+R did not insert:\n%s", m2.notes.editor.Value())
+	if strings.Contains(m.notes.editor.Value(), "#:~:text=") {
+		t.Errorf("Alt+R inserted a reference:\n%s", m.notes.editor.Value())
 	}
 }
 

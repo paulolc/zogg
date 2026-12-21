@@ -87,129 +87,56 @@ func TestDocRefGenerationUnique2130(t *testing.T) {
 }
 
 func TestDocRefPendingInsert2130(t *testing.T) {
+	// B46: no pending reference, no insertion on first
+	// write, no snapshot materialised by selecting.
 	body := "# Book\n\n## Chapter One\n\nThe quoted passage stands here today.\n"
-	m, dir := notesPager(t, body, 160, 40)
+	m, _ := notesPager(t, body, 160, 40)
 	selectRenderedLine(t, &m, "quoted passage")
 	m = typeNotesKeys(m, "m")
-	if m.notes.pendingRef == nil {
-		t.Fatal("no pending reference")
-	}
-	if st := m.notesStatusText(); !strings.Contains(st, "¶ ref pending:") {
-		t.Errorf("status = %q, want pending wording", st)
-	}
-	// Nothing materialised before first write.
-	if _, err := os.Stat(filepath.Join(dir, "notes")); !os.IsNotExist(err) {
-		t.Errorf("store materialised before write: %v", err)
+	if st := m.notesStatusText(); strings.Contains(st, "ref pending") {
+		t.Errorf("status = %q, pending wording survived B46", st)
 	}
 	m = typeNotesKeys(m, "thought")
 	got := m.notes.editor.Value()
-	lines := strings.Split(got, "\n")
-	refLine := -1
-	for i, l := range lines {
-		if _, ok := parseDocRefLine(l); ok {
-			refLine = i
-		}
+	if strings.Contains(got, "#:~:text=") {
+		t.Errorf("reference inserted automatically:\n%s", got)
 	}
-	if refLine < 0 || !strings.Contains(got, "thought") {
-		t.Fatalf("reference not inserted:\n%s", got)
-	}
-	if m.notes.pendingRef != nil {
-		t.Error("pending not consumed")
-	}
-	// Own undo step: undo removes the typed text first,
-	// then the reference.
-	m, _ = m.update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
-	if strings.Contains(m.notes.editor.Value(), "thought") {
-		t.Error("first undo did not remove typed text")
-	}
-	if !strings.Contains(m.notes.editor.Value(), "#:~:text=") {
-		t.Error("first undo also removed the reference")
-	}
-	m, _ = m.update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
-	if strings.Contains(m.notes.editor.Value(), "#:~:text=") {
-		t.Error("second undo did not remove the reference")
-	}
-	// Redo both, flush, and check storage naming/mode.
-	m, _ = m.update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
-	m, _ = m.update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
-	m.flushNotes()
-	entries, err := os.ReadDir(filepath.Dir(m.notes.doc.path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, e := range entries {
-		if isSnapshotFile(e.Name()) {
-			found = true
-			info, _ := e.Info()
-			if info.Mode().Perm() != 0o444 {
-				t.Errorf("snapshot mode = %v, want 0444", info.Mode().Perm())
-			}
-		}
-	}
-	if !found {
-		t.Errorf("no SNAPSHOT-<16HEX> file beside docnote: %v", entries)
-	}
-	data, _ := os.ReadFile(m.notes.doc.path)
-	if !strings.Contains(string(data), snapshotConverterVersion) {
-		t.Errorf("converter version not in metadata:\n%s", data)
+	if !strings.Contains(got, "thought") {
+		t.Errorf("typed text missing:\n%s", got)
 	}
 }
 
 func TestDocRefPendingCancelAndVim2130(t *testing.T) {
+	// B46: neither msedit nor vim typing inserts a
+	// reference from a selection.
 	body := "# Book\n\nThe quoted passage stands here today.\n"
-	// Clearing the selection cancels.
 	m, _ := notesPager(t, body, 160, 40)
 	selectRenderedLine(t, &m, "quoted passage")
 	m = typeNotesKeys(m, "m")
-	m.clearTextSelection()
 	m = typeNotesKeys(m, "plain")
 	if strings.Contains(m.notes.editor.Value(), "#:~:text=") {
-		t.Error("reference inserted after selection cleared")
+		t.Error("msedit typing inserted a reference")
 	}
-	// Vim: motions/operators do not trigger; insert does.
-	m, _ = notesPager(t, body, 160, 40)
-	m.common.cfg.NotesEditorKeys = "vim"
-	selectRenderedLine(t, &m, "quoted passage")
-	m = typeNotesKeys(m, "m")
-	m = typeNotesKeys(m, "existing")
-	// ^ "existing" typed in vim normal: e/x/i... i enters
-	// insert; that path is exercised below on a fresh pager.
 	m, _ = notesPager(t, body, 160, 40)
 	m.common.cfg.NotesEditorKeys = "vim"
 	m = typeNotesKeys(m, "m")
 	m = typeNotesKeys(m, "iseed")
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape}) // insert -> normal
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape}) // panel -> body
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	selectRenderedLine(t, &m, "quoted passage")
 	m = typeNotesKeys(m, "m")
-	if m.notes.pendingRef == nil {
-		t.Fatal("vim: no pending reference")
-	}
-	m = typeNotesKeys(m, "gg") // motion
-	m = typeNotesKeys(m, "x")  // operator-ish deletion
+	m = typeNotesKeys(m, "gg")
+	m = typeNotesKeys(m, "iword")
 	if strings.Contains(m.notes.editor.Value(), "#:~:text=") {
-		t.Error("vim motion/deletion triggered insertion")
-	}
-	if m.notes.pendingRef == nil {
-		t.Fatal("vim motion/deletion consumed pending")
-	}
-	m = typeNotesKeys(m, "i") // insert mode entry alone
-	if strings.Contains(m.notes.editor.Value(), "#:~:text=") {
-		t.Error("vim insert-mode entry triggered insertion")
-	}
-	m = typeNotesKeys(m, "word")
-	if !strings.Contains(m.notes.editor.Value(), "#:~:text=") {
-		t.Error("vim first inserted text did not insert reference")
+		t.Errorf("vim typing inserted a reference:\n%s", m.notes.editor.Value())
 	}
 }
 
 func TestDocRefRenderFollowBack2130(t *testing.T) {
 	body := "# Book\n\n## Chapter One\n\nThe quoted passage stands here today.\n\nMore text follows below.\n"
 	m, _ := notesPager(t, body, 160, 40)
-	selectRenderedLine(t, &m, "quoted passage")
 	m = typeNotesKeys(m, "m")
-	m = typeNotesKeys(m, "my thought")
+	seedExistingDocRef(t, &m, "The quoted passage stands here today.", "my thought")
 	m.flushNotes()
 	// Unfocused panel renders the compact label.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -260,19 +187,9 @@ func TestDocRefRenderFollowBack2130(t *testing.T) {
 func TestDocRefBrokenAndOrphan2130(t *testing.T) {
 	body := "# Book\n\nThe quoted passage stands here today.\n"
 	m, _ := notesPager(t, body, 160, 40)
-	selectRenderedLine(t, &m, "quoted passage")
 	m = typeNotesKeys(m, "m")
-	m = typeNotesKeys(m, "note")
+	ref := seedExistingDocRef(t, &m, "The quoted passage stands here today.", "note")
 	m.flushNotes()
-	ref := docRef{}
-	for _, l := range strings.Split(m.notes.editor.Value(), "\n") {
-		if r, ok := parseDocRefLine(l); ok {
-			ref = r
-		}
-	}
-	if ref.hash == "" {
-		t.Fatal("no reference inserted")
-	}
 	// Orphan: live file deleted, snapshot still resolves.
 	if err := os.Remove(m.currentDocument.localPath); err != nil {
 		t.Fatal(err)
@@ -311,16 +228,9 @@ func TestDocRefBrokenAndOrphan2130(t *testing.T) {
 func TestDocRefChangedSourceSnapshot2130(t *testing.T) {
 	body := "# Book\n\nVersion one passage here.\n"
 	m, _ := notesPager(t, body, 160, 40)
-	selectRenderedLine(t, &m, "Version one")
 	m = typeNotesKeys(m, "m")
-	m = typeNotesKeys(m, "note")
+	ref := seedExistingDocRef(t, &m, "Version one passage here.", "note")
 	m.flushNotes()
-	ref := docRef{}
-	for _, l := range strings.Split(m.notes.editor.Value(), "\n") {
-		if r, ok := parseDocRefLine(l); ok {
-			ref = r
-		}
-	}
 	// Source changes on disk: follow must not open live.
 	if err := os.WriteFile(m.currentDocument.localPath,
 		[]byte("# Book\n\nVersion two, revised.\n"), 0o644); err != nil {
@@ -424,4 +334,34 @@ func TestDocnotesDefaultStore2130(t *testing.T) {
 	if !isSnapshotFile("SNAPSHOT-6CD5453C81D9A7A2") {
 		t.Error("new snapshot form not recognised")
 	}
+}
+
+// seedExistingDocRef plants a pre-B46 (B41) passage
+// reference to quote in the docnote, with its snapshot,
+// as an existing note would carry it. B46 removed
+// creation of these; rendering/following must keep
+// working (Paulo: leave existing references as they are).
+func seedExistingDocRef(t *testing.T, m *pagerModel, quote, suffix string) docRef {
+	t.Helper()
+	plain := extractPlainText(m.notes.sourceBody)
+	text := string(plain.runes)
+	idx := strings.Index(text, quote)
+	if idx < 0 {
+		t.Fatalf("quote %q not in plain text %q", quote, text)
+	}
+	start := len([]rune(text[:idx]))
+	hash := strings.TrimPrefix(m.notes.docHash, "sha256:")
+	ref := makeDocRef(hash, plain, start, start+len([]rune(quote)))
+	if m.notes.doc != nil {
+		_, _ = ensureSnapshot(m.common.cfg, m.notes.doc, m.notes.sourceBody)
+	}
+	m.seedDocRefSnapshot(hash, m.notes.sourceBody, m.notes.identity, m.notes.title)
+	value := ref.raw
+	if suffix != "" {
+		value += "\n" + suffix
+	}
+	m.notes.setEditorValue(value, 0)
+	m.notes.dirty = true
+	m.flushNotes()
+	return ref
 }
