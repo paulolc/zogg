@@ -859,6 +859,17 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 		glyph = "● "
 	}
 	text := strings.Repeat("  ", n.depth) + glyph + n.label
+	// ANNOTATIONS rows (v2.15.1 mockup): the checkbox
+	// leads, then the expansion glyph; snippets indent
+	// under their layer.
+	if n.kind == exploreAnnLayer {
+		if r := []rune(n.label); len(r) > 4 {
+			text = string(r[:4]) + glyph + string(r[4:])
+		}
+	}
+	if n.kind == exploreAnnotation {
+		text = "       · " + n.label
+	}
 	// Marks: ★ bookmarked, ↗ web, ✎ has-docnote (current
 	// document only — a per-row store scan is not worth
 	// the paint cost).

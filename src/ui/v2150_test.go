@@ -229,8 +229,11 @@ func TestAnnotationOccurrencesAndLayers2150(t *testing.T) {
 	}
 	m.common.cfg.HypothesisToken = "x"
 	nodes = m.annotationNodes()
-	if len(nodes) != 2 {
-		t.Fatalf("layer nodes = %d, want 2", len(nodes))
+	if len(nodes) != 3 { // Default always exists, first
+		t.Fatalf("layer nodes = %d, want 3", len(nodes))
+	}
+	if nodes[0].annLayer != annDefaultLayer {
+		t.Errorf("first layer = %q, want Default", nodes[0].annLayer)
 	}
 }
 
@@ -251,8 +254,8 @@ func TestAnnotationDialogSave2150(t *testing.T) {
 	if m.annDlg == nil {
 		t.Fatal("dialog did not open")
 	}
-	m.annDlg.body = []rune("the sage messenger\n\nMore detail.")
-	m.annDlg.layers = []rune("glossary")
+	m.annDlg.editor.setValue("the sage messenger\n\nMore detail.", 0)
+	m.annDlg.layer = "glossary"
 	m.annDlg.global = true
 	cmd := m.saveAnnotationDialog()
 	m, _ = m.update(cmd())

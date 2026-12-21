@@ -117,8 +117,9 @@ notes_backend: auto
 # this file (mode 600) — never put the token itself in this config.
 #hypothesis_token_file: "~/.config/hypothesis/api-token"
 #hypothesis_force_private: false
-# annotation rendering: hyperlinked or invisible (enabled layers
-# always activate on walk/hover either way)
+# annotation links at rest: hyperlinked or invisible; seeds the
+# A toggle before its first use (enabled layers always activate
+# on walk/hover either way)
 annotations_style: hyperlinked
 `
 

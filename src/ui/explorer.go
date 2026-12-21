@@ -934,6 +934,12 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case "right":
+		// ANNOTATIONS layer rows expand/collapse on
+		// Right as on Enter (v2.15.1).
+		if n := m.exploreSelected(); n != nil &&
+			n.kind == exploreAnnLayer {
+			return m.loadExploreSelection(), true
+		}
 		m.leaveTocPanel()
 		return nil, true
 	case "left":

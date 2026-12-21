@@ -62,7 +62,12 @@ type hypAnnotation struct {
 		Read []string `json:"read"`
 	} `json:"permissions"`
 	Target []hypTarget `json:"target"`
-	Links  struct {
+	// Hyperlink is the annotation's optional hyperlink
+	// (v2.15.1), stored as the namespaced top-level
+	// extra field hypothes.is preserves and returns;
+	// never the metadata object.
+	Hyperlink string `json:"zogg_hyperlink,omitempty"`
+	Links     struct {
 		HTML string `json:"html"`
 	} `json:"links"`
 }
@@ -145,6 +150,10 @@ type hypPayload struct {
 	Group       string      `json:"group,omitempty"`
 	Permissions hypPerms    `json:"permissions"`
 	Target      []hypTarget `json:"target"`
+	// Hyperlink: nil leaves the stored extra field
+	// alone (references, reserve placeholders); a
+	// pointer sends the value, empty clearing it.
+	Hyperlink *string `json:"zogg_hyperlink,omitempty"`
 }
 
 type hypPerms struct {

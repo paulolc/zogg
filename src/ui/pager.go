@@ -400,6 +400,7 @@ func newPagerModel(common *commonModel) pagerModel {
 		notes:              newNotesPanel(common),
 		navWidth:           common.navWidth,
 	}
+	m.ann.hoverIdx = -1
 	m.explore.sortFiles = common.sortFiles
 	m.explore.sortJoplin = common.sortJoplin
 	m.explore.sortBookmarks = common.sortBookmarks
@@ -1294,7 +1295,7 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 		return m.followDocRefLive(link.dest)
 	}
 	if link.kind == kindAnnotation {
-		return m.openAnnotationEdit(link.annIDs), true
+		return m.annEnter(), true
 	}
 	if id, ok := parseHypID(link.dest); ok {
 		// hypothes.is reference link (design B46):
@@ -2179,6 +2180,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				// An active search clears before Esc can mean
 				// anything else (design B15): load-cancel and
 				// input-cancel already had their turn above.
+				if m.annEsc() {
+					return m, nil
+				}
 				if m.search != nil {
 					m.clearSearch()
 					return m, nil
@@ -2259,8 +2263,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 
 		case "a":
-			// Annotate the selection (design B29).
-			return m, m.openAnnotationDialog()
+			// Annotate the selection, or edit the
+			// annotation being walked (design B29).
+			return m, m.annAnnotateKey()
+		case "A":
+			// Show/hide annotation links at rest.
+			return m, m.toggleAnnLinks()
 		case "ctrl+r":
 			// Reference writes (design B46): focus to
 			// the note after insertion.
@@ -2302,11 +2310,16 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				return m, m.bookmarkSelectedEntry()
 			}
 			return m, m.bookmarkCurrent()
-		case "alt+left", "alt+right":
+		case "alt+left", "alt+right", "alt+up", "alt+down":
+			// Annotation tooltip paging/layers first.
+			if m.annAltKey(msg.String()) {
+				return m, nil
+			}
 			// Panel pan with panel focus (B37); in the
 			// body Alt+arrows keep any other meaning
 			// (none) and do nothing.
-			if m.navFocus != navFocusBody && m.tocOpen() {
+			if m.navFocus != navFocusBody && m.tocOpen() &&
+				(msg.String() == "alt+left" || msg.String() == "alt+right") {
 				delta := m.panCfg().step
 				if msg.String() == "alt+left" {
 					delta = -delta
@@ -2399,16 +2412,25 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 
 		case "down":
+			if m.annArrowKey(dirDown) {
+				return m, nil
+			}
 			if m.moveLink(dirDown) {
 				return m, nil
 			}
 
 		case "up":
+			if m.annArrowKey(dirUp) {
+				return m, nil
+			}
 			if m.moveLink(dirUp) {
 				return m, nil
 			}
 
 		case "left":
+			if m.annArrowKey(dirLeft) {
+				return m, nil
+			}
 			if m.moveLink(dirLeft) {
 				cmd := m.navCmd
 				m.navCmd = nil
@@ -2419,6 +2441,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 
 		case "right":
+			if m.annArrowKey(dirRight) {
+				return m, nil
+			}
 			if m.moveLink(dirRight) {
 				return m, nil
 			}
@@ -2571,6 +2596,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.annDlg != nil {
+			if msg.Button == tea.MouseLeft {
+				return m, m.annotationDialogClick(msg.X, msg.Y)
+			}
+			return m, nil
+		}
 		if m.saveAs != nil {
 			// The Save As dialog claims the mouse (B16,
 			// v2.4.5 buttons): a click activates a button
@@ -2609,6 +2640,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// their presses; below them, screen rows
 			// translate into viewport rows past the
 			// frozen chrome.
+			if cmd, ok := m.annMousePress(msg.X, msg.Y); ok {
+				return m, cmd
+			}
 			if m.navButtonsRowHeight() > 0 && msg.Y == 0 {
 				m.navButtonPressAt(msg.X)
 				return m, nil
@@ -2651,6 +2685,11 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				m.crumbPressAt(msg.X)
 				return m, nil
 			}
+			if !m.tsel.pressSet {
+				if cmd, ok := m.annMousePress(msg.X, msg.Y); ok {
+					return m, cmd
+				}
+			}
 			m.dragTo(msg.X, msg.Y-m.navButtonsRowHeight()-m.breadcrumbHeight(), msg.Y-m.topChromeHeight())
 			return m, nil
 		}
@@ -2670,8 +2709,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			m.crumbHover = -1
 			m.tocHoverAt(msg.X, msg.Y-m.breadcrumbHeight())
+			if m.annMouseHover(msg.X, msg.Y) {
+				return m, nil
+			}
 			m.hoverNote = -1
 			m.ann.hoverIDs = nil
+			m.ann.hoverIdx = -1
 			if idx := m.linkAt(msg.X, msg.Y-m.topChromeHeight()); idx >= 0 {
 				if m.links[idx].kind == kindNote {
 					m.hoverNote = m.links[idx].noteIdx
@@ -2680,12 +2723,17 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 					// Enabled layers always activate
 					// on hover (design B29).
 					m.ann.hoverIDs = m.links[idx].annIDs
+					m.ann.hoverIdx = idx
 				}
 			}
 			return m, nil
 		}
 
 	case tea.MouseReleaseMsg:
+		if m.ann.tipPress {
+			m.ann.tipPress = false
+			return m, nil
+		}
 		if cmd, ok := m.notesMouseRelease(msg.X, msg.Y); ok {
 			return m, cmd
 		}
@@ -2962,7 +3010,7 @@ func (m pagerModel) linkNote(logo, histHint, scrollPercent, helpNote string) str
 		dest = "enter/p: pin note  " + m.canonNotes[link.noteIdx].text
 	}
 	if link.kind == kindAnnotation {
-		dest = "enter: annotation  " + link.text
+		dest = "a: edit · alt+←/→ page · alt+↑/↓ layer  " + link.text
 	}
 	if link.kind == kindImage && link.imageIdx < len(m.canonImages) {
 		dest = m.canonImages[link.imageIdx].src
@@ -3207,7 +3255,7 @@ func (m pagerModel) helpView() (s string) {
 	s += "tab      explore/toc         " + "shift+wheel pan sideways" + "\n"
 	s += "B        bookmarks section   " + "ctrl+b  bookmark document" + "\n"
 	s += "a        annotate selection  " + "ctrl+r  reference (write)" + "\n"
-	s += "ctrl+R   reference (collect) " + "annotations: EXPLORE section, space toggles layer\n"
+	s += "ctrl+R   reference (collect) " + "A annotation links · annotations: EXPLORE, space layer\n"
 	s += "explore  j/k walk · enter open/expand · → body · / find · ? help\n"
 	s += "         s sort · . hidden · u unsupported · r refresh · alt+←/→ pan\n"
 	s += "bookmarks n new folder · F2 rename · del delete · ctrl+x/v move\n"
