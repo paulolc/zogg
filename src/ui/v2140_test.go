@@ -207,8 +207,14 @@ func TestCtrlBDialogAddEditRemove(t *testing.T) {
 	if !m.currentBookmarked() {
 		t.Error("current document not bookmarked after save")
 	}
-	if !strings.Contains(plainOf(m.View()), "★") {
-		t.Error("status star missing")
+	// v2.15.1: the star stands left of the breadcrumb
+	// bar, not in the status bar.
+	viewLines := strings.Split(plainOf(m.View()), "\n")
+	if len(viewLines) == 0 || !strings.Contains(viewLines[0], "★") {
+		t.Errorf("breadcrumb-row star missing: %q", viewLines[0])
+	}
+	if strings.Contains(viewLines[len(viewLines)-1], "★") {
+		t.Error("status-bar star still present")
 	}
 	// Ctrl+B again edits; Remove deletes.
 	m.navFocus = navFocusBody
@@ -223,6 +229,9 @@ func TestCtrlBDialogAddEditRemove(t *testing.T) {
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.currentBookmarked() {
 		t.Error("bookmark not removed")
+	}
+	if strings.Contains(plainOf(m.View()), "★") {
+		t.Error("star still shown after remove")
 	}
 }
 

@@ -2,7 +2,6 @@ package ui
 
 import (
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	runewidth "github.com/mattn/go-runewidth"
@@ -486,6 +485,12 @@ func (m *pagerModel) tocResizeFollowsRule() {
 // back to its strip. Focus lands on the main text
 // (v2.13.3), never in the docnote editor.
 func (m *pagerModel) collapseTocPanel() {
+	if m.navFocus != navFocusBody {
+		// Closing the panel from inside it lands in
+		// committed body: Left then enters the TOC,
+		// it does not undo the close (v2.15.1).
+		m.commitBodyWalk()
+	}
 	m.saveNavSelection()
 	m.tocOverride = tocOvrClosed
 	m.tocSel = -1
@@ -535,12 +540,48 @@ func (m *pagerModel) moveTocSelection(dir linkDir) bool {
 	return true
 }
 
+// markExploreArrival records an uncommitted arrival in
+// the body from EXPLORE (v2.15.1): Right out of the
+// panel, or a document Enter/click just loaded. Left
+// before any body-walk step returns to this section
+// and row; commitBodyWalk ends the distinction.
+func (m *pagerModel) markExploreArrival() {
+	section := m.explore.section
+	if section == "" {
+		section = m.explore.lastSection
+	}
+	if section == "" {
+		section = sectionFiles
+	}
+	m.exploreReturnSection = section
+	m.exploreReturnSel = ""
+	if n := m.exploreSelected(); n != nil {
+		m.exploreReturnSel = n.id
+	}
+}
+
+// commitBodyWalk is the first body-walk step after an
+// EXPLORE arrival (v2.15.1): thereafter Left beyond
+// the leftmost selectable link enters the TOC,
+// whatever tab showed before.
+func (m *pagerModel) commitBodyWalk() {
+	m.exploreReturnSection = ""
+	m.exploreReturnSel = ""
+}
+
 // leaveTocPanel returns the walk to the text, restoring the
 // selection that was current when the panel was entered —
 // exactly, including there having been none (v1.9.1). Leaving
 // in overlay mode collapses the panel — a settled trigger.
+// Leaving EXPLORE is an uncommitted arrival (v2.15.1);
+// leaving the TOC is committed body.
 func (m *pagerModel) leaveTocPanel() {
 	overlay := m.tocOverlay()
+	if m.navTab == navTabExplore {
+		m.markExploreArrival()
+	} else {
+		m.commitBodyWalk()
+	}
 	m.saveNavSelection()
 	m.tocSel = -1
 	m.focusBody()
@@ -566,29 +607,43 @@ func (m *pagerModel) restoreTocSelection() {
 	m.refreshContent()
 }
 
-// enterTocPanel moves the walk into the panel, remembering
-// the text selection current at this moment for the
-// restoring exits (v1.9.1). The walk lands on the
-// last-used tab: EXPLORE (revealing the current document
-// in FILES/NOTES) or TOC's current section. The Left key
-// reaches entry only at the pan's left limit: panning has
-// priority (v1.9.3).
+// enterTocPanel moves the walk into the panel from the
+// body on Left beyond the leftmost selectable link,
+// remembering the text selection current at this
+// moment for the restoring exits (v1.9.1). Committed
+// body always enters the TOC (v2.15.1), opening the
+// navbar panel if closed, whatever tab showed before;
+// a headingless document has no TOC, so EXPLORE is
+// the only panel it can enter. The one distinction:
+// arriving in the body from EXPLORE and pressing Left
+// before walking the text returns to the EXPLORE
+// section (and row) it came from. The Left key
+// reaches entry only at the pan's left limit: panning
+// has priority (v1.9.3).
 func (m *pagerModel) enterTocPanel() {
-	if !m.navAvailable() {
-		return
-	}
-	if m.navTab == navTabExplore {
+	if m.exploreReturnSection != "" {
+		section, sel := m.exploreReturnSection, m.exploreReturnSel
+		m.commitBodyWalk()
 		m.tocSavedSel = m.selIdx
 		m.selIdx = -1
-		section := m.explore.lastSection
-		if section == "" {
-			section = sectionFiles
-		}
 		cmd := m.switchNavTab(navTabExplore)
 		cmd = tea.Batch(cmd, m.setExploreSection(section))
-		m.selectExploreContext(section)
-		if section == sectionFiles || section == sectionNotes {
-			cmd = tea.Batch(cmd, m.revealCurrentInExplore())
+		restored := false
+		if sel != "" {
+			for i, row := range m.explore.rows {
+				if row.id == sel {
+					m.tocSel = i
+					m.clampExploreOffset()
+					restored = true
+					break
+				}
+			}
+		}
+		if !restored {
+			m.selectExploreContext(section)
+			if section == sectionFiles || section == sectionNotes {
+				cmd = tea.Batch(cmd, m.revealCurrentInExplore())
+			}
 		}
 		m.navCmd = cmd
 		return
@@ -602,12 +657,11 @@ func (m *pagerModel) enterTocPanel() {
 		m.navCmd = cmd
 		return
 	}
+	m.saveNavSelection()
 	m.navTab = navTabContents
 	m.navFocus = navFocusContents
 	m.tocSavedSel = m.selIdx
-	if !m.tocOpen() {
-		m.tocOverride = tocOvrOpen
-	}
+	m.tocOverride = tocOvrOpen
 	idx := m.tocCursorEntry()
 	m.selIdx = -1
 	if idx < 0 {
@@ -643,6 +697,7 @@ func (m *pagerModel) followTocEntry(idx int) (tea.Cmd, bool) {
 	}
 	m.tocSel = -1
 	m.tocSavedSel = -1
+	m.commitBodyWalk()
 	m.focusBody()
 	m.selIdx = -1
 	cmd, ok := m.jumpToLine(line, m.slugForLine(line))
@@ -836,27 +891,38 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 				if m.navTab == navTabExplore {
 					m.navFocus = navFocusExplore
 					node := m.explore.rows[idx]
-					double := m.explore.lastClickNode == node.id &&
-						time.Since(m.explore.lastClickAt) < 500*time.Millisecond
-					m.explore.lastClickNode = node.id
-					m.explore.lastClickAt = time.Now()
 					m.tocSel = idx
 					m.clampExploreOffset()
-					if node.kind == exploreSection {
-						// A header click expands its
-						// section (or collapses it).
-						return m.loadExploreSelection(), true
+					// Single click opens (v2.15.1):
+					// exactly Enter's semantics — a
+					// leaf loads and focuses the
+					// body, a directory/folder/
+					// collection/section header
+					// expands or collapses — in
+					// every section and in `/`
+					// find results. The keyboard
+					// walk is unchanged: j/k only
+					// select, Enter commits.
+					// ANNOTATIONS rows single-click
+					// too: a layer row expands or
+					// collapses, its checkbox
+					// toggles the layer, a snippet
+					// jumps to its occurrence.
+					if node.kind == exploreAnnLayer && x <= 4 {
+						m.toggleAnnLayer(node.annLayer)
+						return nil, true
 					}
-					if double {
-						return m.loadExploreSelection(), true
+					if node.kind == exploreInfo {
+						return nil, true
 					}
-					// Click on the expand glyph toggles.
-					if node.expandable && x <= 2+node.depth*2 {
-						return m.toggleExploreNode(node), true
+					if node.kind == exploreSection &&
+						m.explore.find != nil {
+						// A header click leaves
+						// find results for the
+						// section it expands.
+						m.finishExploreFind()
 					}
-					// Single click selects only; the
-					// body does not change (v2.12.1).
-					return nil, true
+					return m.loadExploreSelection(), true
 				}
 				return m.followTocEntry(idx)
 			}

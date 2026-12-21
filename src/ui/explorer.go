@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -172,9 +171,6 @@ type explorerState struct {
 	showHidden      bool
 	showUnsupported bool
 	status          string
-
-	lastClickNode string
-	lastClickAt   time.Time
 
 	joplinStatus       string // "", "connected", error text
 	pendingJoplinNotes bool
@@ -493,6 +489,7 @@ func (m *pagerModel) loadExploreSelection() tea.Cmd {
 	case exploreInfo:
 		return nil
 	case exploreHistory:
+		m.markExploreArrival()
 		m.finishExploreFind()
 		m.navSelExplore = n.id
 		m.navSelValid[navTabExplore] = true
@@ -526,6 +523,7 @@ func (m *pagerModel) loadExploreSelection() tea.Cmd {
 		}
 	}
 	cfg := m.common.cfg
+	m.markExploreArrival()
 	m.finishExploreFind()
 	m.pendingExploreContext = n.context
 	m.navSelExplore = n.id
@@ -560,6 +558,7 @@ func (m *pagerModel) openBookmarkNode(n *exploreNode) tea.Cmd {
 		return m.showStatusMessage(pagerStatusMessage{
 			"Bookmark is broken: " + n.dest, true})
 	}
+	m.markExploreArrival()
 	m.finishExploreFind()
 	m.pendingExploreContext = n.context
 	m.navSelExplore = n.id
@@ -934,6 +933,12 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case "right":
+		// ANNOTATIONS layer rows expand/collapse on
+		// Right as on Enter (v2.15.1).
+		if n := m.exploreSelected(); n != nil &&
+			n.kind == exploreAnnLayer {
+			return m.loadExploreSelection(), true
+		}
 		m.leaveTocPanel()
 		return nil, true
 	case "left":

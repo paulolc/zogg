@@ -309,7 +309,7 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	m.viewport.SetYOffset(m.toc[deep].line + 1)
 	bar = plainOf(strings.Split(m.View(), "\n")[0])
 	offset := strings.Index(bar, "Biographical")
-	want := "Biographical Nomenclature > Overview and Identity > Complete Gui...o Augustine"
+	want := "Biographical Nomenclature > Overview and Identity > Complete Gu... Augustine"
 	if !strings.HasSuffix(bar, want) {
 		t.Errorf("bar = %q, want suffix %q", bar, want)
 	}

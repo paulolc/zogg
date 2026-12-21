@@ -255,10 +255,10 @@ type Config struct {
 	// (design B46); default visibility follows the document.
 	HypothesisForcePrivate bool
 
-	// AnnotationsStyle is the global annotation rendering
-	// option (design B29): "hyperlinked" (default) or
-	// "invisible". Either way enabled layers activate on
-	// walk/hover.
+	// AnnotationsStyle seeds the global annotation-link
+	// visibility toggle (`A`, v2.15.1) before its first
+	// use: "hyperlinked" (default) or "invisible".
+	// Either way enabled layers activate on walk/hover.
 	AnnotationsStyle string
 
 	// BookmarksFile is the bookmarks Markdown file (design

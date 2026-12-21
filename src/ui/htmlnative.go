@@ -200,7 +200,8 @@ func convertHTMLNative(pageURL string, pageHTML []byte) (string, error) {
 		fmt.Fprintf(&fm, "source: %q\n---\n\n", pageURL)
 		md = fm.String() + md
 	}
-	return md, nil
+	// Logical lines for source view (v2.15.1).
+	return normalizeConvertedMarkdown(md), nil
 }
 
 // hasH1Heading reports whether the Markdown already has a

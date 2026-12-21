@@ -265,7 +265,7 @@ func (m pagerModel) siteSearchPanelLines(textWidth int) ([]string, int, int, int
 	if f == nil || f.Post || f.None || textWidth < 24 {
 		return nil, -1, 0, 0
 	}
-	indent := strings.Repeat(" ", m.margin)
+	indent := strings.Repeat(" ", m.textColumnLeft())
 	inner := textWidth - 2 // between the panel borders
 	pillW := inner - 2
 	text := f.Host
@@ -287,7 +287,7 @@ func (m pagerModel) siteSearchPanelLines(textWidth int) ([]string, int, int, int
 		indent + "╰" + strings.Repeat("─", inner) + "╯",
 		"",
 	}
-	return lines, 2, m.margin + 2, m.margin + 2 + pillW
+	return lines, 2, m.textColumnLeft() + 2, m.textColumnLeft() + 2 + pillW
 }
 
 // Inline panel typing (v2.9.9): Enter or click on the

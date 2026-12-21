@@ -10,13 +10,14 @@ import (
 	"github.com/muesli/termenv"
 )
 
-// Source copy (design B10, settled Dec 12, 2026): selecting in
-// the rendered view and releasing with Shift held — or pressing
-// `Y` with a selection active — copies the Markdown source the
-// selection came from, instead of the rendered text. Gesture
-// and visuals are exactly the ordinary selection's; only the
-// copy form changes, and the status bar confirms
-// `copied N source lines`.
+// Source copy (design B10; forms swapped v2.15.1):
+// selecting in the rendered view and releasing — or
+// pressing `y` with a selection active — copies the
+// Markdown source the selection came from, by default.
+// Shift-release / `Y` copies the rendered text instead.
+// Gesture and visuals are exactly the ordinary
+// selection's; only the copy form changes, and the
+// status bar confirms `copied N source lines`.
 //
 // The mapping is structural, whole-source-line granularity.
 // The renderer knows each segment's source line range and its
@@ -479,6 +480,11 @@ func (m *pagerModel) selectionSourceText() (string, int) {
 // (design B10) by the usual two routes and confirms with the
 // line count.
 func (m *pagerModel) copySelectionSource() tea.Cmd {
+	if m.sourceView {
+		// The selection already addresses the source
+		// text as shown, logical lines exact.
+		return m.copySelection()
+	}
 	text, n := m.selectionSourceText()
 	if n == 0 {
 		return m.copySelection()

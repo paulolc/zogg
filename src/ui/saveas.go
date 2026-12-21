@@ -310,7 +310,7 @@ func (m *pagerModel) renderedText() string {
 		// Remove the centring margin: up to margin leading
 		// spaces, exactly what the render prefixed.
 		trim := 0
-		for trim < m.margin && trim < len(ln) && ln[trim] == ' ' {
+		for trim < m.textColumnLeft() && trim < len(ln) && ln[trim] == ' ' {
 			trim++
 		}
 		lines[i] = strings.TrimRight(ln[trim:], " \t")

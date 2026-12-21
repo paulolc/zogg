@@ -586,11 +586,11 @@ func TestViewSourceToggleRestores(t *testing.T) {
 	if m.viewport.YOffset() >= down {
 		t.Errorf("PgUp YOffset = %d, want above %d", m.viewport.YOffset(), down)
 	}
-	// Long source lines wrap to the text width (v2.4.8), so
-	// there is nothing to pan.
+	// Long source lines are logical and pan (v2.15.1,
+	// superseding the v2.4.8 wrap).
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyRight})
-	if m.hoff != 0 {
-		t.Error("Right panned the wrapped source")
+	if m.hoff == 0 {
+		t.Error("Right did not pan the logical source line")
 	}
 
 	// Toggle back: the rendered position returns exactly.

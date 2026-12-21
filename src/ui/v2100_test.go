@@ -421,9 +421,10 @@ func TestNotesGeometry2100(t *testing.T) {
 		t.Fatal("200-wide terminal overlays the panel")
 	}
 	// Default expansion rule (v2.13.2): W=80, room right
-	// of the text column at 200 wide is 70.
-	if got := m.notesReservedWidth(); got != 70 {
-		t.Errorf("reserved = %d, want 70", got)
+	// of the text column at 200 wide is 68 (gutter
+	// v2.15.1).
+	if got := m.notesReservedWidth(); got != 68 {
+		t.Errorf("reserved = %d, want 68", got)
 	}
 	// Render at the reserved geometry: text column keeps
 	// its width, margin preserved while it fits.

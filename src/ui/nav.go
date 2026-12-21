@@ -638,7 +638,7 @@ func (m pagerModel) textColumnWidth() int {
 	if m.common != nil {
 		textWidth = int(m.common.cfg.GlamourMaxWidth) //nolint:gosec
 	}
-	if vw := m.viewport.Width(); vw > 0 && textWidth > vw {
+	if vw := m.bodyAreaWidth() - textGutter; vw > 0 && textWidth > vw {
 		textWidth = vw
 	}
 	if textWidth < 10 {
@@ -859,6 +859,17 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 		glyph = "● "
 	}
 	text := strings.Repeat("  ", n.depth) + glyph + n.label
+	// ANNOTATIONS rows (v2.15.1 mockup): the checkbox
+	// leads, then the expansion glyph; snippets indent
+	// under their layer.
+	if n.kind == exploreAnnLayer {
+		if r := []rune(n.label); len(r) > 4 {
+			text = string(r[:4]) + glyph + string(r[4:])
+		}
+	}
+	if n.kind == exploreAnnotation {
+		text = "       · " + n.label
+	}
 	// Marks: ★ bookmarked, ↗ web, ✎ has-docnote (current
 	// document only — a per-row store scan is not worth
 	// the paint cost).

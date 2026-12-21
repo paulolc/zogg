@@ -111,21 +111,28 @@ func TestSourceCopyFenceExpandsWhole(t *testing.T) {
 	}
 }
 
-func TestSourceCopyShiftReleaseAndY(t *testing.T) {
+// v2.15.1 swaps the copy forms: source by default
+// (plain release, y), rendered shifted (Shift-release, Y).
+func TestSourceCopyDefaultAndShiftedRendered(t *testing.T) {
 	m := renderCrumbPager(t, srcCopyBody, 100, 24)
 
-	// Y copies source and confirms with the line count.
+	// y copies source and confirms with the line count.
 	selectRenderedLine(t, &m, "Last paragraph")
-	m, _ = m.update(key('Y'))
+	m, _ = m.update(key('y'))
 	if m.statusMessage != "copied 1 source lines" {
 		t.Errorf("status = %q, want copied 1 source lines", m.statusMessage)
 	}
 	if !m.tsel.active {
-		t.Error("Y cleared the selection it copied")
+		t.Error("y cleared the selection it copied")
+	}
+	// Y copies the rendered selection.
+	m, _ = m.update(key('Y'))
+	if m.statusMessage != "Copied selection" {
+		t.Errorf("Y status = %q, want rendered copy", m.statusMessage)
 	}
 
-	// Shift held at release copies source; plain release
-	// copies rendered, as before.
+	// Plain release copies source; Shift-release copies
+	// rendered.
 	plain := buildPlainMap(m.cleanContent).plain
 	line := 0
 	for i, ln := range strings.Split(plain, "\n") {
@@ -133,18 +140,17 @@ func TestSourceCopyShiftReleaseAndY(t *testing.T) {
 			line = i
 		}
 	}
-	// Screen row: breadcrumb row + blank row + viewport row.
 	y := line + m.breadcrumbHeight() + m.crumbBlankHeight()
 	m, _ = m.update(tea.MouseClickMsg{X: 15, Y: y, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseMotionMsg{X: 30, Y: y, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseReleaseMsg{X: 30, Y: y, Button: tea.MouseLeft, Mod: tea.ModShift})
+	m, _ = m.update(tea.MouseReleaseMsg{X: 30, Y: y, Button: tea.MouseLeft})
 	if m.statusMessage != "copied 1 source lines" {
-		t.Errorf("shift-release status = %q, want source copy", m.statusMessage)
+		t.Errorf("plain-release status = %q, want source copy", m.statusMessage)
 	}
 	m, _ = m.update(tea.MouseClickMsg{X: 15, Y: y, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseMotionMsg{X: 30, Y: y, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseReleaseMsg{X: 30, Y: y, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseReleaseMsg{X: 30, Y: y, Button: tea.MouseLeft, Mod: tea.ModShift})
 	if m.statusMessage != "Copied selection" {
-		t.Errorf("plain-release status = %q, want rendered copy", m.statusMessage)
+		t.Errorf("shift-release status = %q, want rendered copy", m.statusMessage)
 	}
 }

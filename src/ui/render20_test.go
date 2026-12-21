@@ -136,7 +136,7 @@ func TestSectionIndents(t *testing.T) {
 		"###### Six\n\ntext six.\n"
 	lines := plainLines(t, src)
 
-	const margin = 12 // centring margin (10) + the style's document margin (2)
+	const margin = 14 // centring margin (10) + gutter (2, v2.15.1) + document margin (2)
 	tt := []struct {
 		text   string
 		indent int
@@ -202,8 +202,8 @@ func TestSectionIndentConsumesWidth(t *testing.T) {
 	if len(blocks) != 2 {
 		t.Fatalf("expected 2 wrapped blocks, got %d:\n%s", len(blocks), strings.Join(lines, "\n"))
 	}
-	if blocks[0].indent != 13 || blocks[1].indent != 16 {
-		t.Fatalf("block indents = %d, %d; want 13 and 16", blocks[0].indent, blocks[1].indent)
+	if blocks[0].indent != 15 || blocks[1].indent != 18 {
+		t.Fatalf("block indents = %d, %d; want 15 and 18", blocks[0].indent, blocks[1].indent)
 	}
 	if diff := blocks[0].width - blocks[1].width; diff != 3 {
 		t.Errorf("shallow content %d cells, deep content %d cells; the indent must consume exactly 3 (diff %d)",
@@ -235,7 +235,7 @@ func TestSectionSetextAndSibling(t *testing.T) {
 		if i < 0 {
 			t.Fatalf("line with %q not found in:\n%s", tc.text, strings.Join(lines, "\n"))
 		}
-		if got, want := leadingSpacesOf(lines[i]), 12+tc.indent+tc.skew; got != want {
+		if got, want := leadingSpacesOf(lines[i]), 14+tc.indent+tc.skew; got != want {
 			t.Errorf("%q indent = %d, want %d", tc.text, got, want)
 		}
 	}
@@ -246,7 +246,7 @@ func TestSectionSetextAndSibling(t *testing.T) {
 func TestListInsideIndent(t *testing.T) {
 	src := "# Section\n\nIntro line.\n\n- one\n- two two\n\n1. ord\n\nTail.\n"
 	lines := plainLines(t, src)
-	const margin = 12
+	const margin = 14 // incl. gutter (v2.15.1)
 	for _, tc := range []struct {
 		text   string
 		indent int

@@ -210,10 +210,9 @@ func (m *pagerModel) remapSearchOccurrences() {
 	}
 }
 
-// findSourceOccurrences locates query in the original source
-// lines and maps each occurrence to the wrapped display
-// lines it touches, so a match crossing a wrap boundary is
-// found whole and paints on both display lines.
+// findSourceOccurrences locates query in the logical
+// source lines (v2.15.1: display line = source line),
+// so a match anywhere on a long line is found whole.
 func (m *pagerModel) findSourceOccurrences(query string) []searchOcc {
 	raw := findOccurrences(m.searchPlainText(), query)
 	if len(raw) == 0 || len(m.sourceViewWrap) == 0 {
@@ -292,6 +291,14 @@ func (m *pagerModel) nearestOccurrence() int {
 		return -1
 	}
 	top := m.viewport.YOffset()
+	if st.source {
+		for i, o := range st.occ {
+			if o.line >= top {
+				return i
+			}
+		}
+		return 0
+	}
 	canonTop := 0
 	if top < len(m.dispToCanon) && m.dispToCanon[top] >= 0 {
 		canonTop = m.dispToCanon[top]
@@ -397,11 +404,16 @@ func (m *pagerModel) confirmSearch() tea.Cmd {
 	}
 	st.cur = m.nearestOccurrence()
 	top := m.viewport.YOffset()
-	canonTop := 0
-	if top < len(m.dispToCanon) && m.dispToCanon[top] >= 0 {
-		canonTop = m.dispToCanon[top]
+	wrapped := false
+	if st.source {
+		wrapped = st.occ[st.cur].line < top
+	} else {
+		canonTop := 0
+		if top < len(m.dispToCanon) && m.dispToCanon[top] >= 0 {
+			canonTop = m.dispToCanon[top]
+		}
+		wrapped = st.occ[st.cur].cline < canonTop
 	}
-	wrapped := st.occ[st.cur].cline < canonTop
 	m.gotoOccurrence()
 	if wrapped {
 		return m.showStatusMessage(pagerStatusMessage{"Search wrapped", false})
@@ -459,10 +471,16 @@ func (m *pagerModel) gotoOccurrence() {
 	}
 	vw := m.viewport.Width()
 	if vw > 0 {
-		left := m.hoff + m.tocOcclusion()
+		// The panel is off in source view, so nothing
+		// occludes a long logical line's left (v2.15.1).
+		occlusion := m.tocOcclusion()
+		if st.source {
+			occlusion = 0
+		}
+		left := m.hoff + occlusion
 		switch {
 		case o.cstart < left:
-			m.hoff = max(0, o.cstart-m.tocOcclusion())
+			m.hoff = max(0, o.cstart-occlusion)
 		case o.cend > m.hoff+vw:
 			m.hoff = o.cend - vw
 		}

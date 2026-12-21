@@ -183,7 +183,7 @@ func TestStartupExploreEmptyBody(t *testing.T) {
 	}
 }
 
-func TestExploreMouseSelectOnlyDoubleLoads(t *testing.T) {
+func TestExploreMouseSingleClickLoads(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText.\n", 200, 40)
 	dir := m.common.cwd
 	other := filepath.Join(dir, "other.md")
@@ -217,28 +217,20 @@ func TestExploreMouseSelectOnlyDoubleLoads(t *testing.T) {
 	if screenRow < 0 {
 		t.Fatal("other.md not in accordion layout")
 	}
-	// Single click: select only, body untouched.
+	// Single click loads like Enter and focuses the
+	// body (v2.15.1, superseding select-only/double).
+	_ = rendered
 	m.tocPress = tocPressEntry
 	m.tocPressRow = screenRow
 	cmd, ok := m.tocReleaseAt(5, screenRow)
-	if !ok || cmd != nil {
-		t.Errorf("single click cmd=%v ok=%v, want select only", cmd, ok)
-	}
-	if m.tocSel != idx || m.renderedPath != rendered {
-		t.Error("single click loaded or did not select")
-	}
-	// Double click: loads like Enter.
-	m.tocPress = tocPressEntry
-	m.tocPressRow = screenRow
-	cmd, ok = m.tocReleaseAt(5, screenRow)
 	if !ok || cmd == nil {
-		t.Fatal("double click did not load")
+		t.Fatal("single click did not load")
 	}
 	if _, isOpen := cmd().(openDocMsg); !isOpen {
-		t.Error("double click did not produce openDocMsg")
+		t.Error("single click did not produce openDocMsg")
 	}
 	if m.navFocus != navFocusBody {
-		t.Error("double click did not focus body")
+		t.Error("single click did not focus body")
 	}
 }
 

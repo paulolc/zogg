@@ -47,25 +47,20 @@ func TestNavbarEntryLastUsedTab(t *testing.T) {
 		{path: m.renderedPath, title: "Title"},
 	}
 	m.histIdx = 1
-	// h opens EXPLORE at HISTORY; collapse; body entry
-	// returns there, the last-used section, not TOC.
+	// h opens EXPLORE at HISTORY; collapse; committed
+	// body entry (Left) lands TOC (v2.15.1, superseding
+	// last-used-tab entry).
 	m, _ = m.update(tea.KeyPressMsg{Code: 'h', Text: "h"})
 	if m.navTab != navTabExplore || m.explore.section != sectionHistory {
 		t.Fatalf("h: tab=%v section=%q", m.navTab, m.explore.section)
 	}
 	m.collapseTocPanel()
 	m.enterTocPanel()
-	if m.navTab != navTabExplore || m.navFocus != navFocusExplore ||
-		m.explore.section != sectionHistory {
+	if m.navTab != navTabContents || m.navFocus != navFocusContents {
 		t.Errorf("body entry after HISTORY: tab=%v focus=%v section=%q",
 			m.navTab, m.navFocus, m.explore.section)
 	}
-	// t opens TOC even from HISTORY showing.
-	m, _ = m.update(tea.KeyPressMsg{Code: 't', Text: "t"})
-	if m.navTab != navTabContents || !m.tocOpen() {
-		t.Errorf("t from HISTORY: tab=%v open=%v", m.navTab, m.tocOpen())
-	}
-	// t again closes; body entry now lands TOC (last used).
+	// t closes the TOC; body entry lands TOC again.
 	m, _ = m.update(tea.KeyPressMsg{Code: 't', Text: "t"})
 	if m.tocOpen() {
 		t.Fatal("t on TOC did not close")

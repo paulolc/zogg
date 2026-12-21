@@ -299,7 +299,9 @@ func convertHTMLPage(ctx context.Context, cfg Config, pageURL string, html []byt
 	if strings.TrimSpace(md) == "" {
 		return "", fmt.Errorf("converter %s produced no output for %s", converter, pageURL)
 	}
-	return md, nil
+	// Logical lines for source view (v2.15.1): no
+	// alignment padding, no injected breaks.
+	return normalizeConvertedMarkdown(md), nil
 }
 
 // webCache holds loaded remote Markdown, keyed by final URL. In

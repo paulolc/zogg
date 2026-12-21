@@ -20,14 +20,14 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. The Dec 19, 2026 eight quirks — All Markdown
-  collection removed, per-document scroll memory, Left
-  at the docnote editor's left edge leaves to the main
-  text at its entry place, panel frame title truncates
-  with …, empty-note placeholder `...`, `<table>`
-  anchors survive conversion, no empty table header
-  row, borderless HTML tables by default — shipped in
-  v2.13.4.)
+- (Empty. The Dec 21, 2026 combined patch — B29
+  annotation surface (dialog grammar, single layer,
+  hyperlink extra field, mockup tooltip, ANNOTATIONS
+  panel, `A` visibility toggle) and seven quirks
+  (breadcrumb bookmark star, single-click EXPLORE,
+  two-cell text gutter, Left-from-committed-body to
+  TOC, editor Left never exits, source-default copy,
+  logical-line source view) — shipped in v2.15.1.)
 
 ## Contents
 
@@ -60,6 +60,10 @@ Still to be implemented:
 - **B43 — AI assistant/discussion.**
 - **B44 — PDF support.**
 - **B45 — EPUB support.**
+- **B47 — Anonymous ephemeral shell storage:** local
+  storage/memory features for anonymous shell users,
+  deleted at the end of the session.
+- **B48 — Free trial authenticated shell mode.**
 - **Also noted:** one-line undescribed items carried from the
   mdh plan (link-catalog diagnostics, `--root` confinement,
   broken-link styling, `--ascii`, `mdh.style`, `mdhed`).
@@ -321,6 +325,19 @@ Settled grill (Dec 20, 2026):
 12. Deleting deletes the hypothes.is annotation; removing
     from a layer only drops the tag. Anonymous shell: no
     creation, none shown.
+
+Amendment (Dec 21, 2026, v2.15.1 surface patch):
+single layer per annotation for now, superseding item
+1's multiple membership (Default = no layer tag,
+always exists, first in the panel; legacy multi-tag
+annotations read as their first layer and save back
+single). Optional hyperlink attribute stored as the
+namespaced hypothes.is extra field `zogg_hyperlink`.
+Dialog in the shared grammar; tooltip per Paulo's
+mockups (`docs/mockups/annotations.txt` on lifthrasir);
+visibility is one global `A` toggle (item 7's open
+detail settled global; per-layer invisibility
+withdrawn), hidden links still walkable/hoverable.
 
 Relation to B43: the Dec 18 AI chatbot panel draft is not
 part of this design; B43 remains its own open item.
@@ -1039,6 +1056,42 @@ and Markdown source.
   them, leave them as they are. No migration or
   conversion; they keep rendering/following as now. Only
   creation machinery for new references is removed.
+
+### B47 — Anonymous ephemeral shell storage
+
+Status: registered Dec 20, 2026, undesigned; grill before
+building. Anonymous/ephemeral storage/memory shell mode
+(Paulo, Dec 20, 2026): enable the local storage/memory
+features for anonymous shell users — the features
+`shell_anonymous` currently disables, such as docnotes
+and bookmarks — but everything created is deleted at the
+end of the session. Open: which features are enabled
+(docnotes, bookmarks, history/scroll memory, annotations,
+references, AI chat if B43 lands); where the ephemeral
+store lives (per-session directory, tmpfs, memory only);
+isolation between simultaneous anonymous sessions sharing
+one unix account; cleanup on crash or dropped connection,
+not only on clean exit; quotas and abuse limits; what the
+user is told about nothing persisting; whether anything
+can be exported before the session ends; relation to
+`shell_anonymous` (a third state, or its replacement) and
+to B48 free trial authenticated shell mode.
+
+### B48 — Free trial authenticated shell mode
+
+Status: registered Dec 20, 2026, undesigned; grill before
+building. Free trial authenticated shell mode (Paulo,
+Dec 20, 2026): an authenticated shell account on a free
+trial, between the anonymous shell (B47) and a full
+personalised account. Open: identity and authentication
+(ssh key, password, where signup happens); what the trial
+limits (duration, storage, features, sessions); what
+persists during the trial and after it; conversion to a
+full account and what carries over; expiry behaviour
+(read-only, grace period, data export, deletion); abuse
+and multiple-trial prevention; relation to payment, if
+any; relation to B47 ephemeral anonymous storage and to
+personalised shell accounts.
 
 ### B7 — Form widgets
 

@@ -27,107 +27,89 @@ func TestWideTableLeftAlignedWithTextBody(t *testing.T) {
 	if w := runewidth.StringWidth(strings.TrimRight(wide[wi], " ")); w > 100 {
 		t.Errorf("wide table right edge = %d, past the 100-cell terminal", w)
 	}
-	// Capped at the right edge: margin 10 + indent 0 +
-	// document margin 2 leaves 88 cells in a 100 terminal.
+	// Capped at the right edge: margin 10 + gutter 2 +
+	// indent 0 + document margin 2 leaves 86 cells in a
+	// 100 terminal (gutter v2.15.1).
 	src := "| " + strings.Repeat("Long header ", 4) + "| " +
 		strings.Repeat("Other header ", 4) + "|\n|---|---|\n| a | b |\n"
-	got := findWideTables(strings.Split(src, "\n"), analyzeSource(src), 80, 100, 10, 2)
-	if len(got) != 1 || got[0].width != 88 {
-		t.Errorf("capped wide table: %+v, want width 88", got)
+	got := findWideTables(strings.Split(src, "\n"), analyzeSource(src), 80, 100, 12, 2)
+	if len(got) != 1 || got[0].width != 86 {
+		t.Errorf("capped wide table: %+v, want width 86", got)
 	}
 }
 
-func TestWrapSourceLinesPartition(t *testing.T) {
+// v2.15.1 supersedes the v2.4.8 wrapped source view:
+// display lines are the logical source lines, unwrapped.
+func TestLogicalSourceLinesIdentity(t *testing.T) {
 	lines := []string{
 		"alpha beta gamma delta epsilon zeta eta theta",
-		strings.Repeat("x", 45),
+		strings.Repeat("x", 145),
 		"",
 		"short",
 		"  indented line with several words to wrap around",
 	}
-	display, segs := wrapSourceLines(lines, 20)
-	dispLines := strings.Split(display, "\n")
-	if len(dispLines) != len(segs) {
-		t.Fatalf("display lines %d != segments %d", len(dispLines), len(segs))
+	display, segs := logicalSourceLines(lines)
+	if display != strings.Join(lines, "\n") {
+		t.Errorf("display = %q, want the lines exactly", display)
 	}
-	for i, ln := range dispLines {
-		if w := runewidth.StringWidth(ln); w > 20 {
-			t.Errorf("display line %d width %d > 20: %q", i, w, ln)
-		}
+	if len(segs) != len(lines) {
+		t.Fatalf("segments %d != lines %d", len(segs), len(lines))
 	}
-	// Segments partition each original line exactly.
-	for src, line := range lines {
-		var joined strings.Builder
-		for i, seg := range segs {
-			if seg.src == src {
-				joined.WriteString(dispLines[i])
-			}
-		}
-		if joined.String() != line {
-			t.Errorf("source line %d partition = %q, want %q", src, joined.String(), line)
+	for i, seg := range segs {
+		if seg.src != i || seg.start != 0 ||
+			seg.end != runewidth.StringWidth(lines[i]) {
+			t.Errorf("segment %d = %+v, want identity", i, seg)
 		}
 	}
 }
 
-func TestSourceViewWrapCopyExact(t *testing.T) {
+func TestSourceViewLogicalCopyExact(t *testing.T) {
 	long := "The quick brown fox jumps over the lazy dog and then keeps " +
 		"running through the forest toward the river bank beyond."
 	body := "# T\n\n" + long + "\n\nAfter.\n"
-	m := renderCrumbPager(t, body, 100, 30) // text width 80
+	m := renderCrumbPager(t, body, 100, 30)
 	m.enterSourceView()
-	// The long line wraps: more display lines than source lines.
-	if len(m.sourceViewWrap) <= len(m.sourceViewLines) {
-		t.Fatalf("source did not wrap: %d display, %d source",
+	// One display line per logical line; the long line
+	// is wider than the viewport and pans.
+	if len(m.sourceViewWrap) != len(m.sourceViewLines) {
+		t.Fatalf("display %d != source %d lines",
 			len(m.sourceViewWrap), len(m.sourceViewLines))
 	}
-	for _, ln := range strings.Split(m.sourceContent, "\n") {
-		if w := runewidth.StringWidth(ln); w > 80 {
-			t.Errorf("wrapped source line width %d > 80", w)
-		}
+	if m.maxLineWidth <= 100 {
+		t.Errorf("maxLineWidth = %d, want past the viewport", m.maxLineWidth)
 	}
-	// Select the whole wrapped line across its display lines:
-	// display line of source line 2 through its last segment.
-	first := m.sourceDisplayLine(2)
-	last := first
-	for last+1 < len(m.sourceViewWrap) && m.sourceViewWrap[last+1].src == 2 {
-		last++
-	}
-	if last == first {
-		t.Fatal("long line occupies one display line")
-	}
+	// Selecting the whole logical line copies it exact,
+	// no wrap breaks inserted.
 	m.tsel = textSel{active: true,
-		anchor: textPoint{line: first, col: 0},
-		end:    textPoint{line: last, col: 79}}
+		anchor: textPoint{line: 2, col: 0},
+		end:    textPoint{line: 2, col: len(long) - 1}}
 	if got := m.selectedSourceText(); got != long {
-		t.Errorf("wrapped copy = %q, want exact original %q", got, long)
+		t.Errorf("logical copy = %q, want exact %q", got, long)
 	}
-	// Partial selection across the wrap boundary: from inside
-	// the first segment to inside the second, no inserted
-	// newline or space.
+	// Partial selection is the exact substring.
 	m.tsel = textSel{active: true,
-		anchor: textPoint{line: first, col: 10},
-		end:    textPoint{line: first + 1, col: 5}}
-	seg := m.sourceViewWrap[first+1]
-	want := long[10 : seg.start+6]
-	if got := m.selectedSourceText(); got != want {
-		t.Errorf("partial wrapped copy = %q, want %q", got, want)
+		anchor: textPoint{line: 2, col: 10},
+		end:    textPoint{line: 2, col: 25}}
+	if got, want := m.selectedSourceText(), long[10:26]; got != want {
+		t.Errorf("partial copy = %q, want %q", got, want)
 	}
-	// Dragging with the mouse over the wrapped lines copies
-	// the same exact text.
+	// Dragging over the visible part copies that part;
+	// panning first reaches the rest.
 	m.tsel = textSel{}
 	m.viewport.SetYOffset(0)
-	m, _ = m.update(tea.MouseClickMsg{X: 0, Y: first, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseMotionMsg{X: 79, Y: last, Button: tea.MouseLeft})
-	m, cmd := m.update(tea.MouseReleaseMsg{X: 79, Y: last, Button: tea.MouseLeft})
+	m.hoff = 60
+	m, _ = m.update(tea.MouseClickMsg{X: 0, Y: 2, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseMotionMsg{X: 39, Y: 2, Button: tea.MouseLeft})
+	m, cmd := m.update(tea.MouseReleaseMsg{X: 39, Y: 2, Button: tea.MouseLeft})
 	if cmd == nil {
-		t.Error("release over wrapped source returned no copy command")
+		t.Error("release over source returned no copy command")
 	}
-	if got := m.selectedSourceText(); got != long {
-		t.Errorf("drag copy = %q, want %q", got, long)
+	if got, want := m.selectedSourceText(), long[60:100]; got != want {
+		t.Errorf("panned drag copy = %q, want %q", got, want)
 	}
 }
 
-func TestSourceViewSearchAcrossWrap(t *testing.T) {
+func TestSourceViewSearchLongLine(t *testing.T) {
 	var words []string
 	for i := 0; i < 30; i++ {
 		words = append(words, "tok"+string(rune('a'+i/10))+string(rune('0'+i%10)))
@@ -142,17 +124,19 @@ func TestSourceViewSearchAcrossWrap(t *testing.T) {
 	if len(m.search.occ) != 1 {
 		t.Fatalf("occurrences = %d, want 1", len(m.search.occ))
 	}
-	// A query spanning the wrap boundary is found whole.
-	seg := m.sourceViewWrap[m.sourceDisplayLine(2)+1]
-	span := long[seg.start-4 : seg.start+6]
-	m.search.query = span
-	m.recomputeSearch()
-	if len(m.search.occ) != 1 {
-		t.Fatalf("wrap-spanning %q occurrences = %d, want 1", span, len(m.search.occ))
+	occ := m.search.occ[0]
+	if occ.line != 2 || len(occ.spans) != 1 {
+		t.Errorf("occurrence line/spans = %d/%d, want 2/1",
+			occ.line, len(occ.spans))
 	}
-	if len(m.search.occ[0].spans) < 2 {
-		t.Errorf("wrap-spanning occurrence spans = %d, want >= 2",
-			len(m.search.occ[0].spans))
+	// Confirming pans the far-right match into view.
+	m.confirmSearch()
+	if m.hoff == 0 {
+		t.Error("confirm did not pan to the long-line match")
+	}
+	if occ.cstart < m.hoff || occ.cend > m.hoff+m.viewport.Width() {
+		t.Errorf("match [%d,%d) not in window [%d,%d)",
+			occ.cstart, occ.cend, m.hoff, m.hoff+m.viewport.Width())
 	}
 }
 

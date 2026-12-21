@@ -53,7 +53,7 @@ func TestPanelExpansion2132(t *testing.T) {
 	// W=80, MaxIndent=50: fits W / R-bound / W/2 floor.
 	for term, want := range map[int]int{
 		240: 80, // room 110 right of text: full W
-		200: 70, // room 70: left edge at text right edge
+		200: 68, // room 68 (gutter v2.15.1): left edge at text right edge
 		160: 40, // room 40 = W/2
 		120: 40, // room 20: floor overlaps the text
 		100: 40,
@@ -100,8 +100,8 @@ func TestPanelExpansion2132(t *testing.T) {
 	if m.notes.sidebar.manualWidth {
 		t.Fatal("double-click did not reset manual width")
 	}
-	if got := m.notesPanelWidth(); got != 70 {
-		t.Errorf("after reset width = %d, want default 70", got)
+	if got := m.notesPanelWidth(); got != 68 {
+		t.Errorf("after reset width = %d, want default 68", got)
 	}
 	if _, manual, _ := loadNotesPanelState(m.common.cfg); manual {
 		t.Error("reset persisted as manual")
@@ -232,7 +232,7 @@ func TestFollowNoHistoryAndDeselect2132(t *testing.T) {
 		t.Error("deselect did not clear highlight")
 	}
 	// Vim: l off the atom clears; h at the left edge
-	// leaves the editor (v2.13.4).
+	// stays in the editor (v2.15.1).
 	m.common.cfg.NotesEditorKeys = "vim"
 	m.notes.vimMode = vimNormal
 	m.notes.cursor = atoms[0].start
@@ -247,8 +247,8 @@ func TestFollowNoHistoryAndDeselect2132(t *testing.T) {
 		t.Error("vim deselect did not clear highlight")
 	}
 	m = typeNotesKeys(m, "h")
-	if m.notesFocused() {
-		t.Error("vim h at left edge did not leave editor")
+	if !m.notesFocused() {
+		t.Error("vim h at left edge left the editor")
 	}
 	if m.refHighlight != nil {
 		t.Error("vim walk-in highlighted")

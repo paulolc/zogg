@@ -144,11 +144,12 @@ func (m *pagerModel) dragTo(x, panelY, textY int) {
 // v1.3.0 — only the timing moved, from press to release. A release
 // on a different cell with no motion events in between completes
 // as a selection spanning the two cells, and likewise copies.
-// shiftHeld (design B10) chooses the copy form at release:
-// Shift held copies the Markdown source, without it the
-// rendered text, as before. Gesture and visuals are identical.
-// In source view both forms are the source text as shown
-// (v2.4.7), so Shift changes nothing there.
+// shiftHeld chooses the copy form at release (v2.15.1,
+// swapping design B10's forms): a plain release copies
+// the Markdown source, Shift held copies the rendered
+// text with its visual breaks. Gesture and visuals are
+// identical. In source view both forms are the source
+// text as shown, so Shift changes nothing there.
 func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, bool) {
 	y := textY
 	// A press the table-of-contents panel claimed completes
@@ -168,9 +169,9 @@ func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, b
 		m.tsel.end = m.screenToContent(x, y)
 		m.refreshContent()
 		if shiftHeld && !m.sourceView {
-			return m.copySelectionSource(), true
+			return m.copySelection(), true
 		}
-		return m.copySelection(), true
+		return m.copySelectionSource(), true
 	case x == m.tsel.pressX && y == m.tsel.pressY:
 		return m.handleLinkClick(x, y)
 	default:
@@ -182,19 +183,19 @@ func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, b
 		m.tsel.end = m.screenToContent(x, y)
 		m.refreshContent()
 		if shiftHeld && !m.sourceView {
-			return m.copySelectionSource(), true
+			return m.copySelection(), true
 		}
-		return m.copySelection(), true
+		return m.copySelectionSource(), true
 	}
 }
 
-// copySelection copies the current text selection by the same two
-// routes as c — OSC 52 and the native system clipboard — and
-// returns the command that shows the confirmation status message.
+// copySelection copies the selection's rendered text
+// (Shift-release / Y, v2.15.1; in source view, the
+// source text as shown) by OSC 52 and the native
+// system clipboard, confirming in the status bar.
 func (m *pagerModel) copySelection() tea.Cmd {
-	// In source view the selection addresses the wrapped
-	// display, and the copy maps back to the original
-	// source lines exactly (v2.4.7, wrap mapping v2.4.8).
+	// In source view the selection addresses the
+	// logical source lines exactly (v2.15.1).
 	var text string
 	if m.sourceView {
 		text = m.selectedSourceText()

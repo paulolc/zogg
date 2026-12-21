@@ -21,7 +21,7 @@ func TestHangingSectionIndents(t *testing.T) {
 	// of every measured column.
 	src := "# One\n\none body.\n\n## Two\n\ntwo body.\n\n### Three\n\nthree body.\n"
 	lines := plainLines(t, src)
-	const margin = 12 // centring margin (10) + the style's document margin (2)
+	const margin = 14 // centring margin (10) + gutter (2, v2.15.1) + document margin (2)
 	for _, tc := range []struct {
 		text   string
 		indent int
@@ -85,10 +85,10 @@ func TestFramedTableAlignsWithParagraph(t *testing.T) {
 		t.Fatalf("section heading not found in:\n%s", strings.Join(lines, "\n"))
 	}
 	p2 := h + findLine(lines[h:], "Paragraph inside")
-	if got, want := leadingSpacesOf(lines[h]), 12+3; got != want {
+	if got, want := leadingSpacesOf(lines[h]), 14+3; got != want {
 		t.Errorf("H2 heading at column %d, want %d (margin + heading indent 3)", got, want)
 	}
-	if got, want := leadingSpacesOf(lines[p2]), 12+4; got != want {
+	if got, want := leadingSpacesOf(lines[p2]), 14+4; got != want {
 		t.Errorf("section paragraph at column %d, want %d (margin + body indent 4)", got, want)
 	}
 	if got, want := borderAfter(p2), leadingSpacesOf(lines[p2]); got != want {
@@ -120,7 +120,7 @@ func TestFramedTableAlignsAfterCodeSegment(t *testing.T) {
 	if border < 0 {
 		t.Fatalf("table border not found in:\n%s", strings.Join(lines, "\n"))
 	}
-	if got, want := leadingSpacesOf(lines[p]), 12+1; got != want {
+	if got, want := leadingSpacesOf(lines[p]), 14+1; got != want {
 		t.Errorf("continuation paragraph at column %d, want %d (margin + H1 body indent 1)", got, want)
 	}
 	if got, want := leadingSpacesOf(lines[border]), leadingSpacesOf(lines[p]); got != want {

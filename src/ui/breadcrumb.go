@@ -284,7 +284,14 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 	}
 	idxs := m.crumbChain()
 	if len(idxs) == 0 {
-		return strings.Repeat(" ", width), nil
+		// Before the first heading the bar is blank,
+		// but a bookmarked document still carries its
+		// star in the gutter (v2.15.1).
+		line := strings.Repeat(" ", width)
+		if m.currentBookmarked() {
+			line = m.paintBookmarkStar(line, m.bookmarkStarX(0))
+		}
+		return line, nil
 	}
 	chain := make([]tocEntry, len(idxs))
 	for i, idx := range idxs {
@@ -297,9 +304,18 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 	// screen's left edge (v2.12.2): the chain starts at
 	// the text column, shifted right past the buttons
 	// only when the margin is too narrow for both.
-	offset := m.margin + chain[0].indent
-	if right := m.navButtonsRight(); offset < right+1 && right > 0 {
-		offset = right + 1
+	offset := m.textColumnLeft() + chain[0].indent
+	bookmarked := m.currentBookmarked()
+	if right := m.navButtonsRight(); right > 0 {
+		// Room for the star and its blank cell left
+		// of the chain when bookmarked (v2.15.1).
+		need := right + 1
+		if bookmarked {
+			need = right + 3
+		}
+		if offset < need {
+			offset = need
+		}
 	}
 	offset = min(max(offset, 0), width)
 	chainWidth := width - offset
@@ -331,7 +347,39 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 	if col < width {
 		b.WriteString(strings.Repeat(" ", width-col))
 	}
-	return b.String(), spans
+	line := b.String()
+	if bookmarked {
+		line = m.paintBookmarkStar(line, m.bookmarkStarX(offset))
+	}
+	return line, spans
+}
+
+// bookmarkStarX is the star's cell on the breadcrumb
+// row (v2.15.1): the gutter cell at the centring
+// margin, immediately left of the bar; when the
+// BACK/FORWARD pair stands over the gutter, the cell
+// two left of the shifted chain (blank between).
+// chainOffset 0 is the blank bar, where the star
+// stands just right of the buttons.
+func (m pagerModel) bookmarkStarX(chainOffset int) int {
+	x := m.margin
+	if right := m.navButtonsRight(); right > 0 && x < right {
+		if chainOffset > 0 {
+			x = chainOffset - 2
+		} else {
+			x = right + 1
+		}
+	}
+	return max(x, 0)
+}
+
+// paintBookmarkStar splices the bookmark star into a
+// row at cell x, replacing what stands there.
+func (m pagerModel) paintBookmarkStar(line string, x int) string {
+	if x < 0 {
+		return line
+	}
+	return replaceCells(line, x, x+1, "★")
 }
 
 // crumbSegmentAt returns the toc index of the breadcrumb

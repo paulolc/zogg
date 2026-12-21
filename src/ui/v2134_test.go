@@ -121,7 +121,9 @@ func TestScrollMemory2134(t *testing.T) {
 	_ = dir
 }
 
-func TestLeftEdgeLeavesEditor2134(t *testing.T) {
+// v2.15.1 reverts the v2.13.4 left-edge exit: editor
+// Left is always the previous character; Esc leaves.
+func TestLeftNeverLeavesEditor2151(t *testing.T) {
 	body := longDocBody2134()
 	m, _ := notesPager(t, body, 160, 40)
 	m.viewport.SetYOffset(20)
@@ -136,26 +138,29 @@ func TestLeftEdgeLeavesEditor2134(t *testing.T) {
 	if !m.notesFocused() || m.notes.cursor != 5 {
 		t.Fatalf("mid-line Left: focused=%v cursor=%d", m.notesFocused(), m.notes.cursor)
 	}
-	// Body moved while editing; Left at line start
-	// leaves and restores the entry place.
+	// Left at line start wraps to the previous line's
+	// end and stays; the body does not move.
 	m.viewport.SetYOffset(0)
 	m.notes.cursor = 4 // start of "def"
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyLeft})
-	if m.notesFocused() {
-		t.Fatal("Left at left edge stayed in editor")
+	if !m.notesFocused() {
+		t.Fatal("Left at line start left the editor")
 	}
-	if m.navFocus != navFocusBody {
-		t.Errorf("navFocus = %v, want body", m.navFocus)
+	if m.notes.cursor != 3 {
+		t.Errorf("cursor = %d, want 3 (end of previous line)", m.notes.cursor)
 	}
-	if got := m.viewport.YOffset(); got != 20 {
-		t.Errorf("body yoff = %d, want entry place 20", got)
+	if got := m.viewport.YOffset(); got != 0 {
+		t.Errorf("body yoff = %d, want 0 (untouched)", got)
 	}
-	if m.notes.cursor != 4 {
-		t.Errorf("editor cursor moved to %d, want 4 (no wrap)", m.notes.cursor)
+	// Esc leaves.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.notesFocused() || m.navFocus != navFocusBody {
+		t.Errorf("Esc: focused=%v navFocus=%v, want body",
+			m.notesFocused(), m.navFocus)
 	}
 }
 
-func TestLeftEdgeVim2134(t *testing.T) {
+func TestLeftNeverLeavesEditorVim2151(t *testing.T) {
 	body := longDocBody2134()
 	m, _ := notesPager(t, body, 160, 40)
 	m.common.cfg.NotesEditorKeys = "vim"
@@ -164,33 +169,37 @@ func TestLeftEdgeVim2134(t *testing.T) {
 	m = typeNotesKeys(m, "abc")
 	m, _ = m.update(kEnter)
 	m = typeNotesKeys(m, "def")
-	// Vim insert Left at line start leaves.
+	// Vim-insert Left at line start wraps, stays.
 	m.notes.cursor = 4
 	m.viewport.SetYOffset(0)
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyLeft})
-	if m.notesFocused() {
-		t.Fatal("vim insert Left at left edge stayed")
+	if !m.notesFocused() || m.notes.cursor != 3 {
+		t.Fatalf("vim insert Left: focused=%v cursor=%d, want true/3",
+			m.notesFocused(), m.notes.cursor)
 	}
-	if got := m.viewport.YOffset(); got != 15 {
-		t.Errorf("body yoff = %d, want 15", got)
-	}
-	// Re-enter, Esc to normal, h at line start leaves.
-	m = typeNotesKeys(m, "m")
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEsc}) // insert -> normal (or body)
-	if !m.notesFocused() {
-		m = typeNotesKeys(m, "m")
-	}
+	// Esc to normal; h at column 0 stays put, focused.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.notes.vimMode != vimNormal {
-		m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEsc})
+		t.Fatalf("vimMode = %v, want normal", m.notes.vimMode)
 	}
 	m.notes.cursor = 4
-	m.viewport.SetYOffset(0)
 	m = typeNotesKeys(m, "h")
-	if m.notesFocused() {
-		t.Fatal("vim normal h at left edge stayed")
+	if !m.notesFocused() {
+		t.Fatal("vim normal h at column 0 left the editor")
 	}
-	if got := m.viewport.YOffset(); got != 15 {
-		t.Errorf("body yoff after h = %d, want 15", got)
+	if m.notes.cursor != 4 {
+		t.Errorf("cursor = %d, want 4 (h stays at column 0)", m.notes.cursor)
+	}
+	// Left arrow in normal mode likewise.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	if !m.notesFocused() || m.notes.cursor != 4 {
+		t.Errorf("vim normal Left: focused=%v cursor=%d, want true/4",
+			m.notesFocused(), m.notes.cursor)
+	}
+	// Esc in normal mode leaves.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.notesFocused() {
+		t.Error("vim normal Esc stayed in editor")
 	}
 }
 

@@ -148,7 +148,7 @@ func (m pagerModel) paintNoteOverlays(content string) string {
 	// the tooltip below and return when it collapses.
 	if len(m.pinnedNotes) > 0 && !m.notes.sidebar.open {
 		textCols := int(m.common.cfg.GlamourMaxWidth)
-		rightX := m.margin + textCols + 2
+		rightX := m.textColumnLeft() + textCols + 2
 		var idxs []int
 		for idx := range m.pinnedNotes {
 			idxs = append(idxs, idx)

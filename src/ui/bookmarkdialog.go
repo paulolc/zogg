@@ -512,6 +512,30 @@ func (m *pagerModel) bookmarkDialogClick(x, y int) tea.Cmd {
 		x, y, len(d.buttons())); i >= 0 {
 		return m.bookmarkDialogActivate(i)
 	}
+	// Single click in a field focuses it (v2.15.1);
+	// a click in the folder field also picks the
+	// next folder, as Down does there — the folder
+	// picker is a cycling field, not a tree, so one
+	// click is one pick. Field pills sit at fixed
+	// body rows: title at box rows 3-5, the second
+	// field at 7-9 where the mode has one.
+	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
+	boxW := len([]rune(buildPlainMap(box[0]).plain))
+	if x < boxX+2 || x >= boxX+boxW-2 {
+		return nil
+	}
+	switch row := y - boxY; {
+	case row >= 3 && row <= 5 && d.mode != bmDlgDelete:
+		d.focusField(0)
+	case row >= 7 && row <= 9 &&
+		(d.mode == bmDlgAdd ||
+			(d.mode == bmDlgRename && d.target != nil &&
+				d.target.kind == bmBookmark)):
+		d.focusField(1)
+		if d.mode == bmDlgAdd {
+			m.cycleBookmarkFolder(1)
+		}
+	}
 	return nil
 }
 

@@ -120,6 +120,25 @@ const (
 	pagerStateStatusMessage
 )
 
+// textGutter is the two-cell gutter the text column
+// stands right of the centring margin (v2.15.1): the
+// +/- fold indicator occupies the two cells left of
+// the text, so it never sits under the navbar panel's
+// border or the top-left frame, first paragraphs and
+// headings included. m.margin stays the centring /
+// panel / corner anchor; the text column itself
+// starts at margin+textGutter (plus the style's own
+// document margin). Narrow terminals keep the gutter
+// by shrinking the column. Source view and code
+// documents are unchanged.
+const textGutter = 2
+
+// textColumnLeft is the cell the rendered column
+// starts at, before the style's document margin.
+func (m pagerModel) textColumnLeft() int {
+	return m.margin + textGutter
+}
+
 type pagerModel struct {
 	common   *commonModel
 	viewport viewport.Model
@@ -244,10 +263,10 @@ type pagerModel struct {
 	// is showing; savedView carries the rendered view's.
 	sourceView    bool
 	sourceContent string
-	// sourceViewLines are the source's original lines and
-	// sourceViewWrap maps each wrapped display line back to
-	// its original line and cell range (v2.4.8), so copy and
-	// search over the wrapped display stay exact.
+	// sourceViewLines are the source's logical lines,
+	// shown unwrapped (v2.15.1); sourceViewWrap is the
+	// identity segment map over them, so copy and
+	// search stay exact on the logical lines.
 	sourceViewLines []string
 	sourceViewWrap  []sourceWrapSeg
 	savedView       *savedRenderedView
@@ -347,6 +366,14 @@ type pagerModel struct {
 	// context of a document Enter just loaded; the
 	// history stop it creates carries it (B34).
 	pendingExploreContext string
+	// exploreReturn is the EXPLORE section (and row)
+	// the walk arrived in the body from, uncommitted
+	// (v2.15.1): Left before any body-walk step
+	// returns there; the first body-walk step clears
+	// it, and thereafter Left beyond the leftmost
+	// link enters the TOC. Empty = committed body.
+	exploreReturnSection string
+	exploreReturnSel     string
 
 	// Notes sidepanel (design B38; ui/notespanel.go).
 	notes notesPanel
@@ -400,6 +427,7 @@ func newPagerModel(common *commonModel) pagerModel {
 		notes:              newNotesPanel(common),
 		navWidth:           common.navWidth,
 	}
+	m.ann.hoverIdx = -1
 	m.explore.sortFiles = common.sortFiles
 	m.explore.sortJoplin = common.sortJoplin
 	m.explore.sortBookmarks = common.sortBookmarks
@@ -1097,6 +1125,14 @@ func (m *pagerModel) moveLink(dir linkDir) bool {
 	if m.navFocus != navFocusBody && m.tocOpen() {
 		return m.moveNavSelection(dir)
 	}
+	// Any body-walk step but the Left that exits
+	// commits the body (v2.15.1): Down/Up/Right here,
+	// Left when it moves within the line or pans
+	// below. Left beyond the leftmost link is the
+	// exit enterTocPanel arbitrates.
+	if dir != dirLeft {
+		m.commitBodyWalk()
+	}
 	if len(m.links) == 0 {
 		// No links to walk: left enters the panel when the
 		// document has one — but only at the pan's left limit:
@@ -1144,6 +1180,7 @@ func (m *pagerModel) moveLink(dir linkDir) bool {
 			if m.hoff == 0 && m.navAvailable() {
 				m.enterTocPanel()
 			} else {
+				m.commitBodyWalk()
 				m.panStep(dir)
 			}
 			return true
@@ -1188,6 +1225,7 @@ func (m *pagerModel) moveLink(dir linkDir) bool {
 		}
 	}
 	if best >= 0 {
+		m.commitBodyWalk()
 		m.selIdx = best
 		m.ensureSelectionVisibleX()
 		m.refreshContent()
@@ -1213,6 +1251,7 @@ func (m *pagerModel) moveLink(dir linkDir) bool {
 		if m.hoff == 0 && m.navAvailable() {
 			m.enterTocPanel()
 		} else {
+			m.commitBodyWalk()
 			m.panStep(dir)
 		}
 	case dirRight:
@@ -1294,7 +1333,7 @@ func (m *pagerModel) followSelected() (tea.Cmd, bool) {
 		return m.followDocRefLive(link.dest)
 	}
 	if link.kind == kindAnnotation {
-		return m.openAnnotationEdit(link.annIDs), true
+		return m.annEnter(), true
 	}
 	if id, ok := parseHypID(link.dest); ok {
 		// hypothes.is reference link (design B46):
@@ -2179,6 +2218,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				// An active search clears before Esc can mean
 				// anything else (design B15): load-cancel and
 				// input-cancel already had their turn above.
+				if m.annEsc() {
+					return m, nil
+				}
 				if m.search != nil {
 					m.clearSearch()
 					return m, nil
@@ -2221,14 +2263,18 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 		case "home", "g":
+			m.commitBodyWalk()
 			m.viewport.GotoTop()
 		case "end", "G":
+			m.commitBodyWalk()
 			m.viewport.GotoBottom()
 
 		case "d":
+			m.commitBodyWalk()
 			m.viewport.HalfPageDown()
 
 		case "u":
+			m.commitBodyWalk()
 			m.viewport.HalfPageUp()
 
 		case "e":
@@ -2237,30 +2283,31 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, m.openExploreTab()
 
 		case "c":
-			// Copy using OSC 52
-			termenv.Copy(m.currentDocument.Body)
-			// Copy using native system clipboard
-			_ = clipboard.WriteAll(m.currentDocument.Body)
-			cmds = append(cmds, m.showStatusMessage(pagerStatusMessage{"Copied contents", false}))
+			cmds = append(cmds, m.copyDocumentSource())
 
 		case "y":
-			// Re-copy the text selection, if any (a completed
-			// drag already copied it on the release, v1.3.1).
-			if m.tsel.active {
-				cmds = append(cmds, m.copySelection())
-			}
-
-		case "Y":
-			// Copy the selection's Markdown source (design
-			// B10), the terminal-independent form of
-			// Shift-release.
+			// Re-copy the selection's Markdown source
+			// (v2.15.1: source is the default form; a
+			// completed drag already copied it).
 			if m.tsel.active {
 				cmds = append(cmds, m.copySelectionSource())
 			}
 
+		case "Y":
+			// Copy the selection's rendered text, the
+			// terminal-independent form of
+			// Shift-release (v2.15.1).
+			if m.tsel.active {
+				cmds = append(cmds, m.copySelection())
+			}
+
 		case "a":
-			// Annotate the selection (design B29).
-			return m, m.openAnnotationDialog()
+			// Annotate the selection, or edit the
+			// annotation being walked (design B29).
+			return m, m.annAnnotateKey()
+		case "A":
+			// Show/hide annotation links at rest.
+			return m, m.toggleAnnLinks()
 		case "ctrl+r":
 			// Reference writes (design B46): focus to
 			// the note after insertion.
@@ -2302,11 +2349,16 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				return m, m.bookmarkSelectedEntry()
 			}
 			return m, m.bookmarkCurrent()
-		case "alt+left", "alt+right":
+		case "alt+left", "alt+right", "alt+up", "alt+down":
+			// Annotation tooltip paging/layers first.
+			if m.annAltKey(msg.String()) {
+				return m, nil
+			}
 			// Panel pan with panel focus (B37); in the
 			// body Alt+arrows keep any other meaning
 			// (none) and do nothing.
-			if m.navFocus != navFocusBody && m.tocOpen() {
+			if m.navFocus != navFocusBody && m.tocOpen() &&
+				(msg.String() == "alt+left" || msg.String() == "alt+right") {
 				delta := m.panCfg().step
 				if msg.String() == "alt+left" {
 					delta = -delta
@@ -2399,16 +2451,25 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 
 		case "down":
+			if m.annArrowKey(dirDown) {
+				return m, nil
+			}
 			if m.moveLink(dirDown) {
 				return m, nil
 			}
 
 		case "up":
+			if m.annArrowKey(dirUp) {
+				return m, nil
+			}
 			if m.moveLink(dirUp) {
 				return m, nil
 			}
 
 		case "left":
+			if m.annArrowKey(dirLeft) {
+				return m, nil
+			}
 			if m.moveLink(dirLeft) {
 				cmd := m.navCmd
 				m.navCmd = nil
@@ -2419,6 +2480,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 
 		case "right":
+			if m.annArrowKey(dirRight) {
+				return m, nil
+			}
 			if m.moveLink(dirRight) {
 				return m, nil
 			}
@@ -2571,6 +2635,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.annDlg != nil {
+			if msg.Button == tea.MouseLeft {
+				return m, m.annotationDialogClick(msg.X, msg.Y)
+			}
+			return m, nil
+		}
 		if m.saveAs != nil {
 			// The Save As dialog claims the mouse (B16,
 			// v2.4.5 buttons): a click activates a button
@@ -2609,6 +2679,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// their presses; below them, screen rows
 			// translate into viewport rows past the
 			// frozen chrome.
+			if cmd, ok := m.annMousePress(msg.X, msg.Y); ok {
+				return m, cmd
+			}
 			if m.navButtonsRowHeight() > 0 && msg.Y == 0 {
 				m.navButtonPressAt(msg.X)
 				return m, nil
@@ -2651,6 +2724,11 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				m.crumbPressAt(msg.X)
 				return m, nil
 			}
+			if !m.tsel.pressSet {
+				if cmd, ok := m.annMousePress(msg.X, msg.Y); ok {
+					return m, cmd
+				}
+			}
 			m.dragTo(msg.X, msg.Y-m.navButtonsRowHeight()-m.breadcrumbHeight(), msg.Y-m.topChromeHeight())
 			return m, nil
 		}
@@ -2670,8 +2748,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			m.crumbHover = -1
 			m.tocHoverAt(msg.X, msg.Y-m.breadcrumbHeight())
+			if m.annMouseHover(msg.X, msg.Y) {
+				return m, nil
+			}
 			m.hoverNote = -1
 			m.ann.hoverIDs = nil
+			m.ann.hoverIdx = -1
 			if idx := m.linkAt(msg.X, msg.Y-m.topChromeHeight()); idx >= 0 {
 				if m.links[idx].kind == kindNote {
 					m.hoverNote = m.links[idx].noteIdx
@@ -2680,12 +2762,17 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 					// Enabled layers always activate
 					// on hover (design B29).
 					m.ann.hoverIDs = m.links[idx].annIDs
+					m.ann.hoverIdx = idx
 				}
 			}
 			return m, nil
 		}
 
 	case tea.MouseReleaseMsg:
+		if m.ann.tipPress {
+			m.ann.tipPress = false
+			return m, nil
+		}
 		if cmd, ok := m.notesMouseRelease(msg.X, msg.Y); ok {
 			return m, cmd
 		}
@@ -2812,7 +2899,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		// A resize re-wraps the source view at the new text
 		// width, keeping its place (v2.4.8).
 		if m.sourceView {
-			m.rewrapSourceView()
+			m.resizeSourceView()
 		}
 		// A resize re-evaluates the table-of-contents panel
 		// against the space rule (design B1, v1.9.2), unless the
@@ -2880,6 +2967,13 @@ func (m pagerModel) View() string {
 	// with no stop behind it.
 	if m.navButtonsRowHeight() > 0 {
 		row := m.paintNavButtons(strings.Repeat(" ", max(m.common.width, 0)))
+		if !m.breadcrumbVisible() && !m.sourceView &&
+			m.currentBookmarked() {
+			// No breadcrumb bar to carry the star:
+			// it stands on the buttons row, in the
+			// gutter (v2.15.1).
+			row = m.paintBookmarkStar(row, m.bookmarkStarX(0))
+		}
 		fmt.Fprint(&b, row+"\n")
 	}
 	// The breadcrumb bar (design B12) is frozen below it,
@@ -2899,7 +2993,21 @@ func (m pagerModel) View() string {
 	// transform, so it stays fixed while the text pans.
 	// The corner frame (v2.4.6) paints after it, in the
 	// separation column the panel leaves blank.
-	fmt.Fprint(&b, m.paintCornerFrame(m.paintTocPanel(m.viewport.View()))+"\n")
+	view := m.paintCornerFrame(m.paintTocPanel(m.viewport.View()))
+	if !m.breadcrumbVisible() && m.navButtonsRowHeight() == 0 &&
+		!m.sourceView && m.currentBookmarked() {
+		// Headingless and buttonless: the star is
+		// frozen in the gutter of the first row, so
+		// the bookmark state is never invisible
+		// (v2.15.1). Source view carries no star.
+		lines := strings.Split(view, "\n")
+		if len(lines) > 0 {
+			x := max(m.margin, m.tocOcclusion())
+			lines[0] = m.paintBookmarkStar(lines[0], x)
+			view = strings.Join(lines, "\n")
+		}
+	}
+	fmt.Fprint(&b, view+"\n")
 
 	// Footer
 	m.statusBarView(&b)
@@ -2947,6 +3055,17 @@ func (m pagerModel) View() string {
 	return content
 }
 
+// copyDocumentSource copies the document's source
+// contents (v2.15.1): the Markdown as authored, or the
+// converted Markdown for a web/local HTML document —
+// never the rendering.
+func (m *pagerModel) copyDocumentSource() tea.Cmd {
+	src := m.documentSource()
+	termenv.Copy(src)
+	_ = clipboard.WriteAll(src)
+	return m.showStatusMessage(pagerStatusMessage{"Copied contents", false})
+}
+
 // linkNote builds the status-bar note for the selected link:
 // "<index>/<total>  <destination as authored>". A destination too long
 // for the bar is truncated from the left — the tail of a path or URL is
@@ -2962,7 +3081,7 @@ func (m pagerModel) linkNote(logo, histHint, scrollPercent, helpNote string) str
 		dest = "enter/p: pin note  " + m.canonNotes[link.noteIdx].text
 	}
 	if link.kind == kindAnnotation {
-		dest = "enter: annotation  " + link.text
+		dest = "a: edit · alt+←/→ page · alt+↑/↓ layer  " + link.text
 	}
 	if link.kind == kindImage && link.imageIdx < len(m.canonImages) {
 		dest = m.canonImages[link.imageIdx].src
@@ -3080,9 +3199,6 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	// mode, return to normal mode; a find/replace prompt
 	// cancels.
 	histHintText := " b - Back  f - Forward "
-	if m.currentBookmarked() {
-		histHintText += "★ "
-	}
 	if m.notesFocused() {
 		switch {
 		case m.notes.promptKind != notesPromptNone:
@@ -3177,7 +3293,7 @@ func (m pagerModel) helpView() (s string) {
 	col1 := []string{
 		"g/home  go to top",
 		"G/end   go to bottom",
-		"c       copy contents",
+		"c       copy source contents",
 		"e       explore panel",
 		"r/F5    reload this document",
 		"esc/q   exit",
@@ -3200,15 +3316,15 @@ func (m pagerModel) helpView() (s string) {
 	s += "↑↓←→    move between links   " + "enter   follow link" + "\n"
 	s += "b        back                " + "f       forward" + "   " + "esc/q   exit" + "\n"
 	s += "mouse    wheel scrolls       " + "click   follow link" + "\n"
-	s += "drag     select text         " + "y       copy selection" + "\n"
+	s += "drag     select text         " + "y       copy source selection" + "\n"
 	s += "t        toc panel           " + "h       history section" + "\n"
 	s += "m        notes panel         " + "M       notes index" + "\n"
 	s += "ctrl+alt+d  delete Joplin zogg note (to trash)" + "\n"
 	s += "tab      explore/toc         " + "shift+wheel pan sideways" + "\n"
 	s += "B        bookmarks section   " + "ctrl+b  bookmark document" + "\n"
 	s += "a        annotate selection  " + "ctrl+r  reference (write)" + "\n"
-	s += "ctrl+R   reference (collect) " + "annotations: EXPLORE section, space toggles layer\n"
-	s += "explore  j/k walk · enter open/expand · → body · / find · ? help\n"
+	s += "ctrl+R   reference (collect) " + "A annotation links · annotations: EXPLORE, space layer\n"
+	s += "explore  j/k walk · enter/click open/expand · → body · / find · ? help\n"
 	s += "         s sort · . hidden · u unsupported · r refresh · alt+←/→ pan\n"
 	s += "bookmarks n new folder · F2 rename · del delete · ctrl+x/v move\n"
 	s += "         alt+↑/↓ reorder · folder field ↑/↓ picks, type new path\n"
@@ -3219,7 +3335,7 @@ func (m pagerModel) helpView() (s string) {
 	s += "o        open path or URL    " + "tab      complete (in dialog)" + "\n"
 	s += "p        pin sidenote        " + "enter   image frame · z zoom" + "\n"
 	s += "i        page info           " + "enter    copy source (in dialog)" + "\n"
-	s += "Y        copy source         " + "shift+drag-release copy source" + "\n"
+	s += "Y        copy rendered selection " + "shift+drag-release copy rendered" + "\n"
 	s += "x/z      expand/collapse in section  " + "X/Z  expand/collapse level in parent\n" +
 		"E/C      expand/collapse all folds" + "\n"
 
@@ -3358,6 +3474,11 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	// the viewport less the panel's reserved width.
 	area := m.bodyAreaWidth()
 	width := max(0, min(int(m.common.cfg.GlamourMaxWidth), area)) //nolint:gosec
+	if !isCode {
+		// The gutter is kept on narrow terminals by
+		// shrinking the column (v2.15.1).
+		width = max(1, min(width, area-textGutter))
+	}
 	if isCode {
 		width = 0
 	}
@@ -3377,10 +3498,21 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		// Preserve the full-width left margin while it
 		// fits beside the panel (the panel then lives
 		// purely in the right margin and the text does
-		// not move); eat into it only as needed.
+		// not move); eat into it only as needed. The
+		// gutter stands right of the margin, eating
+		// into the right surplus, so the text shifts
+		// exactly two cells right and the panel/corner
+		// geometry anchored on the margin is unchanged
+		// (v2.15.1).
 		fullWidth := max(0, min(int(m.common.cfg.GlamourMaxWidth), m.viewport.Width()))    //nolint:gosec
 		margin = centredIndent(m.viewport.Width(), fullWidth, int(m.common.cfg.MaxIndent)) //nolint:gosec
-		margin = min(margin, max(area-width, 0))
+		margin = min(margin, max(area-width-textGutter, 0))
+	}
+	// columnMargin is where the rendered column starts:
+	// margin plus the fold-indicator gutter.
+	columnMargin := margin
+	if !isCode {
+		columnMargin += textGutter
 	}
 
 	styleOpt := utils.GlamourStyle(m.common.cfg.GlamourStyle, isCode)
@@ -3496,7 +3628,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		out = strings.TrimSpace(out)
 	} else {
 		var err error
-		out, outLinks, renSegs, err = renderWithSegments(newRenderer, markdown, width, m.viewport.Width(), margin, docMargin, a, extra, m.mermaidArt)
+		out, outLinks, renSegs, err = renderWithSegments(newRenderer, markdown, width, m.viewport.Width(), columnMargin, docMargin, a, extra, m.mermaidArt)
 		if err != nil {
 			return linkBuild{}, err
 		}
@@ -3570,7 +3702,7 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	// Centre the column: every line gets the margin prefix, so the
 	// rendered content and the link map's cell columns both shift by the
 	// same amount (buildLinkBuild adds it to the fragments).
-	if margin > 0 {
+	if columnMargin > 0 {
 		// Wide-table lines (v2.4.7) omit part of the margin
 		// prefix: their frame centres on the column and
 		// breaks into the margin. renSegs address the
@@ -3590,12 +3722,15 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 		}
 		lines = strings.Split(rendered, "\n")
 		for i := range lines {
-			lines[i] = strings.Repeat(" ", max(margin-trimByLine[i], 0)) + lines[i]
+			lines[i] = strings.Repeat(" ", max(columnMargin-trimByLine[i], 0)) + lines[i]
 		}
 		rendered = strings.Join(lines, "\n")
 	}
 
-	build := buildLinkBuild(rendered, outLinks, a, margin, extra)
+	build := buildLinkBuild(rendered, outLinks, a, columnMargin, extra)
+	// The recorded margin stays the centring anchor;
+	// heading indents are relative to the text column.
+	build.margin = margin
 	// Details regions in rendered coordinates, read off the
 	// source map while it still addresses transformed lines;
 	// then compose the map back to the original source.

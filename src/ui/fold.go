@@ -250,7 +250,7 @@ func (m *pagerModel) applyFolds() {
 			plain := plainLines[i]
 			first, _, ok := textExtent(plain)
 			if !ok {
-				first = m.margin
+				first = m.textColumnLeft()
 			}
 			indCol := first - 2
 			shift := 0
@@ -298,7 +298,7 @@ func (m *pagerModel) applyFolds() {
 		if len(ending) > 0 {
 			// Separator line below the collapsed region
 			// (v2.5.1, replacing the v2.5.0 box).
-			sep := strings.Repeat(" ", m.margin) +
+			sep := strings.Repeat(" ", m.textColumnLeft()) +
 				strings.Repeat("─", textWidth)
 			emit(sep, i, dispSep, headSrc)
 		}

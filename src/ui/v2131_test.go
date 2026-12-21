@@ -60,8 +60,8 @@ func TestAtomEditor2131(t *testing.T) {
 		t.Fatal("atom select scrolled/highlighted")
 	}
 	// Right steps over it as one character. Left from
-	// the below line's left edge leaves the editor for
-	// the main text (v2.13.4, superseding reselect).
+	// the below line's left edge reselects the atom
+	// and stays (v2.15.1: Left never exits).
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyRight})
 	if _, ok := m.notes.atomSelected(); ok {
 		t.Error("right did not step over atom")
@@ -70,10 +70,12 @@ func TestAtomEditor2131(t *testing.T) {
 		t.Errorf("right landed at %d, want below line", m.notes.cursor)
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyLeft})
-	if m.notesFocused() {
-		t.Error("left at left edge did not leave editor")
+	if !m.notesFocused() {
+		t.Error("left at left edge left the editor")
 	}
-	m.notes.sidebar.focused = true
+	if _, ok := m.notes.atomSelected(); !ok {
+		t.Error("left from below did not reselect atom")
+	}
 	m.notes.cursor = editorAtoms(m.notes.editor.Value())[0].start
 	// Typing beside it never enters or deletes it.
 	m = typeNotesKeys(m, "x")

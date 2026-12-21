@@ -132,7 +132,7 @@ func TestPagerCentredIndentCapped(t *testing.T) {
 		{50}, // the default cap
 		{12}, // a non-default cap
 	} {
-		margin := strings.Repeat(" ", tc.maxIndent)
+		margin := strings.Repeat(" ", tc.maxIndent+textGutter)
 		lines := strings.Split(render(uint(tc.maxIndent)), "\n") //nolint:gosec
 		exactBlank := false
 		for i, ln := range lines {

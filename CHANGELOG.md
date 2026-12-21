@@ -8,6 +8,48 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.15.1 — 2026-12-21
+
+- B29 annotation surface patch (approved Dec 21, 2026):
+  dialog rebuilt in the shared dialog grammar — modalBox
+  frame, CAPS title, snippet, Explanation pill editor
+  (cursor/selection/undo), optional Hyperlink field,
+  Layer single-select dropdown with `create new…`
+  (Default always exists), visible scope radio,
+  SAVE/CANCEL/REMOVE buttons, Ctrl+S, dirty-Esc
+  DISCARD/KEEP EDITING, inline ⚠ errors. Single layer
+  per annotation for now (supersedes multiple
+  membership; legacy multi-tag annotations read as
+  their first layer). Hyperlink stored as the
+  namespaced hypothes.is extra field `zogg_hyperlink`.
+  Tooltip per Paulo's mockups: chrome only when needed,
+  paged long text (`… ◀ ▶`, Alt+←/→, one-line
+  overlap), ↗ hyperlink tab, layer selector with
+  Alt+↑/↓ cycling, 45×9 maximum flipping at edges,
+  segment reverse+underlined on walk/hover. ↗/◀/▶ and
+  the selector are walkable/clickable; `a` on a walked
+  annotation edits the one shown. ANNOTATIONS panel:
+  Default first, `[✓]`/`[ ]`, counts only when
+  collapsed, snippets in document order with ↗.
+  `A` toggles annotation-link visibility globally,
+  remembered across sessions; hidden links stay
+  walkable/hoverable. Also fixes the annotation dialog
+  missing from the top-level modal key/paste guards.
+- Quirks (approved Dec 21, 2026): bookmark ★ moves to
+  the left of the breadcrumb bar; single click opens
+  in EXPLORE everywhere (keyboard walk unchanged);
+  two-cell text gutter so fold indicators clear the
+  corner frame; Left from the committed body always
+  enters TOC (uncommitted arrival from EXPLORE returns
+  there); docnote editor Left never exits, wrapping to
+  the previous line's end (reverts v2.13.4); copy is
+  Markdown source by default (drag-release, `y`, `c`),
+  rendered copy on Shift+drag-release and `Y`;
+  source view shows logical lines unwrapped —
+  converted Markdown normalized (no alignment padding
+  or injected breaks), authored Markdown verbatim —
+  with exact copy/search on logical lines.
+
 ## v2.15.0 — 2026-12-20
 
 - B46 References rework (designed and approved Dec 20,

@@ -146,14 +146,7 @@ type notesPanel struct {
 	// into a selected reference atom, restored when Down
 	// exits it to the next line (v2.13.3).
 	atomGoalCol int
-	// bodyReturn is the main text's place — scroll,
-	// selection, pan — captured when focus entered the
-	// editor, restored when Left at the editor's left
-	// edge leaves back to the text (v2.13.4).
-	returnYoff, returnSel, returnHoff int
-	hasReturn                         bool
-
-	declined map[string]bool
+	declined    map[string]bool
 	// reattach is the orphaned note awaiting the reader's
 	// choice; reattachFocus is the dialog button index.
 	reattach      *noteDoc
@@ -226,7 +219,7 @@ func (m pagerModel) defaultNotesWidth() int {
 		margin = centredIndent(term, textWidth,
 			int(m.common.cfg.MaxIndent)) //nolint:gosec
 	}
-	room := term - (margin + textWidth)
+	room := term - (margin + textGutter + textWidth)
 	return min(w, max(room, w/2))
 }
 
@@ -290,56 +283,15 @@ func (m *pagerModel) focusBody() {
 	}
 }
 
-// focusNotesEditor focuses the docnote editor, capturing
-// the main text's place on the transition in (v2.13.4)
-// so Left at the editor's left edge can return there.
+// focusNotesEditor focuses the docnote editor. Esc
+// leaves it for the main text; Left never does
+// (v2.15.1).
 func (m *pagerModel) focusNotesEditor() tea.Cmd {
 	np := &m.notes
-	if !np.sidebar.focused {
-		np.returnYoff = m.viewport.YOffset()
-		np.returnSel = m.selIdx
-		np.returnHoff = m.hoff
-		np.hasReturn = true
-	}
 	np.sidebar.focused = true
 	np.ensureEditor()
 	np.syncEditorSize(m)
 	return np.editor.Focus()
-}
-
-// leaveEditorToBody returns focus to the main text,
-// panel open. With restore, the text goes back to the
-// place it held when focus entered the editor
-// (v2.13.4, Left at the left edge); Esc leaves the
-// text where it currently stands.
-func (m *pagerModel) leaveEditorToBody(restore bool) {
-	np := &m.notes
-	m.flushNotes()
-	np.selActive = false
-	if restore && np.hasReturn {
-		m.selIdx = np.returnSel
-		if m.selIdx >= len(m.links) {
-			m.selIdx = -1
-		}
-		m.hoff = np.returnHoff
-		m.clampHoff()
-		m.refreshContent()
-		m.viewport.SetYOffset(np.returnYoff)
-		m.syncTocPanel()
-	}
-	m.focusBody()
-}
-
-// editorAtLeftEdge reports the editor cursor standing
-// at the visual left edge (v2.13.4): column 0 of its
-// display row, the frame-title unit, or a selected
-// reference atom (which occupies its whole line).
-func (m *pagerModel) editorAtLeftEdge() bool {
-	if m.notes.infoSelected {
-		return true
-	}
-	_, col := m.notes.cursorRowCol(m)
-	return col == 0
 }
 
 // documentIdentity resolves the current document's notes

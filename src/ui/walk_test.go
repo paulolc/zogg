@@ -502,8 +502,8 @@ func TestPagerCentredColumn(t *testing.T) {
 	if proseLine < 0 {
 		t.Fatal("prose line not found")
 	}
-	if textCol(diagramLine) != 24 || textCol(proseLine) != 23 {
-		t.Errorf("text columns: diagram %d, prose %d, want 24 and 23", textCol(diagramLine), textCol(proseLine))
+	if textCol(diagramLine) != 26 || textCol(proseLine) != 25 {
+		t.Errorf("text columns: diagram %d, prose %d, want 26 and 25 (gutter v2.15.1)", textCol(diagramLine), textCol(proseLine))
 	}
 }
 

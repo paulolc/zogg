@@ -166,8 +166,8 @@ func TestWideTableFullWidth(t *testing.T) {
 	}
 	// Margin 10 + section indent 1 (under the H1) + document
 	// margin 2: exactly where the unextended table starts.
-	if left := leadingSpacesOf(header); left != 13 {
-		t.Errorf("wide table left edge = %d, want 13 (text body left)", left)
+	if left := leadingSpacesOf(header); left != 15 {
+		t.Errorf("wide table left edge = %d, want 15 (text body left)", left)
 	}
 	// The link inside keeps true coordinates.
 	b := renderPlain(t, wideTableSrc)
@@ -193,11 +193,11 @@ func TestNarrowTableUnchanged(t *testing.T) {
 	}
 	// Column 80, margin 10, document margin 2: frame at 12,
 	// table filling the column as before.
-	if left := leadingSpacesOf(lines[hi]); left != 12 {
-		t.Errorf("narrow table left edge = %d, want 12", left)
+	if left := leadingSpacesOf(lines[hi]); left != 14 {
+		t.Errorf("narrow table left edge = %d, want 14", left)
 	}
-	if w := runewidth.StringWidth(strings.TrimRight(lines[hi], " ")); w != 88 {
-		t.Errorf("narrow table line width = %d, want 88", w)
+	if w := runewidth.StringWidth(strings.TrimRight(lines[hi], " ")); w != 90 {
+		t.Errorf("narrow table line width = %d, want 90", w)
 	}
 }
 

@@ -15,8 +15,10 @@ import (
 // as read (frontmatter included), piped input as piped, a
 // remote document's fetched or converted Markdown, never the
 // original HTML. Mermaid blocks show as authored fences. The
-// full document shows as plain verbatim lines, no line
-// numbers, wrapped to the text width (v2.4.8) and landing at
+// full document shows as plain verbatim logical lines,
+// no line numbers, unwrapped (v2.15.1: long lines pan
+// horizontally, so an on-screen break is a real break)
+// and landing at
 // roughly the rendered view's position; PgUp/PgDn and the
 // pager's other plain scroll keys move through it. It is a
 // view mode of the current history stop,
@@ -74,83 +76,30 @@ func (m *pagerModel) documentSource() string {
 	return m.currentDocument.Body
 }
 
-// sourceWrapSeg maps one wrapped display line back to the
-// original source line it came from and the cell range
-// [start, end) of that line it shows (v2.4.8). The segments
-// of one source line partition it exactly — a word-wrap
-// break keeps its space at the end of the segment it ends —
-// so concatenating them reproduces the original line, and a
-// selection or search occurrence over the display maps back
-// to the original text with nothing inserted or dropped.
+// sourceWrapSeg maps one display line back to the
+// source line it shows and the cell range [start, end)
+// of that line. Since v2.15.1 the display is the
+// logical lines themselves — one display line per
+// source line, never wrapped — so each segment is the
+// identity over its whole line, and a selection or
+// search occurrence over the display is exact on the
+// logical line. (The name is the v2.4.8 wrap map's.)
 type sourceWrapSeg struct {
 	src        int
 	start, end int
 }
 
-// sourceTextWidth is the width source lines wrap to: the
-// configured text width, capped by the terminal.
-func (m *pagerModel) sourceTextWidth() int {
-	w := int(m.common.cfg.GlamourMaxWidth) //nolint:gosec
-	if w <= 0 {
-		w = 80
+// logicalSourceLines is the source display (v2.15.1):
+// the lines exactly as they stand — authored hard
+// wraps and alignment kept, converted Markdown's
+// single logical lines whole — with the identity
+// segment map. Long lines pan; nothing wraps.
+func logicalSourceLines(lines []string) (string, []sourceWrapSeg) {
+	segs := make([]sourceWrapSeg, len(lines))
+	for i, line := range lines {
+		segs[i] = sourceWrapSeg{src: i, end: runewidthOf(line)}
 	}
-	if vw := m.viewport.Width(); vw > 0 && vw < w {
-		w = vw
-	}
-	return max(w, 1)
-}
-
-// wrapSourceLines wraps each source line to width cells,
-// preferring a break after the last space that fits and
-// hard-breaking a longer word. It returns the display text
-// and the segment map, one segment per display line.
-func wrapSourceLines(lines []string, width int) (string, []sourceWrapSeg) {
-	if width < 1 {
-		width = 1
-	}
-	var display []string
-	var segs []sourceWrapSeg
-	for src, line := range lines {
-		runes := []rune(line)
-		if len(runes) == 0 {
-			display = append(display, "")
-			segs = append(segs, sourceWrapSeg{src: src})
-			continue
-		}
-		cells := make([]int, len(runes)+1)
-		for i, r := range runes {
-			cells[i+1] = cells[i] + runeCellWidth(r)
-		}
-		for i := 0; i < len(runes); {
-			// The furthest rune end that fits.
-			j := i
-			for j < len(runes) && cells[j+1]-cells[i] <= width {
-				j++
-			}
-			if j == i {
-				j = i + 1 // one rune wider than the width
-			}
-			if j < len(runes) {
-				// Prefer breaking after the last space
-				// that fits, when the segment before it
-				// holds text; the space stays at the
-				// segment's end, so the partition is
-				// exact.
-				for k := j - 1; k > i; k-- {
-					if runes[k] == ' ' &&
-						strings.TrimSpace(string(runes[i:k])) != "" {
-						j = k + 1
-						break
-					}
-				}
-			}
-			display = append(display, string(runes[i:j]))
-			segs = append(segs, sourceWrapSeg{
-				src: src, start: cells[i], end: cells[j]})
-			i = j
-		}
-	}
-	return strings.Join(display, "\n"), segs
+	return strings.Join(lines, "\n"), segs
 }
 
 // sourceDisplayLine is the first display line showing source
@@ -201,10 +150,10 @@ func (m *pagerModel) sourceEntryLine(delta int) int {
 }
 
 // enterSourceView switches the viewport to the source. The
-// rendered position is saved whole; the source wraps to the
-// text width and lands at roughly the rendered position
-// (v2.4.8). Leaving restores the rendered position exactly —
-// no reverse mapping.
+// rendered position is saved whole; the source shows its
+// logical lines unwrapped (v2.15.1) and lands at roughly
+// the rendered position. Leaving restores the rendered
+// position exactly — no reverse mapping.
 func (m *pagerModel) enterSourceView() {
 	if m.sourceView || m.isCodeDocument() {
 		return
@@ -220,8 +169,8 @@ func (m *pagerModel) enterSourceView() {
 		tsel:         m.tsel,
 	}
 	m.tsel = textSel{}
-	// Tabs would break the wrap's cell accounting; expand
-	// them to the usual stop, as before.
+	// Tabs would break cell accounting; expand them to
+	// four spaces, as before.
 	src := strings.ReplaceAll(m.documentSource(), "\t", "    ")
 	// Frontmatter delta: the rendered body is the source
 	// minus its frontmatter, so when the source ends with
@@ -234,8 +183,8 @@ func (m *pagerModel) enterSourceView() {
 		delta = strings.Count(src[:len(src)-len(body)], "\n")
 	}
 	m.sourceViewLines = strings.Split(src, "\n")
-	m.sourceContent, m.sourceViewWrap = wrapSourceLines(
-		m.sourceViewLines, m.sourceTextWidth())
+	m.sourceContent, m.sourceViewWrap = logicalSourceLines(
+		m.sourceViewLines)
 	m.sourceView = true
 	// The breadcrumb bar describes the rendering; its row is
 	// returned while the source shows (design B12).
@@ -247,38 +196,23 @@ func (m *pagerModel) enterSourceView() {
 	m.viewport.SetYOffset(entry)
 }
 
-// rewrapSourceView re-wraps the source at the current text
-// width after a resize, keeping the top source line at the
-// top. The selection's display coordinates do not survive a
-// rewrap and are cleared; an active search recomputes
-// against the new display.
-func (m *pagerModel) rewrapSourceView() {
+// resizeSourceView follows a terminal resize in source
+// view (v2.15.1): logical lines do not rewrap, so the
+// top line, selection and search coordinates all
+// survive; only the pan clamps to the new width.
+func (m *pagerModel) resizeSourceView() {
 	if !m.sourceView || len(m.sourceViewLines) == 0 {
 		return
 	}
-	topSrc := 0
-	if y := m.viewport.YOffset(); y >= 0 && y < len(m.sourceViewWrap) {
-		topSrc = m.sourceViewWrap[y].src
-	}
-	m.tsel = textSel{}
-	m.sourceContent, m.sourceViewWrap = wrapSourceLines(
-		m.sourceViewLines, m.sourceTextWidth())
-	m.hoff = 0
-	m.maxLineWidth = widestLineWidth(m.sourceContent)
-	if m.search != nil && m.search.source {
-		m.recomputeSearch()
-	}
+	m.clampHoff()
 	m.refreshContent()
-	m.viewport.SetYOffset(m.sourceDisplayLine(topSrc))
 }
 
-// selectedSourceText is the source selection's copy text:
-// the original source lines the wrapped display selection
-// covers, exactly — a partial selection across a wrap
-// boundary copies the correct substring with no inserted
-// newline or space (v2.4.8). Lines the selection reaches
-// the end of lose trailing spaces, as the rendered copy
-// trims them.
+// selectedSourceText is the source selection's copy
+// text: the logical source lines the selection covers,
+// exactly (v2.15.1) — real newlines only, no wrap
+// breaks inserted, trailing spaces kept (a hard break
+// is two of them).
 func (m *pagerModel) selectedSourceText() string {
 	if !m.tsel.active || len(m.sourceViewWrap) == 0 {
 		return m.selectedText(buildPlainMap(m.sourceContent))
@@ -305,11 +239,7 @@ func (m *pagerModel) selectedSourceText() string {
 		if src == srcHi {
 			c1 = cellHi
 		}
-		text := cellSlice(line, c0, c1)
-		if c1 >= runewidthOf(line) {
-			text = strings.TrimRight(text, " ")
-		}
-		out = append(out, text)
+		out = append(out, cellSlice(line, c0, c1))
 	}
 	return strings.Join(out, "\n")
 }
@@ -364,7 +294,7 @@ func (m *pagerModel) exitSourceView() {
 func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
 	// As in the rendered view, any key other than the copy
 	// keys dismisses a text selection (v2.4.7).
-	if msg.String() != "y" && msg.String() != "Y" {
+	if msg.String() != "y" && msg.String() != "Y" && msg.String() != "c" {
 		m.clearTextSelection()
 	}
 	switch msg.String() {
@@ -410,11 +340,15 @@ func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "right":
 		m.panStep(dirRight)
 	case "y", "Y":
-		// Re-copy the source selection (v2.4.7); both keys
-		// copy the source text as shown.
+		// Re-copy the source selection; both keys copy
+		// the logical source lines as shown (v2.15.1).
 		if m.tsel.active {
 			return m.copySelection()
 		}
+	case "c":
+		// Copy the document's source contents, as in
+		// the rendered view (v2.15.1).
+		return m.copyDocumentSource()
 	case "s":
 		if m.common.cfg.ShellMode {
 			return m.showStatusMessage(pagerStatusMessage{"Save As is disabled in shell mode", true})
