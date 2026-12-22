@@ -8,6 +8,32 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.16.3 — 2026-12-22
+
+- Robustness II patch (approved Dec 22, 2026): cancelling
+  a dialog no longer asks to save changes. Esc and CANCEL
+  close every dialog immediately — the DISCARD/KEEP
+  EDITING confirmation is gone — and the contents are
+  cached for the session and restored on reopen. Open,
+  Save As and site-search keep one cache each; bookmark
+  and annotation drafts are keyed by document identity,
+  annotations also by selection, so a draft never leaks
+  into another document or selection. A successful submit
+  clears its cache entry. Dialog text fields recall
+  earlier values with Up/Down under the Open dialog's
+  history pattern. Cache and history are session-only,
+  nothing on disk.
+- A page that cannot be loaded — fetch failure, HTTP
+  error status, or a detected bot-challenge shell (the
+  proven instance: reddit.com answering 200 with a
+  JavaScript challenge and no content) — now presents a
+  modal ERROR dialog naming what happened, host and URL
+  included ("reddit.com served a bot challenge"), with
+  OK to acknowledge (Enter, Esc or click). Focus and
+  history are untouched. Detection is general and
+  requires challenge markers in a near-empty document;
+  legitimately small pages are not flagged.
+
 ## v2.16.2 — 2026-12-22
 
 - Robustness II correction (approved Dec 22, 2026): the

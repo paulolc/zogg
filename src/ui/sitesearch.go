@@ -40,15 +40,13 @@ type siteSearchDialog struct {
 	fe    fieldEdit
 	form  *siteSearchForm
 	// focus: 0 query field, 1 buttons (button 0 SEARCH,
-	// 1 CANCEL). init is the dirty-guard snapshot;
-	// histIdx/saved walk the per-host query history.
+	// 1 CANCEL). histIdx/saved walk the per-host query
+	// history.
 	focus          int
 	button         int
 	err            string
-	init           string
 	histIdx        int
 	saved          string
-	confirm        discardConfirm
 	buttonsFocused bool
 }
 
@@ -317,7 +315,7 @@ func (m pagerModel) siteSearchPanelLines(textWidth int) ([]string, int, int, int
 // Inline panel typing (v2.9.9): Enter or click on the
 // panel box focuses it — shortcuts mute, letters type
 // into the box, Enter submits the search, Esc leaves
-// focus (the typed text is discarded, as in the dialog;
+// focus (the typed text is discarded;
 // the box shows the last submitted query again). The
 // `S` dialog is unchanged. While editing, the input
 // paints as a View overlay over the panel's pill
@@ -540,9 +538,13 @@ func (m *pagerModel) openSiteSearch() tea.Cmd {
 		ti.SetValue(m.siteQueries[m.siteSearch.Host])
 		ti.CursorEnd()
 	}
+	if dc := m.common.dialogCache(); dc.siteCached {
+		ti.SetValue(dc.siteSearch)
+		ti.CursorEnd()
+	}
 	ti.Focus()
 	m.siteSearchDlg = &siteSearchDialog{input: ti,
-		form: m.siteSearch, init: ti.Value(), histIdx: -1}
+		form: m.siteSearch, histIdx: -1}
 	return nil
 }
 
@@ -556,13 +558,15 @@ func (d *siteSearchDialog) setFocus(f int) {
 	}
 }
 
-// siteSearchCancel is Esc/CANCEL under the dirty guard
-// (R16).
+// siteSearchCancel is Esc/CANCEL (v2.16.3): closes
+// immediately, caching the query for the next open.
 func (m *pagerModel) siteSearchCancel() tea.Cmd {
 	d := m.siteSearchDlg
-	if d.input.Value() != d.init {
-		d.confirm.open()
-		return nil
+	dc := m.common.dialogCache()
+	dc.siteSearch = d.input.Value()
+	dc.siteCached = true
+	if q := d.input.Value(); q != "" {
+		recordSiteQuery(d.form.Host, q)
 	}
 	m.siteSearchDlg = nil
 	return nil
@@ -586,6 +590,8 @@ func (m *pagerModel) siteSearchSubmit() tea.Cmd {
 		return nil
 	}
 	form := d.form
+	dc := m.common.dialogCache()
+	dc.siteSearch, dc.siteCached = "", false
 	m.siteSearchDlg = nil
 	if m.siteQueries == nil {
 		m.siteQueries = map[string]string{}
@@ -608,16 +614,10 @@ func (m *pagerModel) siteSearchActivate(i int) tea.Cmd {
 // types in the field and activates buttons, Alt+S/Alt+C
 // from anywhere, plain S/C with buttons focused, Up/Down
 // history in the field (Down past the newest to the
-// buttons), Esc cancels under the dirty guard.
+// buttons), Esc cancels and caches (v2.16.3).
 func (m *pagerModel) siteSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	d := m.siteSearchDlg
 	if d == nil {
-		return nil
-	}
-	if d.confirm.active {
-		if d.confirm.key(msg) == "discard" {
-			m.siteSearchDlg = nil
-		}
 		return nil
 	}
 	if i := altShortcut(msg, siteSearchButtons[:], d.focus == 0); i >= 0 {
@@ -692,11 +692,10 @@ func (m *pagerModel) siteSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // siteSearchPaste inserts bracketed paste flattened
 // (R23) into the query field — also with the buttons
-// focused, routing to the first text field; inert
-// during the discard confirmation.
+// focused, routing to the first text field.
 func (m *pagerModel) siteSearchPaste(msg tea.PasteMsg) tea.Cmd {
 	d := m.siteSearchDlg
-	if d == nil || d.confirm.active {
+	if d == nil {
 		return nil
 	}
 	d.fe.pasteInput(&d.input, msg.Content)
@@ -712,12 +711,6 @@ func (m *pagerModel) siteSearchPaste(msg tea.PasteMsg) tea.Cmd {
 func (m *pagerModel) siteSearchClick(x, y int) tea.Cmd {
 	d := m.siteSearchDlg
 	if d == nil {
-		return nil
-	}
-	if d.confirm.active {
-		if d.confirm.click(m.common.width, m.common.height, x, y) == "discard" {
-			m.siteSearchDlg = nil
-		}
 		return nil
 	}
 	box := m.siteSearchModal()
@@ -749,9 +742,6 @@ func (m *pagerModel) siteSearchClick(x, y int) tea.Cmd {
 
 func (m pagerModel) siteSearchModal() []string {
 	d := m.siteSearchDlg
-	if d.confirm.active {
-		return d.confirm.modal(m.common.width)
-	}
 	inner := modalInnerWidth(m.common.width, 52, "SITE SEARCH")
 	body := []modalRow{modalRow(d.form.Host)}
 	if d.form.Post {

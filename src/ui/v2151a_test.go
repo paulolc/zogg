@@ -239,37 +239,35 @@ func TestAnnDialogGrammar2151(t *testing.T) {
 	if !m.annDlg.global {
 		t.Error("right did not toggle scope back")
 	}
-	// Dirty Esc asks, defaulting to KEEP EDITING.
-	m = annKey(m, keyEscMsg)
-	if m.annDlg == nil || !m.annDlg.confirmDiscard ||
-		m.annDlg.confirmButton != 1 {
-		t.Fatal("dirty Esc did not ask with keep default")
-	}
-	plainBox = plainOf(strings.Join(m.annotationModal(), "\n"))
-	if !strings.Contains(plainBox, "DISCARD") ||
-		!strings.Contains(plainBox, "KEEP EDITING") {
-		t.Errorf("confirm missing buttons:\n%s", plainBox)
-	}
-	m = annKey(m, keyEnterMsg) // KEEP EDITING
-	if m.annDlg == nil || m.annDlg.confirmDiscard {
-		t.Fatal("keep editing did not return to dialog")
-	}
-	m = annKey(m, keyEscMsg)
-	m = annKey(m, keyLeftMsg) // DISCARD
-	m = annKey(m, keyEnterMsg)
-	if m.annDlg != nil {
-		t.Fatal("discard did not close")
-	}
-	// Clean Esc closes without asking; empty save errors
-	// inline.
-	selectRenderedLine(t, &m, "Narada")
-	_ = m.openAnnotationDialog()
+	// Esc closes immediately and caches (v2.16.3);
+	// reopening the same selection restores the draft.
 	m = annKey(m, keyEscMsg)
 	if m.annDlg != nil {
-		t.Fatal("clean Esc did not close")
+		t.Fatal("Esc did not close immediately")
 	}
-	selectRenderedLine(t, &m, "Narada")
+	line = selectRenderedLine(t, &m, "Narada")
+	plain = buildPlainMap(m.cleanLines[line]).plain
+	col = strings.Index(plain, "Narada")
+	m.tsel.anchor = textPoint{line: line, col: col}
+	m.tsel.end = textPoint{line: line, col: col + len("Narada") - 1}
 	_ = m.openAnnotationDialog()
+	if m.annDlg.editor.value != "the sag" ||
+		m.annDlg.layer != "Glossary" || !m.annDlg.global {
+		t.Errorf("restored draft body=%q layer=%q global=%v",
+			m.annDlg.editor.value, m.annDlg.layer, m.annDlg.global)
+	}
+	m = annKey(m, keyEscMsg)
+	if m.annDlg != nil {
+		t.Fatal("Esc did not close restored dialog")
+	}
+	// Empty save errors inline.
+	line = selectRenderedLine(t, &m, "Narada")
+	plain = buildPlainMap(m.cleanLines[line]).plain
+	col = strings.Index(plain, "Narada")
+	m.tsel.anchor = textPoint{line: line, col: col}
+	m.tsel.end = textPoint{line: line, col: col + len("Narada") - 1}
+	_ = m.openAnnotationDialog()
+	m.annDlg.editor.setValue("", 0)
 	m = annKey(m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	if m.annDlg == nil || m.annDlg.err == "" {
 		t.Fatal("empty explanation saved or errored silently")
@@ -281,6 +279,7 @@ func TestAnnDialogGrammar2151(t *testing.T) {
 	// present in the options even with no annotation
 	// in this document yet.
 	m.annDlg = nil
+	m.common.dialogCache().annotation = nil // no draft in play
 	prefs := loadAnnPrefs(m.common.cfg)
 	prefs.LastLayer = "Glossary"
 	saveAnnPrefs(m.common.cfg, prefs)

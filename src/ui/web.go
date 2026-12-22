@@ -129,6 +129,15 @@ func loadRemoteDocumentCtx(ctx context.Context, cfg Config, cache *webCache, raw
 				searchForm: cache.getSearchForm(cfg, finalURL)}}
 		}
 	}
+	if classifyWebTarget(contentType, finalURL) == webHTML &&
+		botChallenge(data) {
+		host := finalURL
+		if u, err := url.Parse(finalURL); err == nil && u.Host != "" {
+			host = strings.TrimPrefix(u.Host, "www.")
+		}
+		return webLoadResult{err: fmt.Errorf(
+			"%s served a bot challenge", host)}
+	}
 	var body string
 	if classifyWebTarget(contentType, finalURL) == webMarkdown {
 		body = string(data)

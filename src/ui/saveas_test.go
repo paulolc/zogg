@@ -76,7 +76,9 @@ func TestSaveAsDefaultsAndToggle(t *testing.T) {
 		t.Error("cancelled dialog wrote a file")
 	}
 
-	// Source view: source form armed.
+	// Source view: source form armed (no cached draft:
+	// v2.16.3 cache would restore the cancelled contents).
+	m.common.dialogCache().saveAs = nil
 	m.enterSourceView()
 	m, _ = m.update(key('s'))
 	if m.saveAs == nil || m.saveAs.rendered {

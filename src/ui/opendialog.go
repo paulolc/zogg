@@ -64,9 +64,6 @@ type openDialogState struct {
 	// Esc that hid the list/ghost until the text changes.
 	typed     string
 	dismissed bool
-	// confirm is the R16 dirty guard (initial value is
-	// empty, so any typed text is unsaved).
-	confirm discardConfirm
 	// err is the reason the last submit (or load) was
 	// rejected, shown in the modal until the input changes.
 	err string
@@ -113,17 +110,13 @@ func (st *openDialogState) restoreTyped() {
 	st.sel = -1
 }
 
-// baseValue is the text suggestions and the dirty check
-// are computed from: the typed text, not a preview.
+// baseValue is the text suggestions are computed from:
+// the typed text, not a preview.
 func (st *openDialogState) baseValue() string {
 	if st.sel >= 0 {
 		return st.typed
 	}
 	return st.input.Value()
-}
-
-func (st *openDialogState) dirty() bool {
-	return st.baseValue() != ""
 }
 
 // refreshGhost recomputes the dimmed completion (R19).
@@ -191,6 +184,10 @@ func (m *model) openOpenDialog() {
 	ti.Prompt = ""
 	ti.SetVirtualCursor(true)
 	ti.Focus()
+	if dc := m.common.dialogCache(); dc.openCached {
+		ti.SetValue(dc.open)
+		ti.CursorEnd()
+	}
 	m.openDlg = &openDialogState{
 		input:   ti,
 		sel:     -1,
@@ -207,7 +204,7 @@ func (m *model) openOpenDialog() {
 // fills the field and keeps suggesting — or what was
 // typed; Right/End at the end accepts the ghost; Esc
 // first dismisses list/ghost restoring the typed text,
-// Esc again cancels under the R16 dirty guard; Up/Down
+// Esc again cancels, caching the contents (v2.16.3); Up/Down
 // navigate suggestions (previewing) and history, Down
 // past the last suggestion reaching the buttons.
 // Alt+O/Alt+C activate from anywhere (neither is a
@@ -221,13 +218,6 @@ func (m *model) openDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 			len(openSuggestions(m.common.cfg, st.baseDir,
 				st.baseValue(), m.common.openHistory)) > 0
 		if has != hadDropdown {
-			return tea.ClearScreen
-		}
-		return nil
-	}
-	if st.confirm.active {
-		if st.confirm.key(msg) == "discard" {
-			m.openDlg = nil
 			return tea.ClearScreen
 		}
 		return nil
@@ -340,27 +330,31 @@ func (m *model) openDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// openDialogCancel is Esc/CANCEL under the dirty guard
-// (R16): typed text confirms DISCARD/KEEP EDITING with
-// KEEP the default; a clean dialog closes immediately.
+// openDialogCancel is Esc/CANCEL (v2.16.3): closes
+// immediately, caching the contents for the next open.
 func (m *model) openDialogCancel() tea.Cmd {
 	st := m.openDlg
-	if st.dirty() {
-		st.confirm.open()
-		return nil
-	}
+	dc := m.common.dialogCache()
+	dc.open = st.baseValue()
+	dc.openCached = true
 	m.openDlg = nil
 	return tea.ClearScreen
+}
+
+// clearOpenCache drops the cached draft on a successful
+// submit (v2.16.3).
+func (m *model) clearOpenCache() {
+	dc := m.common.dialogCache()
+	dc.open, dc.openCached = "", false
 }
 
 // openDialogPaste inserts bracketed-paste text flattened
 // to one line (R23), replacing the selection. With the
 // buttons focused it routes to the input, the dialog's
-// first (only) text field; during the discard
-// confirmation it is inert.
+// first (only) text field.
 func (m *model) openDialogPaste(msg tea.PasteMsg) tea.Cmd {
 	st := m.openDlg
-	if st == nil || st.confirm.active {
+	if st == nil {
 		return nil
 	}
 	st.restoreTyped()
@@ -373,7 +367,7 @@ func (m *model) openDialogPaste(msg tea.PasteMsg) tea.Cmd {
 }
 
 // openDialogActivate presses button i: OPEN submits the
-// input as typed, CANCEL cancels under the dirty guard.
+// input as typed, CANCEL cancels and caches.
 func (m *model) openDialogActivate(i int) tea.Cmd {
 	if i == 1 {
 		return m.openDialogCancel()
@@ -513,6 +507,7 @@ func (m *model) submitOpenDialog() tea.Cmd {
 		if _, ok := m.pager.anchors[slug]; !ok {
 			return reject("no such anchor: #%s", slug)
 		}
+		m.clearOpenCache()
 		m.openDlg = nil
 		m.pager.exitSourceView()
 		cmd, _ := m.pager.jumpToAnchor(slug)
@@ -528,6 +523,7 @@ func (m *model) submitOpenDialog() tea.Cmd {
 		if !m.common.cfg.webAllowed() {
 			return reject("web fetching is disabled in shell mode")
 		}
+		m.clearOpenCache()
 		m.openDlg = nil
 		m.pendingOpen = &pendingOpen{input: rawURL}
 		cmd, _ := m.pager.followWebLink(rawURL)
@@ -569,6 +565,7 @@ func (m *model) submitOpenDialog() tea.Cmd {
 	case !utils.IsMarkdownFile(target) && !isHTMLPath(target):
 		return reject("not a Markdown or HTML file: %s", input)
 	}
+	m.clearOpenCache()
 	m.openDlg = nil
 	m.pendingOpen = &pendingOpen{input: input}
 	return m.pager.openFileCmd(target,
@@ -828,9 +825,6 @@ func (c *commonModel) recordOpenHistory(entry string) {
 // suggestions show and not dismissed.
 func (m model) openDialogModal() []string {
 	st := m.openDlg
-	if st.confirm.active {
-		return st.confirm.modal(m.common.width)
-	}
 	const title = "OPEN"
 	var sugg []string
 	if !st.dismissed {
@@ -875,13 +869,6 @@ func (m model) openDialogModal() []string {
 // press geometry is armed regardless.
 func (m *model) openDialogClick(x, y int) (tea.Cmd, bool) {
 	st := m.openDlg
-	if st.confirm.active {
-		if st.confirm.click(m.common.width, m.common.height, x, y) == "discard" {
-			m.openDlg = nil
-			return tea.ClearScreen, true
-		}
-		return nil, false
-	}
 	box := m.openDialogModal()
 	if i := dialogButtonAt(box, m.common.width, m.common.height, x, y); i >= 0 {
 		st.button = i

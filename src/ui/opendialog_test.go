@@ -214,7 +214,7 @@ func TestOpenDialogDropdownKeys(t *testing.T) {
 	}
 
 	// Esc dismisses the list restoring typed text; Esc
-	// again reaches the dirty guard.
+	// again closes and caches (v2.16.3).
 	m.openOpenDialog()
 	m.openDlg.input.SetValue("al")
 	m.openDlg.input.CursorEnd()
@@ -227,14 +227,13 @@ func TestOpenDialogDropdownKeys(t *testing.T) {
 			m.openDlg.dismissed)
 	}
 	m.openDialogKey(kEsc)
-	if m.openDlg == nil || !m.openDlg.confirm.active {
-		t.Error("second esc did not open the discard guard")
+	if m.openDlg != nil {
+		t.Error("second esc did not close and cache")
 	}
-	m.openDialogKey(kEsc) // KEEP EDITING default
-	if m.openDlg == nil || m.openDlg.confirm.active {
-		t.Error("esc in guard did not keep editing")
+	m.openOpenDialog() // cached contents restored
+	if m.openDlg.input.Value() != "al" {
+		t.Errorf("cached input = %q, want al", m.openDlg.input.Value())
 	}
-	m.openDlg.input.SetValue("al")
 	m.openDlg.dismissed = false
 
 	// The modal shows the dropdown rows.

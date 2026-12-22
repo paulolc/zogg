@@ -1608,8 +1608,8 @@ func (m *pagerModel) annMouseHover(x, y int) bool {
 // radio scope, equal-width SAVE/CANCEL buttons (REMOVE
 // when editing) with underlined shortcuts, Tab order
 // explanation → hyperlink → layer → scope → buttons,
-// Ctrl+S saves from anywhere, Esc with unsaved changes
-// asks DISCARD/KEEP EDITING defaulting to keep, errors
+// Ctrl+S saves from anywhere, Esc closes and caches
+// the contents (v2.16.3), errors
 // inline as ⚠. The layer is a single-select dropdown;
 // Default always exists and is preselected when no
 // layer has been created.
@@ -1977,13 +1977,15 @@ type annDialog struct {
 	layerInput    textinput.Model
 	layerPrev     string
 
-	confirmDiscard bool
-	confirmDelete  bool
-	confirmButton  int
+	confirmDelete bool
+	confirmButton int
 
-	// Initial values, for the dirty check.
-	initBody, initLink, initLayer string
-	initGlobal                    bool
+	// cacheKey scopes the session contents cache
+	// (v2.16.3) to document identity + selection.
+	cacheKey string
+	// Per-field history walk state (v2.16.3).
+	histLink, histLayer   int
+	savedLink, savedLayer string
 }
 
 func (d *annDialog) buttons() []dialogButton {
@@ -1991,13 +1993,6 @@ func (d *annDialog) buttons() []dialogButton {
 		return []dialogButton{{"SAVE"}, {"REMOVE"}, {"CANCEL"}}
 	}
 	return []dialogButton{{"SAVE"}, {"CANCEL"}}
-}
-
-func (d *annDialog) dirty() bool {
-	return d.editor.value != d.initBody ||
-		strings.TrimSpace(d.hyperlink.Value()) != d.initLink ||
-		d.layer != d.initLayer || d.global != d.initGlobal ||
-		d.layerCreating
 }
 
 func (d *annDialog) setFocus(i int) {
@@ -2081,11 +2076,74 @@ func (m *pagerModel) newAnnDialog() *annDialog {
 	return d
 }
 
-func (d *annDialog) snapshot() {
-	d.initBody = d.editor.value
-	d.initLink = strings.TrimSpace(d.hyperlink.Value())
-	d.initLayer = d.layer
-	d.initGlobal = d.global
+// annCacheKey scopes the draft cache to the document
+// and the selection (or the annotation being edited).
+func (m *pagerModel) annCacheKey(d *annDialog) string {
+	doc, _ := m.hypDocumentURI()
+	if doc == "" {
+		doc = m.currentDocument.localPath
+	}
+	if d.editID != "" {
+		return doc + "\x00edit\x00" + d.editID
+	}
+	return doc + "\x00" + d.quote + "\x00" + d.prefix +
+		"\x00" + d.suffix
+}
+
+// snapshot prepares a freshly opened dialog, restoring
+// any cached contents for this document+selection over
+// the opener's defaults (v2.16.3).
+func (m *pagerModel) annSnapshot(d *annDialog) {
+	d.histLink, d.histLayer = -1, -1
+	d.cacheKey = m.annCacheKey(d)
+	draft, ok := m.common.dialogCache().annotation[d.cacheKey]
+	if !ok {
+		return
+	}
+	d.editor.setValue(draft.body, len([]rune(draft.body)))
+	d.hyperlink.SetValue(draft.hyperlink)
+	d.hyperlink.CursorEnd()
+	d.layer = draft.layer
+	d.options = m.annLayerOptions(d.layer)
+	d.global = draft.global
+	if draft.layerCreating {
+		d.layerCreating = true
+		d.layerPrev = draft.layer
+		d.layerInput.SetValue(draft.layerInput)
+		d.layerInput.CursorEnd()
+	}
+}
+
+// cacheAnnDraft stores the contents and records field
+// history on cancel (v2.16.3).
+func (m *pagerModel) cacheAnnDraft(d *annDialog) {
+	if d.cacheKey != "" {
+		m.common.dialogCache().annotation[d.cacheKey] = annDraft{
+			body: d.editor.value, hyperlink: d.hyperlink.Value(),
+			layer: d.layer, global: d.global,
+			layerCreating: d.layerCreating,
+			layerInput:    d.layerInput.Value()}
+	}
+	m.common.recordFieldHistory("ann-hyperlink", d.hyperlink.Value())
+	if d.layerCreating {
+		m.common.recordFieldHistory("ann-layer", d.layerInput.Value())
+	}
+}
+
+// clearAnnDraft drops the cache entry on a successful
+// submit and records field history.
+func (m *pagerModel) clearAnnDraft(d *annDialog) {
+	if d.cacheKey != "" {
+		delete(m.common.dialogCache().annotation, d.cacheKey)
+	}
+	m.common.recordFieldHistory("ann-hyperlink", d.hyperlink.Value())
+	m.common.recordFieldHistory("ann-layer", d.layer)
+}
+
+// annCancel closes immediately, caching the contents.
+func (m *pagerModel) annCancel() {
+	m.cacheAnnDraft(m.annDlg)
+	m.annDlg = nil
 }
 
 // openAnnotationDialog is `a` with a selection: create.
@@ -2121,7 +2179,7 @@ func (m *pagerModel) openAnnotationDialog() tea.Cmd {
 	d.options = m.annLayerOptions(layer)
 	d.global = len(strings.Fields(cap.quote)) == 1
 	d.editor.setValue("", 0)
-	d.snapshot()
+	m.annSnapshot(d)
 	d.setFocus(annFocusExplanation)
 	m.annDlg = d
 	return nil
@@ -2151,7 +2209,7 @@ func (m *pagerModel) openAnnotationEdit(ids []string) tea.Cmd {
 	if s, e, ok := a.positionSelector(); ok {
 		d.posStart, d.posEnd = s, e
 	}
-	d.snapshot()
+	m.annSnapshot(d)
 	d.setFocus(annFocusExplanation)
 	m.annDlg = d
 	return nil
@@ -2202,7 +2260,8 @@ func (m pagerModel) annEditorRows() int {
 // letters with a non-text control focused; Up/Down move
 // fields except where the field claims them
 // (Explanation cursor, layer picker list). Esc peels
-// list, layer-creating, then the dirty guard.
+// list, layer-creating, then cancels and caches
+// the contents (v2.16.3).
 func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 	d := m.annDlg
 	if d == nil {
@@ -2210,13 +2269,12 @@ func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	key := msg.String()
 
-	// Confirmations: DISCARD/KEEP EDITING (keep is the
-	// default) and REMOVE/CANCEL (cancel default).
+	// REMOVE/CANCEL confirmation (cancel default).
 	// Paste and Ctrl+C are inert here.
-	if d.confirmDiscard || d.confirmDelete {
+	if d.confirmDelete {
 		switch key {
 		case keyEsc:
-			d.confirmDiscard, d.confirmDelete = false, false
+			d.confirmDelete = false
 		case "left", "right", "tab", "shift+tab":
 			d.confirmButton = 1 - d.confirmButton
 		case keyEnter, "space":
@@ -2262,11 +2320,8 @@ func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 			d.layerCreating = false
 			d.layer = d.layerPrev
 			d.setFocus(annFocusLayer)
-		case d.dirty():
-			d.confirmDiscard = true
-			d.confirmButton = 1 // KEEP EDITING
 		default:
-			m.annDlg = nil
+			m.annCancel()
 		}
 		return nil
 	}
@@ -2309,13 +2364,28 @@ func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 		case keyEnter:
 			return m.saveAnnotationDialog()
 		case "up":
+			if fieldHistoryWalk(&d.hyperlink, &d.feLink,
+				m.common.fieldHistory("ann-hyperlink"),
+				&d.histLink, &d.savedLink, true) {
+				return nil
+			}
 			d.setFocus(annFocusExplanation)
 			return nil
 		case "down":
+			if d.histLink >= 0 {
+				fieldHistoryWalk(&d.hyperlink, &d.feLink,
+					m.common.fieldHistory("ann-hyperlink"),
+					&d.histLink, &d.savedLink, false)
+				return nil
+			}
 			d.setFocus(annFocusLayer)
 			return nil
 		}
+		before := d.hyperlink.Value()
 		d.feLink.keyInput(&d.hyperlink, msg)
+		if d.hyperlink.Value() != before {
+			d.histLink = -1
+		}
 		return nil
 	case annFocusLayer:
 		if !d.layerCreating && !d.layerOpen {
@@ -2377,26 +2447,17 @@ func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (d *annDialog) confirmButtons() []dialogButton {
-	if d.confirmDelete {
-		return []dialogButton{{"REMOVE"}, {"CANCEL"}}
-	}
-	return []dialogButton{{"DISCARD"}, {"KEEP EDITING"}}
+	return []dialogButton{{"REMOVE"}, {"CANCEL"}}
 }
 
 func (m *pagerModel) annConfirmActivate(i int) tea.Cmd {
 	d := m.annDlg
-	if d.confirmDelete {
-		d.confirmDelete = false
-		if i == 0 {
-			id := d.editID
-			m.annDlg = nil
-			return m.deleteAnnotation(id)
-		}
-		return nil
-	}
-	d.confirmDiscard = false
+	d.confirmDelete = false
 	if i == 0 {
+		id := d.editID
+		m.clearAnnDraft(d)
 		m.annDlg = nil
+		return m.deleteAnnotation(id)
 	}
 	return nil
 }
@@ -2463,6 +2524,16 @@ func (m *pagerModel) annLayerFieldKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		case "down", "up":
 			sugg := m.layerSuggestions()
+			if len(sugg) == 0 {
+				if fieldHistoryWalk(&d.layerInput, &d.feLayer,
+					m.common.fieldHistory("ann-layer"),
+					&d.histLayer, &d.savedLayer,
+					key == "up") {
+					d.layerSugg.reset()
+					m.annRefreshLayerGhost()
+				}
+				return nil
+			}
 			preview := func(idx int) {
 				if d.layerSugg.sel < 0 {
 					d.layerSugg.typed = d.layerInput.Value()
@@ -2497,6 +2568,7 @@ func (m *pagerModel) annLayerFieldKey(msg tea.KeyPressMsg) tea.Cmd {
 		before := d.layerInput.Value()
 		d.feLayer.keyInput(&d.layerInput, msg)
 		if d.layerInput.Value() != before {
+			d.histLayer = -1
 			d.layerSugg.reset()
 		}
 		m.annRefreshLayerGhost()
@@ -2614,12 +2686,7 @@ func (m *pagerModel) annDialogActivate(i int) tea.Cmd {
 		d.confirmDelete = true
 		d.confirmButton = 1 // CANCEL
 	case "CANCEL":
-		if d.dirty() {
-			d.confirmDiscard = true
-			d.confirmButton = 1
-		} else {
-			m.annDlg = nil
-		}
+		m.annCancel()
 	}
 	return nil
 }
@@ -2631,15 +2698,17 @@ func (m *pagerModel) annDialogActivate(i int) tea.Cmd {
 // never editing behind the confirm.
 func (m *pagerModel) annotationDialogPaste(content string) {
 	d := m.annDlg
-	if d == nil || d.confirmDiscard || d.confirmDelete {
+	if d == nil || d.confirmDelete {
 		return
 	}
 	switch {
 	case d.focus == annFocusHyperlink:
 		d.feLink.pasteInput(&d.hyperlink, content)
+		d.histLink = -1
 	case d.focus == annFocusLayer && d.layerCreating:
 		d.restoreLayerTyped()
 		d.feLayer.pasteInput(&d.layerInput, content)
+		d.histLayer = -1
 		d.layerSugg.reset()
 		m.annRefreshLayerGhost()
 	default:
@@ -2691,6 +2760,7 @@ func (m *pagerModel) saveAnnotationDialog() tea.Cmd {
 	client := newHypClient(cfg)
 	editID := d.editID
 	layer := d.layer
+	m.clearAnnDraft(d)
 	m.annDlg = nil
 	// Remember the last-used layer; enable it here.
 	prefs := loadAnnPrefs(cfg)
@@ -2992,17 +3062,14 @@ func annEditorRowText(row annEditorRow, area int, e *annEditor,
 }
 
 // annotationModal renders the create/edit dialog (or
-// its confirmation) in the shared modal grammar.
+// its REMOVE confirmation) in the shared modal grammar.
 func (m pagerModel) annotationModal() []string {
 	d := m.annDlg
 	if d == nil {
 		return nil
 	}
-	if d.confirmDiscard || d.confirmDelete {
-		title, body := "DISCARD", "Discard unsaved changes?"
-		if d.confirmDelete {
-			title, body = "REMOVE", "Remove this annotation?"
-		}
+	if d.confirmDelete {
+		title, body := "REMOVE", "Remove this annotation?"
 		inner := modalInnerWidth(m.common.width, 44, title)
 		return modalBoxButtons(inner, title,
 			[]modalRow{modalRow(body)}, d.confirmButtons(),
@@ -3032,7 +3099,7 @@ func (m *pagerModel) annotationDialogClick(x, y int) tea.Cmd {
 		return nil
 	}
 	box := m.annotationModal()
-	if d.confirmDiscard || d.confirmDelete {
+	if d.confirmDelete {
 		if i := dialogButtonAtN(box, m.common.width, m.common.height,
 			x, y, 2); i >= 0 {
 			return m.annConfirmActivate(i)
@@ -3293,7 +3360,7 @@ func (m *pagerModel) requestRemoveAnnLayer(layer string) tea.Cmd {
 		layerCount: count, button: 1, // CANCEL default
 		title: bmInput(""), second: bmInput(""),
 	}
-	d.snapshot()
+	m.snapshot(d)
 	d.focusField(2)
 	m.bookmarkDlg = d
 	return nil

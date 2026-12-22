@@ -199,6 +199,10 @@ type commonModel struct {
 	// session_persistence: memory (design B21).
 	openHistory []string
 
+	// dlgCache is the session dialog-contents cache and
+	// field history (v2.16.3), created lazily.
+	dlgCache *dialogCacheState
+
 	// persistedFolds is the per-document fold state loaded
 	// from the state file (design B2, persist_folds).
 	persistedFolds map[string]map[string]bool
@@ -709,7 +713,8 @@ func (m model) fullRepaintSeq() string {
 func (m model) sixelSync() (tea.Model, tea.Cmd) {
 	var desired []sixelRect
 	if m.state == stateShowDocument && !m.exitDlg &&
-		m.openDlg == nil && m.infoDlg == nil {
+		m.openDlg == nil && m.infoDlg == nil &&
+		m.pager.errDlg == nil {
 		desired = m.pager.desiredSixelRects()
 	}
 	if len(m.sixelPainted) > 0 && !sixelRectsEqual(desired, m.sixelPainted) {
@@ -912,18 +917,15 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case webLoadFailedMsg:
 		if m.pendingOpen != nil &&
 			!m.pager.loads().isCancelled(msg.loadID) {
-			// The dialog's URL failed from the listing,
-			// where the pager's status bar cannot show
-			// it: reopen the dialog with the reason, the
-			// input intact, nothing recorded (B22).
+			// The dialog's load failed (v2.16.3): the
+			// error dialog names it, the input is cached
+			// for the next Open, nothing recorded.
 			m.pager.loads().end(msg.loadID)
-			input := m.pendingOpen.input
+			dc := m.common.dialogCache()
+			dc.open, dc.openCached = m.pendingOpen.input, true
 			m.pendingOpen = nil
-			m.openOpenDialog()
-			m.openDlg.input.SetValue(input)
-			m.openDlg.input.CursorEnd()
-			m.openDlg.err = "Cannot load " + msg.url + ": " + msg.err.Error()
-			return m, nil
+			return m, m.pager.showErrorDialog(
+				loadFailureMessage(msg))
 		}
 		m.pendingOpen = nil
 		// Fall through to the child routing below.
@@ -931,16 +933,15 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case webExternalMsg:
 		if m.pendingOpen != nil && m.common.cfg.ShellMode {
 			// HTML with no converter, in shell mode the
-			// OS-opener hand-off is inert: the dialog
-			// says so instead of failing silently (B22).
+			// OS-opener hand-off is inert: the error
+			// dialog says so (v2.16.3), input cached.
 			m.pager.loads().end(msg.loadID)
-			input := m.pendingOpen.input
+			dc := m.common.dialogCache()
+			dc.open, dc.openCached = m.pendingOpen.input, true
 			m.pendingOpen = nil
-			m.openOpenDialog()
-			m.openDlg.input.SetValue(input)
-			m.openDlg.input.CursorEnd()
-			m.openDlg.err = "HTML page and no converter configured: " + msg.url
-			return m, nil
+			return m, m.pager.showErrorDialog(
+				"Cannot load " + msg.url +
+					": HTML page and no converter configured")
 		}
 		m.pendingOpen = nil
 		// Fall through to the child routing below.

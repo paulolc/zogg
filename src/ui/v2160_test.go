@@ -107,14 +107,14 @@ func TestV2160ModalClaimsKeyboardMouseWheelPaste(t *testing.T) {
 	if !strings.Contains(m.openDlg.input.Value(), "a b") {
 		t.Errorf("paste = %q", m.openDlg.input.Value())
 	}
-	// Dirty Esc confirms, KEEP default.
+	// Esc closes immediately and caches (v2.16.3).
 	m = send2160(m, kEsc)
-	if m.openDlg == nil {
-		t.Error("dirty Esc discarded without confirm")
+	if m.openDlg != nil {
+		t.Error("Esc did not close Open dialog")
 	}
-	m = send2160(m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if m.openDlg == nil {
-		t.Error("Enter on KEEP EDITING discarded")
+	m = send2160(m, key('o'))
+	if m.openDlg == nil || !strings.Contains(m.openDlg.input.Value(), "q") {
+		t.Error("reopen did not restore cached contents")
 	}
 }
 

@@ -156,6 +156,7 @@ type pagerModel struct {
 	// fed by the root model for the status hints.
 	statusSelection bool
 	deleteNoteDlg   *deleteNoteDialog
+	errDlg          *errorDialog
 
 	statusMessage      string
 	statusMessageTimer *time.Timer
@@ -1571,7 +1572,7 @@ func (m *pagerModel) handleWebLoadFailure(msg webLoadFailedMsg) tea.Cmd {
 		// it survives untouched on disk.
 		m.pendingSession = nil
 		m.pendingAppend = false
-		return m.showStatusMessage(pagerStatusMessage{"Cannot load " + msg.url + ": " + msg.err.Error(), true})
+		return m.showErrorDialog(loadFailureMessage(msg))
 	}
 	if m.pendingSession != nil && m.renderedPath == "" {
 		if cmd, ok := m.dropFailedResumeStop(msg.url); ok {
@@ -1598,7 +1599,14 @@ func (m *pagerModel) handleWebLoadFailure(msg webLoadFailedMsg) tea.Cmd {
 			m.saveSession()
 		}
 	}
-	return m.showStatusMessage(pagerStatusMessage{"Cannot load " + msg.url + ": " + msg.err.Error(), true})
+	return m.showErrorDialog(loadFailureMessage(msg))
+}
+
+// loadFailureMessage names a load failure for the error
+// dialog (v2.16.3): the URL and what happened. Challenge
+// errors already name the host and the challenge.
+func loadFailureMessage(msg webLoadFailedMsg) string {
+	return "Cannot load " + msg.url + ": " + msg.err.Error()
 }
 
 // dropFailedResumeStop removes the stop a resume load failed for
@@ -2007,7 +2015,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.PasteMsg:
-		if m.deleteNoteDlg != nil || m.notes.conflict != nil ||
+		if m.errDlg != nil || m.deleteNoteDlg != nil ||
+			m.notes.conflict != nil ||
 			m.notes.reattach != nil || m.help != nil ||
 			m.overlayImage >= 0 {
 			return m, nil // modal/overlay, non-text (R6)
@@ -2090,6 +2099,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		if m.errDlg != nil {
+			return m, m.errorDialogKey(msg)
+		}
 		if m.deleteNoteDlg != nil {
 			return m, m.deleteNoteKey(msg)
 		}
@@ -2711,6 +2723,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.help != nil {
 			return m, nil
 		}
+		if m.errDlg != nil {
+			if msg.Button == tea.MouseLeft {
+				return m, m.errorDialogClick(msg.X, msg.Y)
+			}
+			return m, nil
+		}
 		if m.deleteNoteDlg != nil {
 			if msg.Button == tea.MouseLeft {
 				return m, m.deleteNoteClick(msg.X, msg.Y)
@@ -3191,6 +3209,10 @@ func (m pagerModel) View() string {
 		content = overlayModal(content, m.common.width,
 			m.common.height, m.conflictModal())
 	}
+	if m.errDlg != nil {
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.errorModal())
+	}
 	return content
 }
 
@@ -3365,8 +3387,8 @@ func (m *pagerModel) statusHintParts(owner ownerKind) (string, string, string) {
 		}
 	case ownerSearchInput:
 		context = "Enter confirm"
-	case ownerPageInfo:
-		context = "Enter close"
+	case ownerPageInfo, ownerError:
+		context = "Enter OK"
 	case ownerExit, ownerReattach, ownerConflict,
 		ownerDeleteNote:
 		context = "←/→ choose · Enter confirm"

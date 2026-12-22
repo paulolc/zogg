@@ -21,7 +21,7 @@ import (
 // The form is a focusable radio control (R18, v2.16.0:
 // Tab moves focus, Left/Right/Space/click toggles, the
 // pre-filled name's extension follows), Enter writes,
-// Esc cancels under the dirty guard, and an existing
+// Esc cancels, caching the contents (v2.16.3), and an existing
 // target confirms overwrite in the dialog. The rendered form strips
 // colour/style escapes only: every textual element remains as
 // rendered, table frames, box-drawing lines, section
@@ -57,13 +57,12 @@ type saveAsState struct {
 	// err is the inline validation/write error (R18):
 	// the dialog stays open with the reason.
 	err string
-	// sugg is the filename suggestion state (R19);
-	// confirm is the R16 dirty guard against the
-	// initial value/form snapshot.
-	sugg         suggState
-	confirm      discardConfirm
-	initValue    string
-	initRendered bool
+	// sugg is the filename suggestion state (R19).
+	sugg suggState
+	// histIdx/saved walk the path field history
+	// (v2.16.3).
+	histIdx int
+	saved   string
 }
 
 // saveAsButtons are the dialog's buttons in its two states
@@ -105,11 +104,6 @@ func (st *saveAsState) restoreTyped() {
 		st.fe.setInputValue(&st.input, st.sugg.typed, false)
 	}
 	st.sugg.sel = -1
-}
-
-func (st *saveAsState) dirty() bool {
-	return st.baseValue() != st.initValue ||
-		st.rendered != st.initRendered
 }
 
 // suggestions are the filename completions of the typed
@@ -183,9 +177,14 @@ func (m *pagerModel) openSaveAs() {
 	ti.SetValue(filepath.Join(dir, name))
 	ti.CursorEnd()
 	ti.Focus()
+	if dc := m.common.dialogCache(); dc.saveAs != nil {
+		ti.SetValue(dc.saveAs.value)
+		ti.CursorEnd()
+		rendered = dc.saveAs.rendered
+		ext = dc.saveAs.sourceExt
+	}
 	m.saveAs = &saveAsState{input: ti, rendered: rendered,
-		sourceExt: ext, sugg: suggState{sel: -1},
-		initValue: ti.Value(), initRendered: rendered}
+		sourceExt: ext, sugg: suggState{sel: -1}, histIdx: -1}
 }
 
 // saveAsDefaultName derives the default directory, file stem
@@ -238,18 +237,12 @@ func (m *pagerModel) saveAsDefaultName() (dir, stem, ext string) {
 // plain S/C with the form or buttons focused; Esc
 // dismisses suggestions, leaves the overwrite state back
 // to editing with the filename intact (R17), else
-// cancels under the dirty guard (R16). Ctrl+S saves,
+// cancels and caches (v2.16.3). Ctrl+S saves,
 // beside the visible SAVE button. The overwrite state
 // defaults to CANCEL with the buttons focused.
 func (m *pagerModel) saveAsKey(msg tea.KeyPressMsg) tea.Cmd {
 	st := m.saveAs
 	if st == nil {
-		return nil
-	}
-	if st.confirm.active {
-		if st.confirm.key(msg) == "discard" {
-			m.saveAs = nil
-		}
 		return nil
 	}
 	buttons := st.buttons()
@@ -382,6 +375,7 @@ func (m *pagerModel) saveAsKey(msg tea.KeyPressMsg) tea.Cmd {
 	before := st.input.Value()
 	if st.fe.keyInput(&st.input, msg) {
 		if st.input.Value() != before {
+			st.histIdx = -1
 			st.sugg.reset()
 			st.err = ""
 		}
@@ -396,6 +390,28 @@ func (m *pagerModel) saveAsKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m *pagerModel) saveAsUpDown(down bool) tea.Cmd {
 	st := m.saveAs
 	sugg := m.saveSuggestions()
+	if st.sugg.sel < 0 {
+		// No suggestion highlighted: Up recalls the
+		// path history, Down walks it newer before
+		// moving to the form (v2.16.3).
+		if !down && fieldHistoryWalk(&st.input, &st.fe,
+			m.common.fieldHistory("saveas"),
+			&st.histIdx, &st.saved, true) {
+			st.sugg.reset()
+			st.err = ""
+			m.saveRefreshGhost()
+			return nil
+		}
+		if down && st.histIdx >= 0 {
+			fieldHistoryWalk(&st.input, &st.fe,
+				m.common.fieldHistory("saveas"),
+				&st.histIdx, &st.saved, false)
+			st.sugg.reset()
+			st.err = ""
+			m.saveRefreshGhost()
+			return nil
+		}
+	}
 	preview := func(idx int) {
 		if st.sugg.sel < 0 {
 			st.sugg.typed = st.input.Value()
@@ -427,13 +443,15 @@ func (m *pagerModel) saveAsUpDown(down bool) tea.Cmd {
 	return nil
 }
 
-// saveAsCancel is Esc/CANCEL under the dirty guard (R16).
+// saveAsCancel is Esc/CANCEL (v2.16.3): closes
+// immediately, caching the contents for the next open.
 func (m *pagerModel) saveAsCancel() tea.Cmd {
 	st := m.saveAs
-	if st.dirty() {
-		st.confirm.open()
-		return nil
-	}
+	st.restoreTyped()
+	m.common.dialogCache().saveAs = &saveAsDraft{
+		value: st.input.Value(), rendered: st.rendered,
+		sourceExt: st.sourceExt}
+	m.common.recordFieldHistory("saveas", st.input.Value())
 	m.saveAs = nil
 	return nil
 }
@@ -445,11 +463,12 @@ func (m *pagerModel) saveAsCancel() tea.Cmd {
 // is inert.
 func (m *pagerModel) saveAsPaste(msg tea.PasteMsg) tea.Cmd {
 	st := m.saveAs
-	if st == nil || st.confirm.active || st.overwrite {
+	if st == nil || st.overwrite {
 		return nil
 	}
 	st.restoreTyped()
 	st.fe.pasteInput(&st.input, msg.Content)
+	st.histIdx = -1
 	st.sugg.reset()
 	st.err = ""
 	m.saveRefreshGhost()
@@ -458,8 +477,8 @@ func (m *pagerModel) saveAsPaste(msg tea.PasteMsg) tea.Cmd {
 
 // saveAsActivate presses button i: SAVE validates, then
 // writes (entering the overwrite state first when the
-// target exists), OVERWRITE writes, CANCEL cancels under
-// the dirty guard — or, in the overwrite state, returns
+// target exists), OVERWRITE writes, CANCEL cancels and
+// caches the contents — or, in the overwrite state, returns
 // to editing the path. Validation and write errors stay
 // in the dialog inline with focus on the field (R18).
 func (m *pagerModel) saveAsActivate(i int) tea.Cmd {
@@ -515,12 +534,6 @@ func (m *pagerModel) saveAsActivate(i int) tea.Cmd {
 func (m *pagerModel) saveAsClick(x, y int) tea.Cmd {
 	st := m.saveAs
 	if st == nil {
-		return nil
-	}
-	if st.confirm.active {
-		if st.confirm.click(m.common.width, m.common.height, x, y) == "discard" {
-			m.saveAs = nil
-		}
 		return nil
 	}
 	box := m.saveAsModal()
@@ -618,6 +631,8 @@ func (m *pagerModel) saveAsWrite() tea.Cmd {
 		st.focusInput()
 		return nil
 	}
+	m.common.dialogCache().saveAs = nil
+	m.common.recordFieldHistory("saveas", st.input.Value())
 	m.saveAs = nil
 	return m.showStatusMessage(pagerStatusMessage{"Saved " + target, false})
 }
@@ -661,9 +676,6 @@ func (m *pagerModel) renderedText() string {
 // focused default.
 func (m pagerModel) saveAsModal() []string {
 	st := m.saveAs
-	if st.confirm.active {
-		return st.confirm.modal(m.common.width)
-	}
 	title := "SAVE SOURCE"
 	if st.rendered {
 		title = "SAVE RENDERED"

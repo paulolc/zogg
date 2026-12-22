@@ -97,7 +97,7 @@ var bindingTable = []binding{
 	{helpDialogs, "Alt+letter", "", "shortcut"},
 	{helpDialogs, "↓/↑", "down up", "suggestions / history"},
 	{helpDialogs, "→ / End", "right end", "accept suggested completion"},
-	{helpDialogs, "Esc", "esc", "cancel"},
+	{helpDialogs, "Esc", "esc", "cancel (contents cached)"},
 	// OVERLAYS
 	{helpOverlays, "←/→  PgUp/Dn", "left right pgup pgdown", "change help page"},
 	{helpOverlays, "↑/↓", "up down", "scroll within help page"},

@@ -9,8 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// v2.16.0 dialog slice tests (R16, R18-R24): dirty
-// guards, one dialog grammar, browser autocomplete,
+// v2.16.0 dialog slice tests (R18-R24; cancel caching
+// v2.16.3): one dialog grammar, browser autocomplete,
 // control keys, paste, copy-on-select dropped, drag
 // clipping, double-click word.
 
@@ -29,8 +29,8 @@ func typeInto(t *testing.T, send func(tea.KeyPressMsg), s string) {
 	}
 }
 
-// Dirty guard per modal text dialog: clean closes,
-// dirty confirms DISCARD/KEEP EDITING with KEEP default.
+// Cancel per modal text dialog (v2.16.3): Esc closes
+// immediately, contents cached and restored on reopen.
 func TestV2160DirtyGuards(t *testing.T) {
 	// Open (root model).
 	om := exitFixture(t, false)
@@ -42,21 +42,16 @@ func TestV2160DirtyGuards(t *testing.T) {
 	om.openOpenDialog()
 	typeInto(t, func(k tea.KeyPressMsg) { om.openDialogKey(k) }, "x")
 	om.openDialogKey(kEsc)
-	if om.openDlg == nil || !om.openDlg.confirm.active ||
-		om.openDlg.confirm.button != 1 {
-		t.Fatal("dirty Open Esc did not confirm with KEEP default")
-	}
-	om.openDialogKey(kEnter) // KEEP EDITING
-	if om.openDlg == nil || om.openDlg.confirm.active {
-		t.Fatal("Enter in guard did not keep editing")
-	}
-	om.openDialogKey(altKey('c')) // CANCEL button, dirty
-	if om.openDlg == nil || !om.openDlg.confirm.active {
-		t.Fatal("Alt+C cancel did not confirm")
-	}
-	om.openDialogKey(key('d')) // DISCARD shortcut
 	if om.openDlg != nil {
-		t.Fatal("DISCARD did not close Open")
+		t.Fatal("dirty Open Esc did not close immediately")
+	}
+	om.openOpenDialog()
+	if om.openDlg.input.Value() != "x" {
+		t.Fatalf("cached Open input = %q, want x", om.openDlg.input.Value())
+	}
+	om.openDialogKey(altKey('c')) // CANCEL caches too
+	if om.openDlg != nil {
+		t.Fatal("Alt+C did not close Open")
 	}
 
 	// Save As.
@@ -68,17 +63,18 @@ func TestV2160DirtyGuards(t *testing.T) {
 	}
 	m.openSaveAs()
 	m.saveAs.input.SetValue(m.saveAs.input.Value() + "x")
+	want := m.saveAs.input.Value()
 	m, _ = m.update(kEsc)
-	if m.saveAs == nil || !m.saveAs.confirm.active {
-		t.Fatal("dirty Save As Esc did not confirm")
+	if m.saveAs != nil {
+		t.Fatal("dirty Save As Esc did not close")
 	}
-	m, _ = m.update(kEsc) // second Esc keeps
-	if m.saveAs == nil || m.saveAs.confirm.active {
-		t.Fatal("second Esc did not keep editing Save As")
+	m.openSaveAs()
+	if m.saveAs.input.Value() != want {
+		t.Fatalf("cached Save As = %q, want %q", m.saveAs.input.Value(), want)
 	}
+	m.saveAs = nil
 
 	// Site search.
-	m.saveAs = nil
 	m.state = pagerStateBrowse
 	m.siteSearch = &siteSearchForm{Host: "example.com",
 		Action: "https://example.com/search", Param: "q"}
@@ -90,17 +86,18 @@ func TestV2160DirtyGuards(t *testing.T) {
 	m.openSiteSearch()
 	typeInto(t, func(k tea.KeyPressMsg) { m, _ = m.update(k) }, "query")
 	m, _ = m.update(kEsc)
-	if m.siteSearchDlg == nil || !m.siteSearchDlg.confirm.active {
-		t.Fatal("dirty site search Esc did not confirm")
+	if m.siteSearchDlg != nil {
+		t.Fatal("dirty site search Esc did not close")
 	}
-	m, _ = m.update(kEnter)
-	if m.siteSearchDlg == nil {
-		t.Fatal("KEEP EDITING closed site search")
+	m.openSiteSearch()
+	if m.siteSearchDlg.input.Value() != "query" {
+		t.Fatalf("cached query = %q", m.siteSearchDlg.input.Value())
 	}
+	m.siteSearchDlg = nil
 
 	// Bookmark add/edit.
-	m.siteSearchDlg = nil
 	m.common.cfg.BookmarksFile = filepath.Join(t.TempDir(), "bm.md")
+	m.explore.bookmarks = nil
 	m.openBookmarkDialog("https://example.com/", "Example")
 	if m.bookmarkDlg == nil {
 		t.Fatal("bookmark dialog did not open")
@@ -112,12 +109,18 @@ func TestV2160DirtyGuards(t *testing.T) {
 	m.openBookmarkDialog("https://example.com/", "Example")
 	typeInto(t, func(k tea.KeyPressMsg) { m, _ = m.update(k) }, "x")
 	m, _ = m.update(kEsc)
-	if m.bookmarkDlg == nil || !m.bookmarkDlg.confirm.active {
-		t.Fatal("dirty bookmark Esc did not confirm")
+	if m.bookmarkDlg != nil {
+		t.Fatal("dirty bookmark Esc did not close")
 	}
-	m, _ = m.update(kEnter)
-	if m.bookmarkDlg == nil {
-		t.Fatal("KEEP EDITING closed bookmark dialog")
+	m.openBookmarkDialog("https://example.com/", "Example")
+	if m.bookmarkDlg.title.Value() != "Examplex" {
+		t.Fatalf("cached bookmark title = %q", m.bookmarkDlg.title.Value())
+	}
+	// A different document does not inherit the draft.
+	m.bookmarkDlg = nil
+	m.openBookmarkDialog("https://other.example/", "Other")
+	if m.bookmarkDlg.title.Value() != "Other" {
+		t.Fatalf("other document title = %q", m.bookmarkDlg.title.Value())
 	}
 }
 
@@ -144,14 +147,10 @@ func TestV2160DialogGrammar(t *testing.T) {
 	if m.saveAs.input.Value() == before {
 		t.Error("Space did not type in Save As field")
 	}
-	// Alt+C cancels from the field (dirty guard first).
+	// Alt+C cancels from the field and caches.
 	m, _ = m.update(altKey('c'))
-	if m.saveAs == nil || !m.saveAs.confirm.active {
-		t.Fatal("Alt+C did not reach CANCEL")
-	}
-	m, _ = m.update(key('d'))
 	if m.saveAs != nil {
-		t.Fatal("DISCARD did not close Save As")
+		t.Fatal("Alt+C did not cancel Save As")
 	}
 
 	// Site search: Tab to SEARCH, Space searches (empty
@@ -412,7 +411,7 @@ func TestV2160BookmarkRemoveAndRename(t *testing.T) {
 	m.explore.rows = nil
 	d := &bookmarkDialog{mode: bmDlgRename, target: it,
 		title: bmInput("Renamed"), second: bmInput("")}
-	d.snapshot()
+	m.snapshot(d)
 	d.focusField(0)
 	m.bookmarkDlg = d
 	m, _ = m.update(kEnter)

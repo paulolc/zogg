@@ -41,37 +41,74 @@ type bookmarkDialog struct {
 	parent   *bmItem // new folder's parent
 	err      string
 	// sugg is the folder-picker suggestion state (R19);
-	// confirm is the R16 dirty guard against the
-	// initial snapshot; confirmRemove is the R24
-	// REMOVE confirmation (CANCEL default).
+	// confirmRemove is the R24 REMOVE confirmation
+	// (CANCEL default). cacheKey scopes the session
+	// contents cache (v2.16.3) to this document/target.
 	sugg          suggState
-	confirm       discardConfirm
 	confirmRemove bool
 	removeButton  int
-	initTitle     string
-	initSecond    string
+	cacheKey      string
+	// Per-field history walk state (v2.16.3).
+	histTitle, histSecond   int
+	savedTitle, savedSecond string
 	// Layer removal (bmDlgRemoveLayer).
 	layerName  string
 	layerCount int
 }
 
-// snapshot records the initial field values for the
-// dirty guard; called by every opener.
-func (d *bookmarkDialog) snapshot() {
-	d.initTitle = d.title.Value()
-	d.initSecond = d.second.Value()
+// snapshot prepares a freshly opened dialog: suggestion
+// state reset, history walks at the typed text, and any
+// cached contents for this cache key restored over the
+// opener's defaults (v2.16.3).
+func (m *pagerModel) snapshot(d *bookmarkDialog) {
 	d.sugg.sel = -1
+	d.histTitle, d.histSecond = -1, -1
+	if d.cacheKey != "" {
+		if draft, ok := m.common.dialogCache().bookmark[d.cacheKey]; ok {
+			d.title.SetValue(draft.title)
+			d.title.CursorEnd()
+			d.second.SetValue(draft.second)
+			d.second.CursorEnd()
+		}
+	}
 }
 
-func (d *bookmarkDialog) dirty() bool {
-	if d.mode == bmDlgDelete || d.mode == bmDlgRemoveLayer {
-		return false
+// secondHistoryField names the second field's history:
+// folder paths and destinations are different kinds.
+func (d *bookmarkDialog) secondHistoryField() string {
+	if d.mode == bmDlgRename {
+		return "bookmark-dest"
 	}
-	second := d.second.Value()
-	if d.sugg.sel >= 0 {
-		second = d.sugg.typed
+	return "bookmark-folder"
+}
+
+// cacheBookmarkDraft stores the contents under the
+// dialog's key and records field history (v2.16.3).
+func (m *pagerModel) cacheBookmarkDraft(d *bookmarkDialog) {
+	if d.cacheKey == "" || d.fieldCount() == 0 {
+		return
 	}
-	return d.title.Value() != d.initTitle || second != d.initSecond
+	d.restoreFolderTyped()
+	m.common.dialogCache().bookmark[d.cacheKey] = bookmarkDraft{
+		title: d.title.Value(), second: d.second.Value()}
+	m.common.recordFieldHistory("bookmark-title", d.title.Value())
+	if d.fieldCount() == 2 {
+		m.common.recordFieldHistory(d.secondHistoryField(),
+			d.second.Value())
+	}
+}
+
+// clearBookmarkDraft drops the cache entry on a
+// successful submit and records field history.
+func (m *pagerModel) clearBookmarkDraft(d *bookmarkDialog) {
+	if d.cacheKey != "" {
+		delete(m.common.dialogCache().bookmark, d.cacheKey)
+	}
+	m.common.recordFieldHistory("bookmark-title", d.title.Value())
+	if d.fieldCount() == 2 {
+		m.common.recordFieldHistory(d.secondHistoryField(),
+			d.second.Value())
+	}
 }
 
 // fieldCount is the number of text fields in the mode.
@@ -164,8 +201,9 @@ func (m *pagerModel) openBookmarkDialog(dest, title string) tea.Cmd {
 	d := &bookmarkDialog{
 		mode: bmDlgAdd, dest: dest, existing: existing,
 		title: bmInput(title), second: bmInput(folderPath),
+		cacheKey: "add\x00" + dest,
 	}
-	d.snapshot()
+	m.snapshot(d)
 	d.focusField(0)
 	m.bookmarkDlg = d
 	return nil
@@ -235,11 +273,13 @@ func (m *pagerModel) selectedBMFolder() *bmItem {
 }
 
 func (m *pagerModel) newBookmarkFolder() tea.Cmd {
+	parent := m.selectedBMFolder()
 	d := &bookmarkDialog{
-		mode: bmDlgNewFolder, parent: m.selectedBMFolder(),
+		mode: bmDlgNewFolder, parent: parent,
 		title: bmInput(""), second: bmInput(""),
+		cacheKey: "newfolder\x00" + parent.folderPath(),
 	}
-	d.snapshot()
+	m.snapshot(d)
 	d.focusField(0)
 	m.bookmarkDlg = d
 	return nil
@@ -250,11 +290,16 @@ func (m *pagerModel) renameSelectedBookmark() tea.Cmd {
 	if it == nil {
 		return nil
 	}
+	key := it.dest
+	if key == "" {
+		key = it.folderPath()
+	}
 	d := &bookmarkDialog{
 		mode: bmDlgRename, target: it,
 		title: bmInput(it.name), second: bmInput(it.dest),
+		cacheKey: "rename\x00" + key,
 	}
-	d.snapshot()
+	m.snapshot(d)
 	d.focusField(0)
 	m.bookmarkDlg = d
 	return nil
@@ -270,7 +315,7 @@ func (m *pagerModel) deleteSelectedBookmark() tea.Cmd {
 		title: bmInput(""), second: bmInput(""),
 		button: 1, // CANCEL is the default
 	}
-	d.snapshot()
+	m.snapshot(d)
 	d.focusField(2)
 	m.bookmarkDlg = d
 	return nil
@@ -373,15 +418,12 @@ func (d *bookmarkDialog) restoreFolderTyped() {
 	d.sugg.sel = -1
 }
 
-// bookmarkCancel is Esc/CANCEL under the dirty guard
-// (R16); the delete/remove-layer confirmations
-// themselves close immediately.
+// bookmarkCancel is Esc/CANCEL (v2.16.3): closes
+// immediately, caching the contents under the
+// document's key for the next open.
 func (m *pagerModel) bookmarkCancel() tea.Cmd {
 	d := m.bookmarkDlg
-	if d.dirty() {
-		d.confirm.open()
-		return nil
-	}
+	m.cacheBookmarkDraft(d)
 	m.bookmarkDlg = nil
 	return nil
 }
@@ -398,17 +440,11 @@ func (m *pagerModel) bookmarkCancel() tea.Cmd {
 // word there, so DELETE's shortcut is plain D with
 // buttons focused or Alt+D in the fieldless delete
 // dialog); Esc dismisses the folder list, leaves the
-// REMOVE confirmation, else cancels under the dirty
-// guard. Ctrl+S saves beside the visible SAVE.
+// REMOVE confirmation, else cancels and caches (v2.16.3).
+// Ctrl+S saves beside the visible SAVE.
 func (m *pagerModel) bookmarkDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 	d := m.bookmarkDlg
 	if d == nil {
-		return nil
-	}
-	if d.confirm.active {
-		if d.confirm.key(msg) == "discard" {
-			m.bookmarkDlg = nil
-		}
 		return nil
 	}
 	if d.confirmRemove {
@@ -532,12 +568,14 @@ func (m *pagerModel) bookmarkDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 		before := d.title.Value()
 		d.feTitle.keyInput(&d.title, msg)
 		if d.title.Value() != before {
+			d.histTitle = -1
 			d.err = ""
 		}
 	} else {
 		before := d.second.Value()
 		d.feSecond.keyInput(&d.second, msg)
 		if d.second.Value() != before {
+			d.histSecond = -1
 			d.sugg.reset()
 			d.err = ""
 		}
@@ -551,6 +589,44 @@ func (m *pagerModel) bookmarkDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m *pagerModel) bookmarkUpDown(down bool) tea.Cmd {
 	d := m.bookmarkDlg
 	fields := d.fieldCount()
+	// Field history (v2.16.3): Up recalls older values
+	// where the field's own list does not claim it;
+	// Down walks newer while recalling, else moves on.
+	if d.focus == 0 {
+		if !down && fieldHistoryWalk(&d.title, &d.feTitle,
+			m.common.fieldHistory("bookmark-title"),
+			&d.histTitle, &d.savedTitle, true) {
+			d.err = ""
+			return nil
+		}
+		if down && d.histTitle >= 0 {
+			fieldHistoryWalk(&d.title, &d.feTitle,
+				m.common.fieldHistory("bookmark-title"),
+				&d.histTitle, &d.savedTitle, false)
+			d.err = ""
+			return nil
+		}
+	}
+	if d.focus == 1 && d.sugg.sel < 0 &&
+		(d.mode != bmDlgAdd || len(m.folderSuggestions()) == 0) {
+		if !down && fieldHistoryWalk(&d.second, &d.feSecond,
+			m.common.fieldHistory(d.secondHistoryField()),
+			&d.histSecond, &d.savedSecond, true) {
+			d.sugg.reset()
+			d.err = ""
+			m.bookmarkRefreshGhost()
+			return nil
+		}
+		if down && d.histSecond >= 0 {
+			fieldHistoryWalk(&d.second, &d.feSecond,
+				m.common.fieldHistory(d.secondHistoryField()),
+				&d.histSecond, &d.savedSecond, false)
+			d.sugg.reset()
+			d.err = ""
+			m.bookmarkRefreshGhost()
+			return nil
+		}
+	}
 	if d.focus == 1 && d.mode == bmDlgAdd {
 		sugg := m.folderSuggestions()
 		preview := func(idx int) {
@@ -627,6 +703,7 @@ func (m *pagerModel) bookmarkRemoveActivate(i int) tea.Cmd {
 		return nil
 	}
 	m.explore.status = "Bookmark removed"
+	m.clearBookmarkDraft(d)
 	m.bookmarkDlg = nil
 	m.rebuildExploreRows()
 	return nil
@@ -635,7 +712,7 @@ func (m *pagerModel) bookmarkRemoveActivate(i int) tea.Cmd {
 // bookmarkDialogActivate presses button i. Validation
 // runs before any mutation and errors stay inline with
 // focus on the offending field (R18); REMOVE confirms
-// first (R24); CANCEL goes through the dirty guard.
+// first (R24); CANCEL cancels and caches.
 func (m *pagerModel) bookmarkDialogActivate(i int) tea.Cmd {
 	d := m.bookmarkDlg
 	buttons := d.buttons()
@@ -717,6 +794,7 @@ func (m *pagerModel) bookmarkDialogActivate(i int) tea.Cmd {
 		}
 		m.explore.lastBookmarkFolder = folder.folderPath()
 		m.explore.status = "Bookmarked: " + title
+		m.clearBookmarkDraft(d)
 		m.bookmarkDlg = nil
 		m.rebuildExploreRows()
 		m.selectBMItem(it)
@@ -749,6 +827,7 @@ func (m *pagerModel) bookmarkDialogActivate(i int) tea.Cmd {
 		if err := st.save(); err != nil {
 			return saveFail(err)
 		}
+		m.clearBookmarkDraft(d)
 		m.bookmarkDlg = nil
 		m.rebuildExploreRows()
 		m.selectBMItem(d.target)
@@ -771,6 +850,7 @@ func (m *pagerModel) bookmarkDialogActivate(i int) tea.Cmd {
 		if err := st.save(); err != nil {
 			return saveFail(err)
 		}
+		m.clearBookmarkDraft(d)
 		m.bookmarkDlg = nil
 		m.rebuildExploreRows()
 		m.selectBMItem(folder)
@@ -784,6 +864,7 @@ func (m *pagerModel) bookmarkDialogActivate(i int) tea.Cmd {
 			return saveFail(err)
 		}
 		m.explore.status = "Deleted: " + d.target.name
+		m.clearBookmarkDraft(d)
 		m.bookmarkDlg = nil
 		m.rebuildExploreRows()
 		return nil
@@ -796,17 +877,19 @@ func (m *pagerModel) bookmarkDialogActivate(i int) tea.Cmd {
 // the buttons are focused; inert during confirmations.
 func (m *pagerModel) bookmarkDialogPaste(msg tea.PasteMsg) tea.Cmd {
 	d := m.bookmarkDlg
-	if d == nil || d.confirm.active || d.confirmRemove ||
+	if d == nil || d.confirmRemove ||
 		d.fieldCount() == 0 {
 		return nil
 	}
 	if d.focus == 1 {
 		d.restoreFolderTyped()
 		d.feSecond.pasteInput(&d.second, msg.Content)
+		d.histSecond = -1
 		d.sugg.reset()
 		m.bookmarkRefreshGhost()
 	} else {
 		d.feTitle.pasteInput(&d.title, msg.Content)
+		d.histTitle = -1
 	}
 	d.err = ""
 	return nil
@@ -820,12 +903,6 @@ func (m *pagerModel) bookmarkDialogPaste(msg tea.PasteMsg) tea.Cmd {
 func (m *pagerModel) bookmarkDialogClick(x, y int) tea.Cmd {
 	d := m.bookmarkDlg
 	if d == nil {
-		return nil
-	}
-	if d.confirm.active {
-		if d.confirm.click(m.common.width, m.common.height, x, y) == "discard" {
-			m.bookmarkDlg = nil
-		}
 		return nil
 	}
 	box := m.bookmarkModal()
@@ -887,9 +964,6 @@ func (m pagerModel) bookmarkModal() []string {
 	d := m.bookmarkDlg
 	if d == nil {
 		return nil
-	}
-	if d.confirm.active {
-		return d.confirm.modal(m.common.width)
 	}
 	if d.confirmRemove {
 		inner := modalInnerWidth(m.common.width, 52, "REMOVE")

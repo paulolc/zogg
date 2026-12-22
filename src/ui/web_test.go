@@ -530,8 +530,8 @@ func TestWebFollowFailureNoNavigation(t *testing.T) {
 		t.Fatalf("command produced %T, want webLoadFailedMsg", msg)
 	}
 	m, _ = m.update(failed)
-	if m.state != pagerStateStatusMessage {
-		t.Errorf("state = %v, want a status message", m.state)
+	if m.errDlg == nil {
+		t.Error("failure did not present the error dialog (v2.16.3)")
 	}
 	if m.renderedPath != local || len(m.hist) != histLen {
 		t.Errorf("the failure navigated: renderedPath = %q, history = %d stops", m.renderedPath, len(m.hist))

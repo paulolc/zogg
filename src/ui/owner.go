@@ -34,6 +34,7 @@ const (
 	ownerOpen
 	ownerPageInfo
 	ownerExit
+	ownerError
 )
 
 // modal reports whether the owner claims keyboard, mouse,
@@ -42,7 +43,8 @@ func (o ownerKind) modal() bool {
 	switch o {
 	case ownerSaveAs, ownerSiteSearchDlg, ownerBookmarkDlg,
 		ownerAnnotationDlg, ownerReattach, ownerConflict,
-		ownerDeleteNote, ownerOpen, ownerPageInfo, ownerExit:
+		ownerDeleteNote, ownerOpen, ownerPageInfo, ownerExit,
+		ownerError:
 		return true
 	}
 	return false
@@ -112,6 +114,8 @@ func (o ownerKind) name() string {
 		return "INFO"
 	case ownerExit:
 		return "EXIT"
+	case ownerError:
+		return "ERROR"
 	}
 	return "BODY"
 }
@@ -178,6 +182,9 @@ func (m *pagerModel) owners() []ownerKind {
 	if m.deleteNoteDlg != nil {
 		stack = append(stack, ownerDeleteNote)
 	}
+	if m.errDlg != nil {
+		stack = append(stack, ownerError)
+	}
 	return stack
 }
 
@@ -227,8 +234,8 @@ func (m *pagerModel) escActionFor(owner ownerKind) string {
 		return "Esc decline"
 	case ownerConflict:
 		return "Esc defer"
-	case ownerDeleteNote:
-		return "Esc cancel"
+	case ownerDeleteNote, ownerError:
+		return "Esc close"
 	case ownerImage:
 		if m.overlayZoom {
 			return "Esc frame"

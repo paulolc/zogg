@@ -236,9 +236,12 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   path or URL prints on exit for copy-paste.
 - Dialogs share one grammar: Tab/Shift+Tab through fields
   then buttons, Enter primary, Space activates, Alt+letter
-  shortcuts, underlined shortcut letters; discarding unsaved
-  dialog text confirms (KEEP EDITING default); destructive
-  actions confirm with the safe button default. Open/Save As
+  shortcuts, underlined shortcut letters; cancelling a
+  dialog caches its contents for the session and reopening
+  restores them (no save prompt); destructive actions
+  confirm with the safe button default. A page that cannot
+  load, or a bot-challenge shell, presents an ERROR dialog
+  with OK. Open/Save As
   and picker fields autocomplete like a browser URL bar:
   ghost completion (Right/End accepts), suggestion list
   (Down/Up preview, Enter opens, directory fills).
