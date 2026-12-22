@@ -1052,13 +1052,13 @@ func (m *pagerModel) handleLinkClick(x, y int) (tea.Cmd, bool) {
 		return nil, false
 	}
 	m.selIdx = idx
-	m.focusBody() // click moves focus and acts (R7)
-	m.tocSel = -1 // the walk is in the text now (design B1)
+	fit := m.focusBody() // click moves focus and acts (R7)
+	m.tocSel = -1         // the walk is in the text now (design B1)
 	if cmd, ok := m.followSelected(); ok {
-		return cmd, true
+		return tea.Batch(fit, cmd), true
 	}
 	m.refreshContent()
-	return nil, true
+	return fit, true
 }
 
 // linkAt returns the index of the link whose fragment covers the
@@ -3044,6 +3044,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		// reader toggled it with `t`; the re-render below brings
 		// the fresh margin the rule reads.
 		m.tocResizeFollowsRule()
+		m.notes.fitWidth = 0
 		m.notes.syncEditorSize(&m)
 		if m.pendingRemoteResume != "" && m.renderedPath == "" {
 			// A startup or session-restore load is in flight

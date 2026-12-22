@@ -300,9 +300,10 @@ func TestBoxTabsNotWalkableTabCyclesRegions(t *testing.T) {
 		t.Fatalf("right from history entries: focus=%v tab=%v, want body/explore",
 			m.navFocus, m.navTab)
 	}
-	// v2.16.1: Tab cycles focusable groups, wrapping;
-	// it never switches the navbar tab. Walk to BACK,
-	// then through the sections to HISTORY, then MAIN.
+	// v2.16.2: Tab cycles focusable groups in one fixed
+	// order independent of the selected navbar tab.
+	// Walk to BACK, through the sections to HISTORY,
+	// then TOC, then MAIN.
 	for i := 0; i < 10 && m.navFocus != navFocusBack; i++ {
 		m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
 	}
@@ -319,14 +320,24 @@ func TestBoxTabsNotWalkableTabCyclesRegions(t *testing.T) {
 			m.navFocus, m.navTab, m.explore.section)
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if m.navFocus != navFocusBody || m.navTab != navTabExplore {
-		t.Fatalf("tab to MAIN: focus=%v tab=%v, want body/EXPLORE",
+	if m.navFocus != navFocusContents || m.navTab != navTabContents {
+		t.Fatalf("tab to TOC: focus=%v tab=%v, want TOC",
 			m.navFocus, m.navTab)
 	}
-	// Shift+Tab reverses; ]/[ switch tabs in the navbar.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.navFocus != navFocusBody {
+		t.Fatalf("tab to MAIN: focus=%v, want body", m.navFocus)
+	}
+	// Shift+Tab reverses through TOC to HISTORY;
+	// ]/[ switch tabs in the navbar.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if m.navFocus != navFocusExplore {
-		t.Fatalf("shift+tab: focus=%v, want EXPLORE", m.navFocus)
+	if m.navFocus != navFocusContents {
+		t.Fatalf("shift+tab: focus=%v, want TOC", m.navFocus)
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if m.navFocus != navFocusExplore || m.explore.section != sectionHistory {
+		t.Fatalf("shift+tab: focus=%v section=%q, want HISTORY",
+			m.navFocus, m.explore.section)
 	}
 	m, _ = m.update(key(']'))
 	if m.navTab != navTabContents || m.navFocus != navFocusContents {

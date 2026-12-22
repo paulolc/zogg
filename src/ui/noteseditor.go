@@ -954,8 +954,7 @@ func (m *pagerModel) notesMseditKey(msg tea.KeyPressMsg) tea.Cmd {
 		// the navbar walk was last in a panel (v2.13.3).
 		m.flushNotes()
 		np.selActive = false
-		m.focusBody()
-		return nil
+		return m.focusBody()
 	}
 	cmd, _ := m.notesTypingKey(msg, false)
 	return cmd
@@ -1156,8 +1155,7 @@ func (m *pagerModel) notesVimNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 		// (v2.13.3).
 		m.flushNotes()
 		np.selActive = false
-		m.focusBody()
-		return nil
+		return m.focusBody()
 	case "i":
 		np.vimMode = vimInsert
 		return nil

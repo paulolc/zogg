@@ -8,6 +8,27 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.16.2 — 2026-12-22
+
+- Robustness II correction (approved Dec 22, 2026): the
+  Tab cycle is one fixed order independent of which
+  navbar tab is selected and of the navbar being open —
+  BACK/FORWARD, BOOKMARKS, FILES, NOTES, ANNOTATIONS,
+  HISTORY, TOC, BREADCRUMBS, MAIN, DOCNOTE title —
+  entering a group opens it, selects its navbar tab and
+  focuses it at its last position. BREADCRUMBS is a stop
+  whenever its bar is present, with a walkable segment
+  even at the top of the document. Only absent or
+  disabled areas are skipped. (v2.16.1 wrongly made TOC
+  replace the EXPLORE sections while that tab showed,
+  and dropped BREADCRUMBS at the document top.)
+- MAIN-focus geometry: when the central text takes focus
+  and the terminal cannot fit navbar + MAIN + docnote,
+  MAIN wins its minimum width — the navbar closes first,
+  the docnote panel adjusts to the space left, and below
+  its minimum width the docnote closes. Remembered panel
+  widths are not overwritten; reopening restores them.
+
 ## v2.16.1 — 2026-12-22
 
 - Robustness II patch (approved Dec 22, 2026), under the

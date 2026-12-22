@@ -103,6 +103,13 @@ type notesPanel struct {
 	// geometryDirty: sync changed the open state, so the
 	// document must re-render at the new body width.
 	geometryDirty bool
+	// fitWidth caps the panel width after MAIN took
+	// focus in a terminal too narrow for navbar + MAIN
+	// + docnote (v2.16.2); 0 = no cap. It never
+	// overwrites the remembered/dragged width, and
+	// clears when the panel is explicitly opened or
+	// focused, dragged, or the terminal resizes.
+	fitWidth int
 
 	// Editor core state (design B40, noteseditor.go):
 	// cursor/scroll/selection as rune offsets and visual
@@ -245,6 +252,9 @@ func (m pagerModel) notesPanelWidth() int {
 	if m.notes.sidebar.manualWidth {
 		w = clampNotesWidth(m.notes.sidebar.width)
 	}
+	if m.notes.fitWidth > 0 && w > m.notes.fitWidth {
+		w = m.notes.fitWidth
+	}
 	if m.common != nil && m.common.width > 0 {
 		w = min(w, max(m.common.width-notesStripWidth, 10))
 	}
@@ -287,14 +297,62 @@ func (m pagerModel) notesFocused() bool {
 // focusBody puts keyboard focus on the main text area
 // (v2.13.3): exiting any sidepanel — docnote or navbar,
 // by Esc, toggle key or click — lands here, body keys
-// live immediately, never in the other panel.
-func (m *pagerModel) focusBody() {
+// live immediately, never in the other panel. MAIN
+// taking focus also fits the panels around it (v2.16.2).
+func (m *pagerModel) focusBody() tea.Cmd {
 	m.navFocus = navFocusBody
 	if m.notes.sidebar.focused {
 		m.notes.sidebar.focused = false
 		m.notes.ensureEditor()
 		m.notes.editor.Blur()
 	}
+	return m.fitPanelsForMainFocus()
+}
+
+// fitPanelsForMainFocus is the MAIN-focus geometry rule
+// (v2.16.2): when the terminal cannot fit navbar + MAIN
+// + docnote, MAIN wins its minimum width — the navbar
+// closes first, the docnote panel adjusts to the space
+// left, and below its minimum width the docnote closes.
+// Remembered panel widths are never overwritten, so
+// reopening restores them.
+func (m *pagerModel) fitPanelsForMainFocus() tea.Cmd {
+	if m.common == nil || m.common.width <= 0 {
+		return nil
+	}
+	reservedBefore := m.notesReservedWidth()
+	navFoot := m.tocOcclusion()
+	docW := 0
+	if m.notes.sidebar.open {
+		docW = m.notesPanelWidth()
+	}
+	if m.common.width-navFoot-docW >= notesMinBodyWidth {
+		return nil
+	}
+	if m.tocOpen() {
+		m.saveNavSelection()
+		m.tocOverride = tocOvrClosed
+		navFoot = m.tocOcclusion()
+	}
+	if m.notes.sidebar.open {
+		avail := m.common.width - navFoot - notesMinBodyWidth
+		switch {
+		case avail < notesMinWidth:
+			// Close for geometry, not by the reader's
+			// choice: rememberedOpen and the
+			// remembered width stand.
+			m.flushNotes()
+			m.notes.sidebar.open = false
+			m.notes.fitWidth = 0
+		case docW > avail:
+			m.notes.fitWidth = avail
+			m.notes.syncEditorSize(m)
+		}
+	}
+	if m.notesReservedWidth() != reservedBefore {
+		return m.rerenderForNotes()
+	}
+	return nil
 }
 
 // focusNotesEditor focuses the docnote editor. Esc
@@ -315,6 +373,7 @@ func (m *pagerModel) focusNotesEditor() tea.Cmd {
 func (m *pagerModel) focusDocnoteTitle() tea.Cmd {
 	np := &m.notes
 	wasOpen := np.sidebar.open
+	np.fitWidth = 0
 	np.sidebar.open = true
 	np.explicitOpen = true
 	np.rememberedOpen = true
@@ -594,6 +653,7 @@ func (m *pagerModel) toggleNotesPanel() tea.Cmd {
 func (m *pagerModel) openNotesPanel() tea.Cmd {
 	np := &m.notes
 	wasOpen := np.sidebar.open
+	np.fitWidth = 0
 	np.sidebar.open = true
 	np.explicitOpen = true
 	np.rememberedOpen = true
@@ -1180,6 +1240,7 @@ func (m *pagerModel) notesMouseMotion(x, y int) bool {
 	}
 	np.sidebar.width = clampNotesWidth(m.common.width - x)
 	np.sidebar.manualWidth = true
+	np.fitWidth = 0
 	// A drag is not half of a double-click.
 	np.sidebar.lastBorderClick = time.Time{}
 	np.syncEditorSize(m)

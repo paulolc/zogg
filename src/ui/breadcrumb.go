@@ -120,6 +120,24 @@ func (m *pagerModel) crumbChain() []int {
 	return chain
 }
 
+// crumbWalkChain is the chain the BREADCRUMBS Tab group
+// walks (v2.16.2): the governing chain, or — at the top
+// of the document, where no heading has scrolled away
+// yet and crumbChain is empty — the first heading, so
+// the group always has a walkable segment while its bar
+// is present.
+func (m *pagerModel) crumbWalkChain() []int {
+	if chain := m.crumbChain(); len(chain) > 0 {
+		return chain
+	}
+	for i, e := range m.toc {
+		if !e.hidden {
+			return []int{i}
+		}
+	}
+	return nil
+}
+
 // crumbSpan is one clickable segment of the laid-out bar: the
 // screen cells [start, end) it occupies and the toc entry it
 // jumps to.
@@ -283,6 +301,11 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 		return "", nil
 	}
 	idxs := m.crumbChain()
+	if len(idxs) == 0 && m.navFocus == navFocusBreadcrumbs {
+		// The Tab walk stands in the group at the top
+		// of the document: show its segment (v2.16.2).
+		idxs = m.crumbWalkChain()
+	}
 	if len(idxs) == 0 {
 		// Before the first heading the bar is blank,
 		// but a bookmarked document still carries its

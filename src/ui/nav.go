@@ -931,12 +931,16 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 	}
 }
 
-// focusGroup is one Tab stop (v2.16.1): Tab moves focus
-// across focusable groups, cursor keys walk within a
-// group. Order: BACK/FORWARD, the EXPLORE sections (or
-// TOC while that tab shows), BREADCRUMBS, MAIN, DOCNOTE
-// title. Entering a group opens it and lands at its last
-// position within it.
+// focusGroup is one Tab stop (v2.16.1, corrected
+// v2.16.2): Tab moves focus across focusable groups,
+// cursor keys walk within a group. The cycle is
+// independent of which navbar tab is selected and of the
+// navbar being open: BACK/FORWARD, BOOKMARKS, FILES,
+// NOTES, ANNOTATIONS, HISTORY, TOC, BREADCRUMBS, MAIN,
+// DOCNOTE title. Entering a group opens it — selecting
+// its navbar tab where it has one — and lands at its
+// last position within it. Only truly absent or disabled
+// areas are skipped.
 type focusGroup struct {
 	kind    string // backforward|section|toc|breadcrumbs|main|docnote
 	section string
@@ -947,18 +951,17 @@ func (m *pagerModel) focusGroups() []focusGroup {
 	if m.backAvailable() || m.forwardAvailable() {
 		groups = append(groups, focusGroup{kind: "backforward"})
 	}
-	if m.navTab == navTabContents && len(m.toc) > 0 {
-		// TOC showing: it is the navbar group in place
-		// of the five EXPLORE sections. Tab never
-		// switches the navbar tab; [ ] keep that.
-		groups = append(groups, focusGroup{kind: "toc"})
-	} else {
-		for _, sec := range m.visibleSections() {
-			groups = append(groups,
-				focusGroup{kind: "section", section: sec})
-		}
+	// The five EXPLORE sections and TOC are separate
+	// stops whichever navbar tab is showing; entering
+	// one selects its tab (v2.16.2).
+	for _, sec := range m.visibleSections() {
+		groups = append(groups,
+			focusGroup{kind: "section", section: sec})
 	}
-	if m.breadcrumbVisible() && len(m.crumbChain()) > 0 {
+	if len(m.toc) > 0 {
+		groups = append(groups, focusGroup{kind: "toc"})
+	}
+	if m.breadcrumbVisible() {
 		groups = append(groups, focusGroup{kind: "breadcrumbs"})
 	}
 	groups = append(groups, focusGroup{kind: "main"})
@@ -1061,6 +1064,10 @@ func (m *pagerModel) enterFocusGroup(g focusGroup) tea.Cmd {
 		m.refreshContent()
 		return cmd
 	case "toc":
+		var cmd tea.Cmd
+		if m.navTab != navTabContents {
+			cmd = m.switchNavTab(navTabContents)
+		}
 		m.tocOverride = tocOvrOpen
 		m.navFocus = navFocusContents
 		if !m.restoreNavSelection(navTabContents) &&
@@ -1069,8 +1076,9 @@ func (m *pagerModel) enterFocusGroup(g focusGroup) tea.Cmd {
 		}
 		m.clampNavOffset()
 		m.refreshContent()
+		return cmd
 	case "breadcrumbs":
-		chain := m.crumbChain()
+		chain := m.crumbWalkChain()
 		found := false
 		for _, idx := range chain {
 			if idx == m.crumbSel {
@@ -1084,11 +1092,12 @@ func (m *pagerModel) enterFocusGroup(g focusGroup) tea.Cmd {
 	case "docnote":
 		return m.focusDocnoteTitle()
 	default: // main
-		m.focusBody()
+		cmd := m.focusBody()
 		if m.groupMainSelValid &&
 			m.groupMainSel >= -1 && m.groupMainSel < len(m.links) {
 			m.selIdx = m.groupMainSel
 		}
+		return cmd
 	}
 	return nil
 }
@@ -1131,7 +1140,7 @@ func (m *pagerModel) cycleFocusRegion(dir int) tea.Cmd {
 // Returns handled=false for keys that fall through to
 // the shared document switch (q/o/i, Tab, Esc, ...).
 func (m *pagerModel) breadcrumbKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	chain := m.crumbChain()
+	chain := m.crumbWalkChain()
 	pos := -1
 	for i, idx := range chain {
 		if idx == m.crumbSel {

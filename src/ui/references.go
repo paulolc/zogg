@@ -231,10 +231,11 @@ func (m *pagerModel) onRefCreated(msg refCreatedMsg) tea.Cmd {
 	if msg.collect {
 		// Focus returns/stays in the text; a closed
 		// panel stays closed (B46).
+		var fit tea.Cmd
 		if np.sidebar.focused {
-			m.focusBody()
+			fit = m.focusBody()
 		}
-		return tea.Batch(cmd, flush,
+		return tea.Batch(cmd, flush, fit,
 			m.showStatusMessage(pagerStatusMessage{status, false}))
 	}
 	// Write mode: focus to the note, cursor after the

@@ -59,9 +59,10 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 	if m.navFocus != navFocusBody {
 		t.Fatalf("right from history entries: focus=%v, want body", m.navFocus)
 	}
-	// v2.16.1: Tab cycles focusable groups (BACK/FORWARD,
-	// sections, MAIN, DOCNOTE title), never switching the
-	// navbar tab. Walk the cycle to BACK, then to HISTORY.
+	// v2.16.2: Tab cycles focusable groups in one fixed
+	// order independent of the selected navbar tab,
+	// selecting each group's tab as it enters. Walk the
+	// cycle to BACK, then to HISTORY.
 	for i := 0; i < 10 && m.navFocus != navFocusBack &&
 		m.navFocus != navFocusForward; i++ {
 		m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
@@ -88,19 +89,27 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 	if m.navTab != navTabExplore || m.explore.section != sectionHistory {
 		t.Error("[ did not switch back to EXPLORE/HISTORY")
 	}
-	// Tab onward to body; [ inert there.
+	// Tab onward: TOC is its own stop, then body;
+	// [ inert there.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.navFocus != navFocusContents || m.navTab != navTabContents {
+		t.Fatalf("tab to TOC: focus=%v tab=%v", m.navFocus, m.navTab)
+	}
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
 	if m.navFocus != navFocusBody {
 		t.Fatalf("tab to body: focus=%v", m.navFocus)
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: '[', Text: "["})
-	if m.navTab != navTabExplore || m.navFocus != navFocusBody {
+	if m.navTab != navTabContents || m.navFocus != navFocusBody {
 		t.Error("[ in body was not inert")
 	}
-	// Shift+Tab back to the navbar for the entry walk.
+	// Shift+Tab back through TOC to HISTORY for the
+	// entry walk.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if m.navFocus != navFocusExplore {
-		t.Fatalf("shift+tab to navbar: focus=%v", m.navFocus)
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if m.navFocus != navFocusExplore || m.explore.section != sectionHistory {
+		t.Fatalf("shift+tab to HISTORY: focus=%v section=%q",
+			m.navFocus, m.explore.section)
 	}
 	// Down/up navigate history entries from the current
 	// stop (newest first: forward, current, oldest).

@@ -685,9 +685,10 @@ func (m *pagerModel) followTocEntry(idx int) (tea.Cmd, bool) {
 	m.tocSel = -1
 	m.tocSavedSel = -1
 	m.commitBodyWalk()
-	m.focusBody()
+	fit := m.focusBody()
 	m.selIdx = -1
 	cmd, ok := m.jumpToLine(line, m.slugForLine(line))
+	cmd = tea.Batch(fit, cmd)
 	// jumpToLine is a no-op when the heading already tops
 	// the page; the body focus and cursor land either way.
 	m.selectFirstLinkAt(line)

@@ -175,15 +175,21 @@ func TestV2161TabGroupCycleSections(t *testing.T) {
 			t.Error("Tab did not open the navbar panel")
 		}
 	}
+	// v2.16.2: TOC is its own stop after HISTORY,
+	// whichever navbar tab was showing.
+	m = send2160(m, keyTab2161)
+	if m.owner() != ownerTOC || m.pager.navTab != navTabContents {
+		t.Fatalf("Tab after HISTORY owner/tab = %v/%v, want TOC",
+			m.owner(), m.pager.navTab)
+	}
 	m = send2160(m, keyTab2161)
 	if m.owner() != ownerBody {
-		t.Fatalf("Tab after HISTORY owner = %v, want BODY", m.owner())
+		t.Fatalf("Tab after TOC owner = %v, want BODY", m.owner())
 	}
 	// Shift+Tab walks the cycle backwards.
 	m = send2160(m, keySTab2161)
-	if m.pager.explore.section != sectionHistory {
-		t.Errorf("Shift+Tab section = %q, want history",
-			m.pager.explore.section)
+	if m.owner() != ownerTOC {
+		t.Errorf("Shift+Tab owner = %v, want TOC", m.owner())
 	}
 }
 
