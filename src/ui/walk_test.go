@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	runewidth "github.com/mattn/go-runewidth"
@@ -235,8 +236,10 @@ func TestPagerStatusBarShowsHistoryHint(t *testing.T) {
 	f := makeCorpus(t)
 	m := renderPager(t, f, 80, 24)
 	plain := buildPlainMap(m.View()).plain
-	if !strings.Contains(plain, "b - Back") {
-		t.Errorf("status bar lacks the b - Back hint; view plain:\n%s", plain)
+	// R25 owner form.
+	if !strings.Contains(plain, "BODY · Esc exit dialog · b Back · f Forward") ||
+		!strings.Contains(plain, "? Help") {
+		t.Errorf("status bar lacks owner/history hint; view plain:\n%s", plain)
 	}
 	if strings.Contains(plain, "⇧←/⇧→ history") {
 		t.Errorf("status bar still shows the old shift-arrow history hint; view plain:\n%s", plain)
@@ -312,7 +315,18 @@ func TestPagerMouseMotionBitPress(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("release after a motion-bit press produced no follow command")
 	}
-	// A fresh press and release follow again.
+	// An immediate second press on the same cell is a
+	// double-click: it selects the word, copies nothing
+	// and does not follow (R22).
+	m2, _ = m2.update(motion)
+	m2, cmd = m2.update(release)
+	if cmd != nil || !m2.tsel.active {
+		t.Errorf("double-click: cmd=%v selection=%v, want word selected, no follow",
+			cmd, m2.tsel.active)
+	}
+	// A fresh press after the double-click window
+	// follows again.
+	m2.tsel.lastClick = time.Time{}
 	m2, _ = m2.update(motion)
 	if _, cmd := m2.update(release); cmd == nil {
 		t.Fatal("motion press after a release did not follow")
@@ -326,7 +340,8 @@ func TestPagerMouseWheelScrollsAndPrunes(t *testing.T) {
 	if m.selIdx != 0 {
 		t.Fatalf("selIdx = %d, want 0", m.selIdx)
 	}
-	wheel := tea.MouseWheelMsg{Button: tea.MouseWheelDown}
+	// Wheel over the body region (R7 spatial).
+	wheel := tea.MouseWheelMsg{X: 40, Y: 5, Button: tea.MouseWheelDown}
 	for i := 0; i < 20 && m.viewport.YOffset() < 12; i++ {
 		m, _ = m.update(wheel)
 	}

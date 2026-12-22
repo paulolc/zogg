@@ -186,7 +186,7 @@ func (m *pagerModel) onJoplinNoteSave(msg joplinNoteSaveMsg) tea.Cmd {
 				remoteMeta:    conflict.remoteMeta,
 				localBody:     msg.sentBody,
 			}
-			np.conflictFocus = 0
+			np.conflictFocus = 2 // KEEP BOTH, loses nothing (R24)
 			np.saveState = "error"
 		}
 		return nil
@@ -214,11 +214,15 @@ func (m *pagerModel) onJoplinNoteSave(msg joplinNoteSaveMsg) tea.Cmd {
 }
 
 func (m *pagerModel) conflictModal() []string {
-	inner := min(max(m.common.width-16, 20), 64)
+	inner := modalInnerWidth(m.common.width, 64, "NOTE CONFLICT")
 	body := []modalRow{
 		modalRow("This zogg note changed in Joplin since it"),
 		modalRow("was loaded. Autosave stopped; nothing was"),
 		modalRow("overwritten. Your text is in the local outbox."),
+		modalRow(""),
+		modalRow("RELOAD discards your local text."),
+		modalRow("OVERWRITE discards the Joplin change."),
+		modalRow("KEEP BOTH keeps both."),
 	}
 	return modalBoxButtons(inner, "Note conflict", body,
 		[]dialogButton{{"RELOAD"}, {"OVERWRITE"}, {"KEEP BOTH"}},
@@ -232,10 +236,21 @@ func (m *pagerModel) conflictKey(msg tea.KeyPressMsg) tea.Cmd {
 		np.conflictFocus = (np.conflictFocus + 2) % 3
 	case "right", "tab":
 		np.conflictFocus = (np.conflictFocus + 1) % 3
-	case "enter":
+	case "enter", " ":
 		return m.resolveConflict(np.conflictFocus)
-	case keyEsc:
+	case "r", "alt+r":
 		return m.resolveConflict(0)
+	case "o", "alt+o":
+		return m.resolveConflict(1)
+	case "k", "alt+k":
+		return m.resolveConflict(2)
+	case keyEsc:
+		// R24: Esc defers — never RELOAD. Outbox and
+		// remote preserved; dialog returns on next save.
+		np.conflictDeferred = np.conflict
+		np.conflict = nil
+		return m.showStatusMessage(pagerStatusMessage{
+			"Note conflict pending — dialog returns on next save", true})
 	}
 	return nil
 }
@@ -303,6 +318,61 @@ func (m *pagerModel) resolveConflict(choice int) tea.Cmd {
 	}
 }
 
+// deleteNoteDialog is the Ctrl+Alt+D confirmation (R24):
+// names the note, CANCEL default, trashes not deletes.
+type deleteNoteDialog struct{ focus int } // 0 DELETE, 1 CANCEL
+
+func (m *pagerModel) deleteNoteModal() []string {
+	inner := modalInnerWidth(m.common.width, 56, "DELETE NOTE")
+	body := []modalRow{
+		modalRow("Delete the Joplin zogg note for"),
+		modalRow(fitModalText(m.notes.title, inner) + "?"),
+		modalRow("It moves to Joplin trash, not permanent deletion."),
+	}
+	return modalBox(inner, "Delete note", body,
+		[2]dialogButton{{"DELETE"}, {"CANCEL"}}, m.deleteNoteDlg.focus)
+}
+
+func (m *pagerModel) deleteNoteKey(msg tea.KeyPressMsg) tea.Cmd {
+	d := m.deleteNoteDlg
+	switch msg.String() {
+	case keyEsc, "c", "alt+c":
+		m.deleteNoteDlg = nil
+	case "left", "right", "tab", "shift+tab":
+		d.focus = 1 - d.focus
+	case "d", "alt+d":
+		m.deleteNoteDlg = nil
+		return m.deleteCurrentJoplinNote()
+	case "enter", " ":
+		m.deleteNoteDlg = nil
+		if d.focus == 0 {
+			return m.deleteCurrentJoplinNote()
+		}
+	}
+	return nil
+}
+
+func (m *pagerModel) deleteNoteClick(x, y int) tea.Cmd {
+	box := m.deleteNoteModal()
+	if i := dialogButtonAt(box, m.common.width, m.common.height, x, y); i >= 0 {
+		m.deleteNoteDlg = nil
+		if i == 0 {
+			return m.deleteCurrentJoplinNote()
+		}
+	}
+	return nil
+}
+
+// confirmDeleteJoplinNote opens the R24 confirmation.
+func (m *pagerModel) confirmDeleteJoplinNote() tea.Cmd {
+	if m.notes.backend != "joplin" || m.notes.joplinNoteID == "" {
+		return m.showStatusMessage(pagerStatusMessage{
+			"No Joplin zogg note to delete", true})
+	}
+	m.deleteNoteDlg = &deleteNoteDialog{focus: 1}
+	return nil
+}
+
 // deleteCurrentJoplinNote is the explicit deletion: the
 // Joplin note moves to trash; clearing text alone leaves
 // an empty note (B34 item 18).
@@ -334,4 +404,12 @@ func (m *pagerModel) deleteCurrentJoplinNote() tea.Cmd {
 		}
 		return nil
 	}
+}
+
+func (m *pagerModel) conflictClick(x, y int) tea.Cmd {
+	box := m.conflictModal()
+	if i := dialogButtonAtN(box, m.common.width, m.common.height, x, y, 3); i >= 0 {
+		return m.resolveConflict(i)
+	}
+	return nil
 }

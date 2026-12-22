@@ -58,21 +58,29 @@ const (
 
 type openDialogState struct {
 	input textinput.Model
+	fe    fieldEdit
+	// typed is the reader's own text while a suggestion
+	// previews in the field (R19); dismissed records an
+	// Esc that hid the list/ghost until the text changes.
+	typed     string
+	dismissed bool
+	// confirm is the R16 dirty guard (initial value is
+	// empty, so any typed text is unsaved).
+	confirm discardConfirm
 	// err is the reason the last submit (or load) was
 	// rejected, shown in the modal until the input changes.
 	err string
-	// sel is the dropdown suggestion selected with Up/Down,
-	// -1 when none is: Tab then takes the first suggestion,
-	// Enter submits. With a selection Enter completes to it
-	// instead of opening.
+	// sel is the dropdown suggestion highlighted with
+	// Up/Down, -1 when none is: the highlighted entry
+	// previews in the field, Enter opens it directly
+	// (a directory fills and keeps suggesting), and
+	// Enter with none highlighted opens what was typed
+	// (R19). Tab is focus movement only (R18).
 	sel int
 	// histIdx is the history entry being recalled, -1 when
 	// the input is the reader's own text (kept in saved).
 	histIdx int
 	saved   string
-	// fromStash records where the dialog was opened, so a
-	// failed load from the listing can reopen it there.
-	fromStash bool
 	// baseDir resolves relative paths and completion: the
 	// current document's directory, or the listing root.
 	baseDir string
@@ -91,9 +99,45 @@ var openButtons = [2]dialogButton{{"OPEN"}, {"CANCEL"}}
 // blurring the input so its cursor leaves. Any dropdown
 // selection clears: OPEN then submits the input as typed.
 func (st *openDialogState) focusButtons() {
+	st.restoreTyped()
 	st.buttonsFocused = true
-	st.sel = -1
 	st.input.Blur()
+}
+
+// restoreTyped ends a suggestion preview: the field shows
+// the reader's own text again (R19).
+func (st *openDialogState) restoreTyped() {
+	if st.sel >= 0 {
+		st.fe.setInputValue(&st.input, st.typed, false)
+	}
+	st.sel = -1
+}
+
+// baseValue is the text suggestions and the dirty check
+// are computed from: the typed text, not a preview.
+func (st *openDialogState) baseValue() string {
+	if st.sel >= 0 {
+		return st.typed
+	}
+	return st.input.Value()
+}
+
+func (st *openDialogState) dirty() bool {
+	return st.baseValue() != ""
+}
+
+// refreshGhost recomputes the dimmed completion (R19).
+func (st *openDialogState) refreshGhost(common *commonModel) {
+	st.fe.ghost = ""
+	if st.sel >= 0 || st.dismissed || st.buttonsFocused {
+		return
+	}
+	if st.input.Position() != len([]rune(st.input.Value())) {
+		return
+	}
+	sugg := openSuggestions(common.cfg, st.baseDir,
+		st.input.Value(), common.openHistory)
+	st.fe.ghost = ghostSuffix(st.input.Value(), sugg)
 }
 
 // focusInput returns focus to the input.
@@ -107,8 +151,7 @@ func (st *openDialogState) focusInput() {
 // failure from the listing reopens the dialog with the
 // reason.
 type pendingOpen struct {
-	input     string
-	fromStash bool
+	input string
 }
 
 // openBaseDir is the directory relative dialog paths resolve
@@ -149,130 +192,193 @@ func (m *model) openOpenDialog() {
 	ti.SetVirtualCursor(true)
 	ti.Focus()
 	m.openDlg = &openDialogState{
-		input:     ti,
-		sel:       -1,
-		histIdx:   -1,
-		fromStash: m.state == stateShowStash,
-		baseDir:   m.openBaseDir(),
+		input:   ti,
+		sel:     -1,
+		histIdx: -1,
+		baseDir: m.openBaseDir(),
 	}
 }
 
 // openDialogKey handles one key press while the dialog is
-// open. The dialog is modal (v2.4.5 dialog design): the
-// input has focus by default — Esc cancels, Tab completes
-// to the first (or selected) dropdown suggestion, Enter
-// opens (or completes to the selected suggestion), and
-// Up/Down navigate the dropdown, recall history, and reach
-// the buttons (see openDialogUpDown). With the buttons
-// focused Left/Right and Tab/Shift+Tab move, Enter
-// activates, O/C activate directly, and Up returns to the
-// input. Everything else edits.
+// open, under the one dialog grammar (R18/R19): Tab and
+// Shift+Tab move focus input -> OPEN -> CANCEL wrapping
+// and do nothing else (Tab no longer completes); Enter
+// opens the highlighted suggestion directly — a directory
+// fills the field and keeps suggesting — or what was
+// typed; Right/End at the end accepts the ghost; Esc
+// first dismisses list/ghost restoring the typed text,
+// Esc again cancels under the R16 dirty guard; Up/Down
+// navigate suggestions (previewing) and history, Down
+// past the last suggestion reaching the buttons.
+// Alt+O/Alt+C activate from anywhere (neither is a
+// word-edit letter); plain O/C only with buttons focused.
 func (m *model) openDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 	st := m.openDlg
-	// The dropdown area appearing or disappearing changes
-	// the box height; force a full repaint then, or the
-	// renderer's scroll-region optimisation leaves stale
-	// rows where the box used to be (v2.4.2 PTY finding).
 	hadDropdown := len(openSuggestions(m.common.cfg, st.baseDir,
-		st.input.Value(), m.common.openHistory)) > 0
+		st.baseValue(), m.common.openHistory)) > 0 && !st.dismissed
 	repaintIfFlipped := func() tea.Cmd {
-		has := m.openDlg != nil &&
+		has := m.openDlg != nil && !st.dismissed &&
 			len(openSuggestions(m.common.cfg, st.baseDir,
-				st.input.Value(), m.common.openHistory)) > 0
+				st.baseValue(), m.common.openHistory)) > 0
 		if has != hadDropdown {
 			return tea.ClearScreen
 		}
 		return nil
 	}
+	if st.confirm.active {
+		if st.confirm.key(msg) == "discard" {
+			m.openDlg = nil
+			return tea.ClearScreen
+		}
+		return nil
+	}
+	if i := altShortcut(msg, openButtons[:], !st.buttonsFocused); i >= 0 {
+		return m.openDialogActivate(i)
+	}
 	if st.buttonsFocused {
 		switch msg.String() {
 		case keyEsc:
-			m.openDlg = nil
-			return repaintIfFlipped()
-		case "up":
+			return m.openDialogCancel()
+		case "up", "down":
 			st.focusInput()
-		case "left", "right", "tab", "shift+tab":
+			st.refreshGhost(m.common)
+		case "left", "right":
 			st.button = 1 - st.button
-		case keyEnter:
+		case "tab":
+			if st.button == 0 {
+				st.button = 1
+			} else {
+				st.focusInput()
+				st.refreshGhost(m.common)
+			}
+		case "shift+tab":
+			if st.button == 1 {
+				st.button = 0
+			} else {
+				st.focusInput()
+				st.refreshGhost(m.common)
+			}
+		case keyEnter, "space":
 			return m.openDialogActivate(st.button)
 		default:
-			for i, b := range openButtons {
-				if strings.ToLower(msg.String()) == b.shortcut() {
-					return m.openDialogActivate(i)
-				}
+			if i := plainShortcut(msg, openButtons[:]); i >= 0 {
+				return m.openDialogActivate(i)
 			}
+			// Ctrl+C and everything else: inert in a
+			// modal with no text field focused (R21).
 		}
 		return nil
 	}
 	switch msg.String() {
 	case keyEsc:
-		m.openDlg = nil
-		return repaintIfFlipped()
-	case keyEnter:
-		if st.sel >= 0 {
-			st.completeTo(m.common, st.sel)
+		if st.sel >= 0 || (st.fe.ghost != "" && !st.dismissed) {
+			st.restoreTyped()
+			st.dismissed = true
+			st.fe.ghost = ""
 			return repaintIfFlipped()
 		}
+		return m.openDialogCancel()
+	case keyEnter:
+		if st.sel >= 0 {
+			sugg := openSuggestions(m.common.cfg, st.baseDir,
+				st.typed, m.common.openHistory)
+			if st.sel < len(sugg) {
+				entry := sugg[st.sel]
+				if strings.HasSuffix(entry, "/") {
+					// A directory fills the field
+					// and keeps suggesting (R19).
+					st.sel = -1
+					st.dismissed = false
+					st.fe.setInputValue(&st.input, entry, true)
+					st.histIdx = -1
+					st.err = ""
+					st.refreshGhost(m.common)
+					return repaintIfFlipped()
+				}
+				st.sel = -1
+				st.fe.setInputValue(&st.input, entry, false)
+			}
+		}
 		return m.submitOpenDialog()
-	case "tab", "shift+tab":
-		st.completeTo(m.common, max(st.sel, 0))
-		return repaintIfFlipped()
+	case "tab":
+		st.focusButtons()
+		st.button = 0
+		return nil
+	case "shift+tab":
+		st.focusButtons()
+		st.button = 1
+		return nil
 	case "up":
 		st.openDialogUpDown(m.common, -1)
 		return nil
 	case "down":
 		st.openDialogUpDown(m.common, 1)
 		return nil
+	case "right", "end":
+		// Right/End at the end accepts the ghost (R19).
+		if st.fe.ghost != "" &&
+			st.input.Position() == len([]rune(st.input.Value())) {
+			st.fe.setInputValue(&st.input,
+				st.input.Value()+st.fe.ghost, true)
+			st.histIdx = -1
+			st.err = ""
+			st.refreshGhost(m.common)
+			return repaintIfFlipped()
+		}
 	}
-	var cmd tea.Cmd
 	before := st.input.Value()
-	st.input, cmd = st.input.Update(msg)
-	if st.input.Value() != before {
-		// Editing ends a recall and clears the stale reason.
-		st.histIdx = -1
-		st.sel = -1
-		st.err = ""
+	if st.fe.keyInput(&st.input, msg) {
+		if st.input.Value() != before {
+			st.histIdx = -1
+			st.sel = -1
+			st.dismissed = false
+			st.err = ""
+		}
+		st.refreshGhost(m.common)
+		return repaintIfFlipped()
 	}
-	if flip := repaintIfFlipped(); flip != nil {
-		return tea.Batch(cmd, flip)
-	}
-	return cmd
+	return nil
 }
 
-// openDialogPaste inserts bracketed-paste text at the
-// cursor (v2.4.6), flattened to one line; ignored while the
-// buttons are focused, as typing is.
-func (m *model) openDialogPaste(msg tea.PasteMsg) tea.Cmd {
+// openDialogCancel is Esc/CANCEL under the dirty guard
+// (R16): typed text confirms DISCARD/KEEP EDITING with
+// KEEP the default; a clean dialog closes immediately.
+func (m *model) openDialogCancel() tea.Cmd {
 	st := m.openDlg
-	if st == nil || st.buttonsFocused {
+	if st.dirty() {
+		st.confirm.open()
 		return nil
 	}
-	hadDropdown := len(openSuggestions(m.common.cfg, st.baseDir,
-		st.input.Value(), m.common.openHistory)) > 0
-	var cmd tea.Cmd
-	before := st.input.Value()
-	st.input, cmd = st.input.Update(
-		tea.PasteMsg{Content: sanitizePaste(msg.Content)})
-	if st.input.Value() != before {
-		st.histIdx = -1
-		st.sel = -1
-		st.err = ""
-	}
-	has := len(openSuggestions(m.common.cfg, st.baseDir,
-		st.input.Value(), m.common.openHistory)) > 0
-	if has != hadDropdown {
-		return tea.Batch(cmd, tea.ClearScreen)
-	}
-	return cmd
+	m.openDlg = nil
+	return tea.ClearScreen
 }
 
-// openDialogActivate presses button i (v2.4.5): OPEN
-// submits the input as typed, CANCEL closes the dialog.
+// openDialogPaste inserts bracketed-paste text flattened
+// to one line (R23), replacing the selection. With the
+// buttons focused it routes to the input, the dialog's
+// first (only) text field; during the discard
+// confirmation it is inert.
+func (m *model) openDialogPaste(msg tea.PasteMsg) tea.Cmd {
+	st := m.openDlg
+	if st == nil || st.confirm.active {
+		return nil
+	}
+	st.restoreTyped()
+	st.fe.pasteInput(&st.input, msg.Content)
+	st.histIdx = -1
+	st.dismissed = false
+	st.err = ""
+	st.refreshGhost(m.common)
+	return tea.ClearScreen
+}
+
+// openDialogActivate presses button i: OPEN submits the
+// input as typed, CANCEL cancels under the dirty guard.
 func (m *model) openDialogActivate(i int) tea.Cmd {
 	if i == 1 {
-		m.openDlg = nil
-		return tea.ClearScreen
+		return m.openDialogCancel()
 	}
+	m.openDlg.restoreTyped()
 	return m.submitOpenDialog()
 }
 
@@ -297,6 +403,7 @@ func (st *openDialogState) recall(history []string, dir int) {
 	}
 	st.err = ""
 	st.sel = -1
+	st.dismissed = false
 	if st.histIdx < 0 {
 		st.input.SetValue(st.saved)
 	} else {
@@ -306,61 +413,75 @@ func (st *openDialogState) recall(history []string, dir int) {
 }
 
 // openDialogUpDown resolves Up/Down between the dropdown,
-// history recall and the buttons (v2.4.2 dropdown/history;
-// v2.4.5 buttons). Down walks one step down the stack:
-// through the dropdown selection when suggestions show
-// (entering at the first, and past the last suggestion on
-// to the buttons), back to newer history while recalling,
-// and straight to the buttons when neither applies. Up
-// walks back: up the dropdown, clearing the selection at
-// the first suggestion, then older history. So dropdown,
-// recall and buttons all stay reachable: type to edit
-// (ending a recall), then Down for suggestions, Down past
-// them for the buttons, Up from the buttons for the input.
+// history recall and the buttons (R19). Down walks through
+// the suggestions — the highlighted entry previews in the
+// field — past the last on to the buttons, back to newer
+// history while recalling, and straight to the buttons
+// when neither applies. Up walks back up the suggestions,
+// clearing the highlight at the first (typed text
+// restored), then older history.
 func (st *openDialogState) openDialogUpDown(common *commonModel, dir int) {
-	sugg := openSuggestions(common.cfg, st.baseDir,
-		st.input.Value(), common.openHistory)
+	base := st.baseValue()
+	var sugg []string
+	if !st.dismissed {
+		sugg = openSuggestions(common.cfg, st.baseDir,
+			base, common.openHistory)
+	}
+	preview := func(idx int) {
+		if st.sel < 0 {
+			st.typed = st.input.Value()
+		}
+		st.sel = idx
+		st.err = ""
+		st.fe.ghost = ""
+		st.fe.setInputValue(&st.input, sugg[idx], false)
+	}
 	if dir > 0 {
 		switch {
 		case st.sel >= 0 && st.sel < len(sugg)-1:
-			st.sel++
+			preview(st.sel + 1)
 		case st.sel >= 0:
-			// Past the last suggestion: the buttons.
-			st.focusButtons()
+			st.focusButtons() // past the last suggestion
+			st.button = 0
 		case st.histIdx >= 0:
 			st.recall(common.openHistory, -1)
+			st.refreshGhost(common)
 		case len(sugg) > 0:
-			st.sel = 0
+			preview(0)
 		default:
 			st.focusButtons()
+			st.button = 0
 		}
 		return
 	}
 	switch {
 	case st.sel > 0:
-		st.sel--
+		preview(st.sel - 1)
 	case st.sel == 0:
-		st.sel = -1
+		st.restoreTyped()
+		st.refreshGhost(common)
 	default:
 		st.recall(common.openHistory, 1)
+		st.refreshGhost(common)
 	}
 }
 
-// completeTo replaces the input with dropdown suggestion
-// idx — Tab takes the first (or the selected), a click or
-// Enter takes the chosen one. Completion never happens on
-// its own while typing (v2.4.2).
+// completeTo fills the input with dropdown suggestion idx
+// (a directory click, or a suggestion click that then
+// opens). Completion never happens on its own while
+// typing.
 func (st *openDialogState) completeTo(common *commonModel, idx int) {
 	sugg := openSuggestions(common.cfg, st.baseDir,
-		st.input.Value(), common.openHistory)
+		st.baseValue(), common.openHistory)
 	if idx < 0 || idx >= len(sugg) {
 		return
 	}
 	st.err = ""
 	st.sel = -1
 	st.histIdx = -1
-	st.input.SetValue(sugg[idx])
-	st.input.CursorEnd()
+	st.dismissed = false
+	st.fe.setInputValue(&st.input, sugg[idx], true)
+	st.refreshGhost(common)
 }
 
 // submitOpenDialog validates the input and opens it, or
@@ -369,8 +490,11 @@ func (m *model) submitOpenDialog() tea.Cmd {
 	st := m.openDlg
 	input := strings.TrimSpace(st.input.Value())
 	reject := func(format string, args ...any) tea.Cmd {
+		// Inline error, focus to the offending field,
+		// nothing closes or loads (R18/R20).
 		st.err = fmt.Sprintf(format, args...)
 		st.sel = -1
+		st.focusInput()
 		return nil
 	}
 	if input == "" {
@@ -380,7 +504,7 @@ func (m *model) submitOpenDialog() tea.Cmd {
 	// #anchor: a jump in the current document.
 	if strings.HasPrefix(input, "#") {
 		slug := strings.TrimPrefix(input, "#")
-		if st.fromStash || m.state != stateShowDocument || m.pager.renderedPath == "" && m.pager.currentDocument.localPath == "" {
+		if m.state != stateShowDocument || m.pager.renderedPath == "" && m.pager.currentDocument.localPath == "" {
 			return reject("#anchor needs an open document")
 		}
 		if slug == "" {
@@ -404,9 +528,8 @@ func (m *model) submitOpenDialog() tea.Cmd {
 		if !m.common.cfg.webAllowed() {
 			return reject("web fetching is disabled in shell mode")
 		}
-		fromStash := st.fromStash
 		m.openDlg = nil
-		m.pendingOpen = &pendingOpen{input: rawURL, fromStash: fromStash}
+		m.pendingOpen = &pendingOpen{input: rawURL}
 		cmd, _ := m.pager.followWebLink(rawURL)
 		return cmd
 	}
@@ -446,9 +569,8 @@ func (m *model) submitOpenDialog() tea.Cmd {
 	case !utils.IsMarkdownFile(target) && !isHTMLPath(target):
 		return reject("not a Markdown or HTML file: %s", input)
 	}
-	fromStash := st.fromStash
 	m.openDlg = nil
-	m.pendingOpen = &pendingOpen{input: input, fromStash: fromStash}
+	m.pendingOpen = &pendingOpen{input: input}
 	return m.pager.openFileCmd(target,
 		stripAbsolutePath(target, m.common.cwd))
 }
@@ -692,40 +814,42 @@ func (c *commonModel) recordOpenHistory(entry string) {
 	persistOpenHistory(c.cfg, hist)
 }
 
-// openDialogModal renders the dialog in the v2.4.5 design:
-// title OPEN centred in CAPS in the top border, the input
-// with its cursor in the frame, the rejection reason if
-// any, the autocomplete dropdown under the input, and
-// OPEN/CANCEL buttons — no help text. The dropdown area is
-// a fixed openCandidateRows tall (blank filler under the
-// suggestions): a box that grows and shrinks as the reader
-// types leaves stale rows under the renderer's
-// scroll-region optimisation, as the v2.4.1 search dropdown
-// showed. The highlighted row — reverse video — is the
-// selected suggestion, or the first, Tab's target, when
-// none is selected.
+// openDialogModal renders the dialog: title OPEN centred
+// in CAPS in the top border, the input pill (reverse
+// while focused, plain with the buttons focused, ghost
+// dimmed after the cursor), the inline rejection reason,
+// the autocomplete dropdown under the input with the
+// highlighted entry reversed, and OPEN/CANCEL buttons —
+// the default button reversed only while it is focused
+// or clearly the default (R13): with the input focused
+// OPEN is the Enter default and shows reversed; tabbing
+// to the buttons moves the reverse with focus. The
+// dropdown area is a fixed openCandidateRows tall when
+// suggestions show and not dismissed.
 func (m model) openDialogModal() []string {
 	st := m.openDlg
+	if st.confirm.active {
+		return st.confirm.modal(m.common.width)
+	}
 	const title = "OPEN"
-	sugg := openSuggestions(m.common.cfg, st.baseDir,
-		st.input.Value(), m.common.openHistory)
-	// Fixed dialog width (v2.6.0): the input sits in a pill
-	// box and scrolls horizontally; neither it nor the
-	// dialog expands with the string length.
+	var sugg []string
+	if !st.dismissed {
+		sugg = openSuggestions(m.common.cfg, st.baseDir,
+			st.baseValue(), m.common.openHistory)
+	}
 	inner := modalInnerWidth(m.common.width, 56, title)
-	body := inputPillRows(&st.input, inner)
+	body := inputPillRowsFE(&st.input, &st.fe, inner, !st.buttonsFocused)
 	if st.err != "" {
-		body = append(body, modalRow(fitModalText(st.err, inner)))
+		body = append(body, modalRow("⚠ "+fitModalText(st.err, max(inner-2, 1))))
 	}
 	if len(sugg) > 0 {
-		highlight := max(st.sel, 0)
 		for i := 0; i < openCandidateRows; i++ {
 			if i >= len(sugg) {
 				body = append(body, modalRow(""))
 				continue
 			}
 			text := fitModalText(sugg[i], max(inner-2, 1))
-			if i == highlight && !st.buttonsFocused {
+			if i == st.sel && !st.buttonsFocused {
 				pad := inner - 2 - runewidth.StringWidth(text)
 				body = append(body, modalRow(revVideoOn+"› "+text+
 					strings.Repeat(" ", max(pad, 0))+revVideoOff))
@@ -734,20 +858,30 @@ func (m model) openDialogModal() []string {
 			}
 		}
 	}
-	return modalBox(inner, title, body, openButtons, st.button)
+	focused := st.button
+	if !st.buttonsFocused {
+		focused = 0 // OPEN is the Enter default
+	}
+	return modalBox(inner, title, body, openButtons, focused)
 }
 
 // openDialogClick handles a mouse click while the dialog
-// shows (v2.4.5): a button click activates it, a dropdown
-// suggestion click completes to it (v2.4.2), an input-row
-// click refocuses the input. It returns the command to run
-// and whether a repaint is needed (the box may shrink).
-// The geometry mirrors overlayModal's centring of
-// openDialogModal's box: top border, blank, the input pill
-// box (three rows), optional error row, then the dropdown
-// rows.
+// shows: a button click activates it, a suggestion click
+// opens it (a directory fills and keeps suggesting), an
+// input click focuses, places the cursor, and arms a
+// drag selection (double-click word, triple-click line;
+// release copies nothing, R22). Drag motion in the Open
+// field needs root mouse routing to reach here; the
+// press geometry is armed regardless.
 func (m *model) openDialogClick(x, y int) (tea.Cmd, bool) {
 	st := m.openDlg
+	if st.confirm.active {
+		if st.confirm.click(m.common.width, m.common.height, x, y) == "discard" {
+			m.openDlg = nil
+			return tea.ClearScreen, true
+		}
+		return nil, false
+	}
 	box := m.openDialogModal()
 	if i := dialogButtonAt(box, m.common.width, m.common.height, x, y); i >= 0 {
 		st.button = i
@@ -755,12 +889,20 @@ func (m *model) openDialogClick(x, y int) (tea.Cmd, bool) {
 	}
 	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
 	boxW := ansi.PrintableRuneWidth(box[0])
-	if y >= boxY+2 && y <= boxY+4 && x > boxX && x < boxX+boxW {
+	inner := boxW - 4
+	if y == boxY+3 && x > boxX && x < boxX+boxW {
 		st.focusInput()
+		st.restoreTyped()
+		x0 := boxX + 4 // frame, padding, pill border, space
+		cur := armFieldDrag(&st.fe, st.input.Value(), 0, y, x0, max(inner-4, 1), x, y)
+		st.input.SetCursor(cur)
+		return nil, false
+	}
+	if st.dismissed {
 		return nil, false
 	}
 	sugg := openSuggestions(m.common.cfg, st.baseDir,
-		st.input.Value(), m.common.openHistory)
+		st.baseValue(), m.common.openHistory)
 	if len(sugg) == 0 {
 		return nil, false
 	}
@@ -774,6 +916,10 @@ func (m *model) openDialogClick(x, y int) (tea.Cmd, bool) {
 		return nil, false
 	}
 	st.focusInput()
+	entry := sugg[idx]
 	st.completeTo(m.common, idx)
-	return nil, true
+	if strings.HasSuffix(entry, "/") {
+		return nil, true
+	}
+	return m.submitOpenDialog(), true
 }

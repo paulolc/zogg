@@ -101,8 +101,9 @@ func TestExploreShortcutAndNoEditor(t *testing.T) {
 		t.Error("E opened EXPLORE; it is expand-all-folds")
 	}
 	// Help names e as explore, never edit.
-	help := plainOf(m.helpView())
-	if !strings.Contains(help, "e       explore panel") ||
+	m.openHelp()
+	help := plainOf(strings.Join(m.helpBox(), "\n"))
+	if !strings.Contains(help, "panels / docnote") ||
 		strings.Contains(help, "edit this document") {
 		t.Errorf("help still offers editor:\n%s", help)
 	}
@@ -166,9 +167,6 @@ func TestStartupExploreEmptyBody(t *testing.T) {
 	}
 	if !found {
 		t.Error("a.md not in EXPLORE rows after startup")
-	}
-	if m.state == stateShowStash {
-		t.Error("startup reached the disabled listing")
 	}
 	// The first WindowSizeMsg must not collapse EXPLORE
 	// via the TOC space rule (v2.12.1 PTY finding).

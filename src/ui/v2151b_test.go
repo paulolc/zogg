@@ -204,16 +204,20 @@ func TestBookmarkDialogFieldClick2151(t *testing.T) {
 	if m.bookmarkDlg == nil {
 		t.Fatal("dialog did not open")
 	}
+	m.bookmarkDlg.second.SetValue("Study")
 	box := m.bookmarkModal()
 	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
-	// Click the folder pill: focus + pick next folder.
-	folderBefore := m.bookmarkDlg.second.Value()
+	// R19: click the folder pill focuses it and places
+	// the cursor; it never cycles the value.
 	m.bookmarkDialogClick(boxX+5, boxY+8)
 	if m.bookmarkDlg.focus != 1 {
 		t.Errorf("folder click focus = %d, want 1", m.bookmarkDlg.focus)
 	}
-	if m.bookmarkDlg.second.Value() == folderBefore {
-		t.Errorf("folder click did not cycle: %q", folderBefore)
+	if got := m.bookmarkDlg.second.Value(); got != "Study" {
+		t.Errorf("folder click changed the value: %q", got)
+	}
+	if pos := m.bookmarkDlg.second.Position(); pos != 1 {
+		t.Errorf("folder click cursor = %d, want 1 (placed by click)", pos)
 	}
 	// Click the title pill: focus only.
 	titleBefore := m.bookmarkDlg.title.Value()
@@ -376,13 +380,18 @@ func TestCopySourceDefault2151(t *testing.T) {
 		t.Errorf("document source = %q", src)
 	}
 	// Help states the swapped forms.
-	help := m.helpView()
-	for _, want := range []string{"copy source contents",
-		"copy source selection", "copy rendered selection",
-		"shift+drag-release copy rendered"} {
+	m.openHelp()
+	help := strings.Join(m.helpBox(), "\n")
+	for _, want := range []string{"copy selection source / rendered"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help missing %q", want)
 		}
+	}
+	// Help is a transient overlay claiming keys (R4):
+	// Esc closes it before c can act again.
+	m, _ = m.update(kEsc)
+	if m.help != nil {
+		t.Fatal("Esc did not close help")
 	}
 	// c works in source view too.
 	m.enterSourceView()

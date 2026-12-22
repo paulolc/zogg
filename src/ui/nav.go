@@ -19,8 +19,10 @@ import (
 // TOC is the document's headings. The tabs themselves
 // are not walkable (v2.9.3): `e` opens EXPLORE at its
 // last-used section, `B` at BOOKMARKS, `h` at HISTORY,
-// `t` TOC, Tab cycles the two tabs ([ ] alias), and a
-// click on a tab switches. BACK/FORWARD buttons stand
+// `t` TOC — each opens and focuses, same key while
+// focused collapses (R10); Tab cycles focus regions,
+// [ ] switch tabs while the navbar is focused (R12),
+// and a click on a tab switches. BACK/FORWARD buttons stand
 // on the breadcrumb line at the top-left edge (v2.12.2),
 // walkable. Walk order left-to-right: BACK/FORWARD <->
 // panel entries <-> document body.
@@ -29,7 +31,6 @@ type navTabKind int
 
 const (
 	navTabContents navTabKind = iota
-	navTabHistory
 	navTabExplore
 )
 
@@ -38,7 +39,6 @@ type navFocusKind int
 const (
 	navFocusBody navFocusKind = iota
 	navFocusContents
-	navFocusHistory
 	navFocusBack
 	navFocusForward
 	navFocusExplore
@@ -244,11 +244,6 @@ func (m *pagerModel) cycleNavTab(dir int) tea.Cmd {
 	return nil
 }
 
-// toggleNavTab kept for callers/tests: forward cycle.
-func (m *pagerModel) toggleNavTab() tea.Cmd {
-	return m.cycleNavTab(1)
-}
-
 func (m *pagerModel) clampNavOffset() {
 	if m.navTab == navTabExplore {
 		m.clampExploreOffset()
@@ -383,6 +378,24 @@ func (m *pagerModel) pageNavSelection(dir int) {
 	}
 }
 
+// pageNavSelectionHalf is Ctrl+D/U in the TOC (R8).
+func (m *pagerModel) pageNavSelectionHalf(dir int) {
+	n := m.navEntryCount()
+	if n == 0 {
+		return
+	}
+	if m.tocSel < 0 {
+		m.tocSel = 0
+	}
+	m.tocSel += dir * max(m.tocVisibleRows()/2, 1)
+	m.tocSel = min(max(m.tocSel, 0), n-1)
+	m.tocFree = false
+	m.clampNavOffset()
+	if m.navTab == navTabContents {
+		m.syncTocPanel()
+	}
+}
+
 // followNavSelection is Enter in the navbar.
 func (m *pagerModel) followNavSelection() (tea.Cmd, bool) {
 	switch m.navFocus {
@@ -463,13 +476,17 @@ const (
 // 1 labels, 2 junction/panel top border) at panel width
 // pw, exactly pw cells: EXPLORE | TOC box tabs
 // sharing walls, the showing tab open into the panel.
-// Labels: showing full white bold, others dim, shortcut
-// letter underlined (e/t, lowercase).
+// Labels: showing full white (bold while the navbar has
+// focus, R13), others dim, shortcut letter underlined.
 func (m pagerModel) navTabBoxRow(row, pw int) string {
 	label := func(text string, kind navTabKind) string {
 		under := "\x1b[4m" + text[:1] + "\x1b[24m" + text[1:]
-		if m.navTab == kind {
+		if m.navTab == kind && m.navFocus != navFocusBody &&
+			m.navFocus != navFocusBack && m.navFocus != navFocusForward {
 			return "\x1b[1;38;2;255;255;255m" + under + tocStyleOff
+		}
+		if m.navTab == kind {
+			return "\x1b[38;2;255;255;255m" + under + tocStyleOff
 		}
 		return "\x1b[2m" + under + tocStyleOff
 	}
@@ -741,7 +758,7 @@ func (m pagerModel) navButtonText(label string, focus navFocusKind) string {
 	if m.navFocus == focus {
 		return "\x1b[1;7m" + under + "\x1b[22;27m"
 	}
-	return "\x1b[2;7m" + under + "\x1b[22;27m"
+	return "\x1b[2m" + under + "\x1b[22m" // remembered, never inverse (R13)
 }
 
 // navButtonsText renders the shown buttons as one string,
@@ -905,5 +922,93 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 		return tocHoverStyleOn + plain + tocStyleOff
 	default:
 		return plain
+	}
+}
+
+// cycleFocusRegion is Tab/Shift+Tab (R12): focus moves
+// between regions BACK/FORWARD -> navbar -> body -> docnote
+// editor, wrapping, skipping closed panels. Tab never
+// switches the navbar tab.
+func (m *pagerModel) cycleFocusRegion(dir int) tea.Cmd {
+	type region int
+	const (
+		regBackForward region = iota
+		regNavbar
+		regBody
+		regEditor
+	)
+	var regions []region
+	if m.backAvailable() || m.forwardAvailable() {
+		regions = append(regions, regBackForward)
+	}
+	if m.tocOpen() {
+		regions = append(regions, regNavbar)
+	}
+	regions = append(regions, regBody)
+	if m.notes.sidebar.open {
+		regions = append(regions, regEditor)
+	}
+	cur := regBody
+	switch {
+	case m.notesFocused():
+		cur = regEditor
+	case m.navFocus == navFocusBack || m.navFocus == navFocusForward:
+		cur = regBackForward
+	case m.navFocus != navFocusBody:
+		cur = regNavbar
+	}
+	idx := 0
+	for i, r := range regions {
+		if r == cur {
+			idx = i
+		}
+	}
+	next := regions[(idx+dir+len(regions))%len(regions)]
+	// Leave editor focus unless heading there.
+	if cur == regEditor && next != regEditor {
+		m.notes.sidebar.focused = false
+		m.notes.editor.Blur()
+	}
+	switch next {
+	case regBackForward:
+		if m.backAvailable() {
+			m.navFocus = navFocusBack
+		} else {
+			m.navFocus = navFocusForward
+		}
+	case regNavbar:
+		if m.navTab == navTabExplore {
+			m.navFocus = navFocusExplore
+		} else {
+			m.navFocus = navFocusContents
+			if m.tocSel < 0 {
+				if idx := m.tocCursorEntry(); idx >= 0 {
+					m.tocSel = idx
+				} else if len(m.toc) > 0 {
+					m.tocSel = 0
+				}
+			}
+		}
+	case regBody:
+		m.focusBody()
+	case regEditor:
+		m.notes.sidebar.focused = true
+		m.notes.editor.Focus()
+		m.navFocus = navFocusBody
+	}
+	return nil
+}
+
+// focusNavbar moves keyboard focus into the showing navbar
+// tab (blank/rule panel click, R26).
+func (m *pagerModel) focusNavbar() {
+	m.notes.sidebar.focused = false
+	if m.navTab == navTabExplore {
+		m.navFocus = navFocusExplore
+	} else {
+		m.navFocus = navFocusContents
+		if m.tocSel < 0 && len(m.toc) > 0 {
+			m.tocSel = 0
+		}
 	}
 }

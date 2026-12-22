@@ -122,9 +122,19 @@ type notesPanel struct {
 	vimG        bool
 	promptKind  notesPromptKind
 	promptInput string
-	promptFind  string
-	lastFind    string
-	editorMsg   string
+	// promptCursor/promptFE are the prompt's shared
+	// field-editor state (R21).
+	promptCursor int
+	promptFE     fieldEdit
+	promptFind   string
+	// dragSel/dragAnchor: a drag selection owned by
+	// the editor press, clipped to the panel (R26);
+	// editorClicks counts double/triple clicks (R22).
+	dragSel      bool
+	dragAnchor   int
+	editorClicks fieldEdit
+	lastFind     string
+	editorMsg    string
 
 	// declined remembers reattach offers refused this
 	// session, keyed by orphan source + new identity.
@@ -136,6 +146,10 @@ type notesPanel struct {
 	loading       bool
 	conflict      *joplinConflictState
 	conflictFocus int
+	// conflictDeferred holds a conflict Esc deferred
+	// (R24): outbox and remote preserved; the dialog
+	// returns on the next save attempt.
+	conflictDeferred *joplinConflictState
 
 	// Info panel (v2.13.1): generated, non-editable,
 	// collapsed by default; infoSelected is the cursor
@@ -451,6 +465,13 @@ func (m *pagerModel) syncNotesForDocument() tea.Cmd {
 // an empty note; a never-typed note creates no file).
 func (m *pagerModel) flushNotes() tea.Cmd {
 	np := &m.notes
+	if np.conflictDeferred != nil && np.backend == "joplin" {
+		// R24: a deferred conflict returns on next save.
+		np.conflict = np.conflictDeferred
+		np.conflictDeferred = nil
+		np.conflictFocus = 2
+		return nil
+	}
 	if !np.dirty || np.doc == nil {
 		return nil
 	}
@@ -628,7 +649,16 @@ func (m *pagerModel) openNotesIndex() tea.Cmd {
 // newlines kept (a notepad, not a single-line input),
 // replacing any selection as one undo step.
 func (m *pagerModel) notesPaste(msg tea.PasteMsg) tea.Cmd {
-	if m.notesVimKeys() && m.notes.vimMode != vimInsert {
+	np := &m.notes
+	if np.promptKind != notesPromptNone {
+		// Paste into the prompt, never the buffer
+		// behind it (R23).
+		v, c := np.promptFE.pasteText(np.promptInput,
+			np.promptCursor, msg.Content)
+		np.promptInput, np.promptCursor = v, c
+		return nil
+	}
+	if m.notesVimKeys() && np.vimMode != vimInsert {
 		return nil
 	}
 	return m.notesInsertText(msg.Content, false)
@@ -650,9 +680,6 @@ func (np *notesPanel) syncEditorSize(m *pagerModel) {
 // full width of its row; the strip never paints over it.
 func (m pagerModel) notesPanelHeight() int {
 	h := m.panelHeight()
-	if m.showHelp {
-		h -= pagerHelpHeight + statusBarHeight
-	}
 	return max(h, 0)
 }
 
@@ -896,17 +923,25 @@ func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 // filename, save state, changed flag, and Vim mode.
 func (m pagerModel) notesStatusText() string {
 	np := m.notes
-	switch np.promptKind {
-	case notesPromptFind:
-		return "Find: " + np.promptInput
-	case notesPromptReplaceFind:
-		return "Replace find: " + np.promptInput
-	case notesPromptReplaceWith:
-		return "Replace with: " + np.promptInput
-	case notesPromptGoto:
-		return "Go to line: " + np.promptInput
-	case notesPromptVimSearch:
-		return "/" + np.promptInput
+	if np.promptKind != notesPromptNone {
+		label := map[notesPromptKind]string{
+			notesPromptFind:        "Find: ",
+			notesPromptReplaceFind: "Replace find: ",
+			notesPromptReplaceWith: "Replace with: ",
+			notesPromptGoto:        "Go to line: ",
+			notesPromptVimSearch:   "/",
+		}[np.promptKind]
+		runes := []rune(np.promptInput)
+		cur := clampOffset(np.promptCursor, len(runes))
+		if np.promptFE.sel {
+			a, b := np.promptFE.selRange(cur)
+			a = clampOffset(a, len(runes))
+			b = clampOffset(b, len(runes))
+			return label + string(runes[:a]) + revVideoOn +
+				string(runes[a:b]) + revVideoOff +
+				string(runes[b:]) + "▌"
+		}
+		return label + string(runes[:cur]) + "▌" + string(runes[cur:])
 	}
 	if np.editorMsg != "" {
 		return np.editorMsg
@@ -1069,8 +1104,47 @@ func (m *pagerModel) notesMouseClick(x, y int) (tea.Cmd, bool) {
 	}
 	_ = m.focusNotesEditor()
 	m.notesClickPlaceCursor(x-x0-2, y-y0-1)
+	// Double-click word, triple-click paragraph,
+	// neither copying (R22); the press arms a drag
+	// selection owned by the editor (R26).
+	switch np.editorClicks.clickCountAt(x, y) {
+	case 2:
+		a, b := wordRangeAt(np.editorRunes(), np.cursor)
+		np.selAnchor, np.cursor = a, b
+		np.selActive = a != b
+	case 3:
+		a, b := paragraphRangeAt(np.editor.Value(), np.cursor)
+		np.selAnchor, np.cursor = a, b
+		np.selActive = a != b
+	}
+	np.dragSel = true
+	np.dragAnchor = np.selAnchor
+	if !np.selActive {
+		np.dragAnchor = np.cursor
+	}
 	m.clearRefHighlightIfDeselected()
 	return nil, true
+}
+
+// notesDragMotion extends an editor-owned drag,
+// clipped to the panel rect (R26): the selection can
+// never spill into the body, and a body drag never
+// touches it.
+func (m *pagerModel) notesDragMotion(x, y int) {
+	np := &m.notes
+	x0, y0, w, h := m.notesPanelRect()
+	x = min(max(x, x0+2), x0+max(w-3, 2))
+	y = min(max(y, y0+1), y0+max(h-2, 1))
+	off, info := np.offsetAtRowCol(m,
+		np.scroll+max(y-y0-1, 0), max(x-x0-2, 0))
+	if info {
+		return
+	}
+	np.infoSelected = false
+	np.selAnchor = np.dragAnchor
+	np.cursor = snapAtomCursor(np.editor.Value(), off, -1)
+	np.selActive = np.dragAnchor != np.cursor
+	np.ensureCursorVisible(m)
 }
 
 // notesMouseMotion handles the resize drag.
@@ -1091,6 +1165,12 @@ func (m *pagerModel) notesMouseMotion(x, y int) bool {
 // resize drag (persist + reflow).
 func (m *pagerModel) notesMouseRelease(x, y int) (tea.Cmd, bool) {
 	np := &m.notes
+	if np.dragSel {
+		// Release ends the drag and copies nothing
+		// (R22); the selection persists.
+		np.dragSel = false
+		return nil, true
+	}
 	if np.pressStrip {
 		np.pressStrip = false
 		if x >= m.common.width-notesStripWidth {

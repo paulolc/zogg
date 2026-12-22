@@ -274,28 +274,38 @@ func TestTocToggleAndResizeOverride(t *testing.T) {
 		return m
 	}
 
-	// Roomy: open by default; `t` closes it and the manual
-	// choice survives a resize re-render.
+	// Roomy: open by default, body focused. R10: `t`
+	// focuses the open panel; `t` again while focused
+	// collapses it, and the manual choice survives a
+	// resize re-render.
 	m := renderTocPager(t, tocBody, 300, 24)
 	m, _ = m.update(key('t'))
+	if !m.tocOpen() || m.navFocus != navFocusContents {
+		t.Fatalf("t on open panel: open=%v focus=%v, want open+TOC",
+			m.tocOpen(), m.navFocus)
+	}
+	m, _ = m.update(key('t'))
 	if m.tocOpen() {
-		t.Fatal("t did not close the roomy panel")
+		t.Fatal("t while focused did not close the roomy panel")
+	}
+	if m.navFocus != navFocusBody {
+		t.Errorf("collapse focus = %v, want body", m.navFocus)
 	}
 	m = resize(m, 320, 24)
 	if m.tocOpen() {
 		t.Error("a resize overrode the manual close")
 	}
 	m, _ = m.update(key('t'))
-	if !m.tocOpen() {
-		t.Error("t did not reopen the panel")
+	if !m.tocOpen() || m.navFocus != navFocusContents {
+		t.Error("t did not reopen and focus the panel")
 	}
 
-	// Narrow: collapsed by default; `t` opens the overlay and
-	// the choice survives a resize too.
+	// Narrow: collapsed by default; `t` opens and focuses
+	// the overlay and the choice survives a resize too.
 	n := renderTocPager(t, tocBody, 100, 24)
 	n, _ = n.update(key('t'))
-	if !n.tocOpen() || !n.tocOverlay() {
-		t.Fatal("t did not open the overlay on a narrow terminal")
+	if !n.tocOpen() || !n.tocOverlay() || n.navFocus != navFocusContents {
+		t.Fatal("t did not open+focus the overlay on a narrow terminal")
 	}
 	n = resize(n, 110, 24)
 	if !n.tocOpen() {
@@ -306,7 +316,13 @@ func TestTocToggleAndResizeOverride(t *testing.T) {
 func TestTocTextLayoutIdenticalOpenOrClosed(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
 	open := strings.Split(plainOf(m.View()), "\n")
+	// R10: first `t` focuses the open panel, second
+	// collapses it back to body focus for the comparison.
 	m, _ = m.update(key('t'))
+	m, _ = m.update(key('t'))
+	if m.tocOpen() {
+		t.Fatal("t while focused did not collapse the panel")
+	}
 	closed := strings.Split(plainOf(m.View()), "\n")
 	if len(open) != len(closed) {
 		t.Fatalf("line counts differ: %d vs %d", len(open), len(closed))
@@ -314,8 +330,15 @@ func TestTocTextLayoutIdenticalOpenOrClosed(t *testing.T) {
 	// Past the margin (the panel's width), the text is laid out
 	// identically whether the panel is open or collapsed.
 	// (Compared by runes: the strip's marker is a multi-byte
-	// rune of one cell.)
-	for i := range open {
+	// rune of one cell.) The status bar (last line) is
+	// excluded: its owner/Esc hint legitimately differs
+	// (R25) and shifts the note.
+	if !strings.Contains(open[len(open)-1], "Esc collapse navbar") ||
+		!strings.Contains(closed[len(closed)-1], "Esc exit dialog") {
+		t.Errorf("status hints: open %q closed %q",
+			open[len(open)-1], closed[len(closed)-1])
+	}
+	for i := range open[:len(open)-1] {
 		ro, rc := []rune(open[i]), []rune(closed[i])
 		if len(ro) < 50 || len(rc) < 50 {
 			continue
@@ -476,16 +499,20 @@ func TestTocOverlayCollapseTriggers(t *testing.T) {
 		t.Error("Esc moved in history instead of only collapsing the panel")
 	}
 
-	// A click on the text dismisses the overlay and is consumed:
-	// nothing is followed.
+	// R26: a click on the text acts on the body — focus
+	// moves there, the overlay stays open, nothing is
+	// followed on plain text.
 	m = open(m)
 	histBefore := len(m.hist)
 	m = click(m, 60, 3)
-	if m.tocOpen() {
-		t.Error("a text click did not collapse the overlay")
+	if !m.tocOpen() || !m.tocOverlay() {
+		t.Error("a text click collapsed the overlay")
+	}
+	if m.navFocus != navFocusBody {
+		t.Errorf("text click focus = %v, want body", m.navFocus)
 	}
 	if len(m.hist) != histBefore || m.viewport.YOffset() != 0 {
-		t.Error("the dismissing click had an effect beyond collapsing")
+		t.Error("the plain-text click followed or scrolled")
 	}
 
 	// Following an entry collapses the overlay.
@@ -498,20 +525,27 @@ func TestTocOverlayCollapseTriggers(t *testing.T) {
 		t.Errorf("after the entry click, top line = %d, want Alpha's line %d", got, m.toc[1].line)
 	}
 
-	// The walk leaving the panel collapses the overlay.
+	// The walk leaving the panel collapses the overlay:
+	// body link selected, `t` focuses the TOC (R10),
+	// Right returns to the body with the link restored
+	// (R13/R14).
 	m = renderTocPager(t, tocBody, 100, 10)
-	m = open(m)
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyDown})
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyLeft})
-	if m.tocSel < 0 {
-		t.Fatal("the walk did not enter the overlay panel")
+	link := m.selIdx
+	if link < 0 {
+		t.Fatal("down selected no text link")
+	}
+	m = open(m)
+	if m.tocSel < 0 || m.navFocus != navFocusContents {
+		t.Fatal("t did not focus the overlay panel")
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyRight})
 	if m.tocOpen() {
 		t.Error("the walk leaving the panel did not collapse the overlay")
 	}
-	if m.tocSel != -1 || m.selIdx < 0 {
-		t.Errorf("after leaving: tocSel=%d selIdx=%d, want the walk back in the text", m.tocSel, m.selIdx)
+	if m.tocSel != -1 || m.selIdx != link || m.navFocus != navFocusBody {
+		t.Errorf("after leaving: tocSel=%d selIdx=%d focus=%v, want link %d in body",
+			m.tocSel, m.selIdx, m.navFocus, link)
 	}
 
 	// Scrolling does NOT collapse the overlay.
@@ -567,7 +601,7 @@ func TestTocPanelIndependentScrolling(t *testing.T) {
 
 	// The wheel over the panel scrolls the panel alone.
 	yoff := m.viewport.YOffset()
-	m, _ = m.update(tea.MouseWheelMsg{X: 10, Y: 0, Button: tea.MouseWheelDown})
+	m, _ = m.update(tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown})
 	if m.tocOffset != 3 {
 		t.Errorf("wheel over the panel: offset = %d, want 3", m.tocOffset)
 	}

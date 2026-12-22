@@ -712,7 +712,7 @@ func TestExitLocation(t *testing.T) {
 	// The listing prints the browsed directory; the switch
 	// off prints nothing; the paintModel wrapper unwraps.
 	common := &commonModel{cfg: Config{PrintLocationOnExit: true}, cwd: dir}
-	model := model{common: common, state: stateShowStash}
+	model := model{common: common}
 	if got := FinalLocation(model); got != dir {
 		t.Errorf("listing exit location = %q, want %q", got, dir)
 	}

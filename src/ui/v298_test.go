@@ -88,7 +88,7 @@ func TestHistoryAppendExplicitStart(t *testing.T) {
 	writeState(t, state, stops, 1)
 	m = newModel(Config{Path: filepath.Join(dir, "d.md"), StateFile: state,
 		SessionPersistence: "memory",
-		GlamourEnabled: true, GlamourStyle: "dark", GlamourMaxWidth: 80}, "").(model)
+		GlamourEnabled:     true, GlamourStyle: "dark", GlamourMaxWidth: 80}, "").(model)
 	if m.pager.pendingAppend || m.pager.pendingSession != nil {
 		t.Error("memory mode armed history append")
 	}
@@ -172,8 +172,9 @@ func TestSiteSearchPanelInPage(t *testing.T) {
 	m.siteQueries = map[string]string{"example.com": "last query"}
 	m.applyFolds()
 	plain := plainOf(m.cleanContent)
-	for _, want := range []string{"Site search", "last query",
-		"Enter or click the box to type; 'S' searches anywhere."} {
+	// No hint row in the panel (R20/R25): hints live
+	// in the status bar only.
+	for _, want := range []string{"Site search", "last query"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("panel missing %q:\n%s", want, plain)
 		}

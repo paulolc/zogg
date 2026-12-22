@@ -59,23 +59,42 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 	if m.navFocus != navFocusBody {
 		t.Fatalf("right from history entries: focus=%v, want body", m.navFocus)
 	}
-	// Tab cycles the two tabs (B37): from EXPLORE showing
-	// it lands on TOC, again back on EXPLORE/HISTORY.
+	// R12: Tab cycles focus regions BACK/FORWARD ->
+	// navbar -> body, never switching the navbar tab.
+	// From body it wraps to BACK/FORWARD.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if m.navFocus != navFocusContents || m.navTab != navTabContents {
-		t.Fatalf("tab to TOC: focus=%v tab=%v", m.navFocus, m.navTab)
+	if m.navFocus != navFocusBack || m.navTab != navTabExplore {
+		t.Fatalf("tab from body: focus=%v tab=%v, want BACK/EXPLORE",
+			m.navFocus, m.navTab)
 	}
-	m, _ = m.update(tea.KeyPressMsg{Code: '[', Text: "["})
-	if m.navTab != navTabExplore {
-		t.Error("[ did not switch to EXPLORE")
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.navFocus != navFocusExplore || m.navTab != navTabExplore ||
+		m.explore.section != sectionHistory {
+		t.Fatalf("tab to navbar: focus=%v tab=%v section=%q",
+			m.navFocus, m.navTab, m.explore.section)
 	}
+	// [/] switch the navbar tab only while navbar focused.
 	m, _ = m.update(tea.KeyPressMsg{Code: ']', Text: "]"})
-	if m.navTab != navTabContents {
+	if m.navTab != navTabContents || m.navFocus != navFocusContents {
 		t.Error("] did not switch to TOC")
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: '[', Text: "["})
 	if m.navTab != navTabExplore || m.explore.section != sectionHistory {
-		t.Error("] did not switch back to EXPLORE/HISTORY")
+		t.Error("[ did not switch back to EXPLORE/HISTORY")
+	}
+	// Tab onward to body; [ inert there.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.navFocus != navFocusBody {
+		t.Fatalf("tab to body: focus=%v", m.navFocus)
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: '[', Text: "["})
+	if m.navTab != navTabExplore || m.navFocus != navFocusBody {
+		t.Error("[ in body was not inert")
+	}
+	// Shift+Tab back to the navbar for the entry walk.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if m.navFocus != navFocusExplore {
+		t.Fatalf("shift+tab to navbar: focus=%v", m.navFocus)
 	}
 	// Down/up navigate history entries from the current
 	// stop (newest first: forward, current, oldest).
@@ -134,6 +153,10 @@ func TestSiteSearchDetectionAndDialog(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\nText.\n", 160, 40)
 	m.siteSearch = form
 	m.siteQueries = map[string]string{form.Host: "previous"}
+	// Body status advertises S while it is true (R25).
+	if !strings.Contains(plainOf(m.View()), "S Site search") {
+		t.Error("body status S hint missing")
+	}
 	m, _ = m.update(tea.KeyPressMsg{Code: 'S', Text: "S"})
 	if m.siteSearchDlg == nil {
 		t.Fatal("S did not open site search dialog")
@@ -144,8 +167,17 @@ func TestSiteSearchDetectionAndDialog(t *testing.T) {
 	if !strings.Contains(plainOf(m.View()), "SITE SEARCH") {
 		t.Error("dialog not in view")
 	}
-	if !strings.Contains(plainOf(m.View()), "S - Site search") {
-		t.Error("status hint missing")
+	// In the dialog the status names the owner and true
+	// dialog hints; S/? hints would be false there.
+	view := plainOf(m.View())
+	if !strings.Contains(view, "SITE SEARCH · Esc cancel") ||
+		!strings.Contains(view, "SEARCH") ||
+		!strings.Contains(view, "CANCEL") {
+		t.Errorf("dialog/status missing:\n%s", view)
+	}
+	if strings.Contains(view, "S Site search") ||
+		strings.Contains(view, "? Help") {
+		t.Errorf("false hint in dialog status:\n%s", view)
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.siteSearchDlg != nil {

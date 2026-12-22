@@ -671,10 +671,13 @@ func TestExploreKeysFilterSearchSort(t *testing.T) {
 	if m.explore.sortFiles != "updated" {
 		t.Errorf("sort = %q", m.explore.sortFiles)
 	}
-	// `?` is help everywhere (B37): EXPLORE does not
-	// consume it as a search input.
-	if _, ok := m.exploreKey(tea.KeyPressMsg{Text: "?"}); ok {
-		t.Error("? consumed by EXPLORE; it is help")
+	// R9: `?` is delegated to help and consumed opening
+	// it — never a search input, never falling through.
+	if _, ok := m.exploreKey(tea.KeyPressMsg{Text: "?"}); !ok {
+		t.Error("? not consumed by EXPLORE; it should open help")
+	}
+	if m.help == nil {
+		t.Error("? in EXPLORE did not open help")
 	}
 }
 

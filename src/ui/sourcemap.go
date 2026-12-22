@@ -6,15 +6,13 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/atotto/clipboard"
-	"github.com/muesli/termenv"
 )
 
 // Source copy (design B10; forms swapped v2.15.1):
-// selecting in the rendered view and releasing — or
-// pressing `y` with a selection active — copies the
-// Markdown source the selection came from, by default.
-// Shift-release / `Y` copies the rendered text instead.
+// pressing `y` with a selection active copies the
+// Markdown source the selection came from, by default;
+// `Y` copies the rendered text instead. Selecting
+// itself copies nothing (R22).
 // Gesture and visuals are exactly the ordinary
 // selection's; only the copy form changes, and the
 // status bar confirms `copied N source lines`.
@@ -489,8 +487,7 @@ func (m *pagerModel) copySelectionSource() tea.Cmd {
 	if n == 0 {
 		return m.copySelection()
 	}
-	termenv.Copy(text)
-	_ = clipboard.WriteAll(text)
+	copyText(text) // clipboard + last-copy register (R23)
 	return m.showStatusMessage(pagerStatusMessage{
 		fmt.Sprintf("copied %d source lines", n), false})
 }

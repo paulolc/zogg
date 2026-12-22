@@ -171,10 +171,11 @@ func TestAnnDialogGrammar2151(t *testing.T) {
 	if strings.Contains(plainBox, "REMOVE") {
 		t.Error("create dialog shows REMOVE")
 	}
-	// Tab order: explanation → hyperlink → layer →
-	// scope → buttons → explanation.
+	// Tab order (R18): explanation → hyperlink → layer
+	// → scope → SAVE → CANCEL → explanation.
 	for i, want := range []int{annFocusHyperlink, annFocusLayer,
-		annFocusScope, annFocusButtons, annFocusExplanation} {
+		annFocusScope, annFocusButtons, annFocusButtons,
+		annFocusExplanation} {
 		m = annKey(m, keyTabMsg)
 		if m.annDlg.focus != want {
 			t.Fatalf("tab %d focus = %d, want %d", i, m.annDlg.focus, want)
@@ -399,13 +400,10 @@ func TestAnnTooltipPaging2151(t *testing.T) {
 	if !strings.Contains(plain, "…") || !strings.Contains(plain, "◀ ▶") {
 		t.Errorf("paging chrome missing:\n%s", plain)
 	}
-	// No layer header / marker even while paging; the
-	// single-layer label shows without a dropdown arrow.
-	if strings.Contains(plain, "▼") {
-		t.Errorf("single layer shows dropdown arrow:\n%s", plain)
-	}
-	if !strings.Contains(plain, "Default") {
-		t.Errorf("single-layer label missing while paging:\n%s", plain)
+	// R29: one annotation from one layer — no layer
+	// selector or indicator at all, paging included.
+	if strings.Contains(plain, "▼") || strings.Contains(plain, "Default") {
+		t.Errorf("single layer shows layer chrome while paging:\n%s", plain)
 	}
 	firstLast := plainOf(lay.rows[lay.boxH-2])
 	// Alt+Right pages; overlap: next page starts at the
@@ -528,13 +526,17 @@ func TestAnnTooltipLayersHyperlink2151(t *testing.T) {
 		t.Errorf("edit fields link=%q layer=%q",
 			m.annDlg.hyperlink.Value(), m.annDlg.layer)
 	}
-	// Single layer with hyperlink: label, no arrow.
+	// R29: single layer with hyperlink — ↗ stays, but no
+	// layer selector or indicator.
 	m2 := annTestPager(t, body, []hypAnnotation{gloss},
 		map[string]bool{"Glossary": true})
 	lay2, _ := m2.annTooltip()
 	plain2 := plainOf(strings.Join(lay2.rows, "\n"))
-	if strings.Contains(plain2, "▼") || !strings.Contains(plain2, "Glossary") {
-		t.Errorf("single-layer selector wrong:\n%s", plain2)
+	if strings.Contains(plain2, "▼") || strings.Contains(plain2, "Glossary") {
+		t.Errorf("single-layer layer chrome shown:\n%s", plain2)
+	}
+	if !strings.Contains(plain2, "↗") {
+		t.Errorf("single-layer hyperlink tab missing:\n%s", plain2)
 	}
 }
 

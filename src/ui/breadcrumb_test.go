@@ -484,6 +484,7 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 	}
 	// Walked (also current and hovered): inverse only.
 	s.tocSel = cur
+	s.navFocus = navFocusContents
 	got = s.tocEntryText(erow, w)
 	if !strings.HasPrefix(got, revVideoOn) ||
 		strings.Contains(got, "\x1b[4m") || strings.Contains(got, "\x1b[1m") {

@@ -230,13 +230,15 @@ func (im *docImage) prepareOverlay(termCols, termRows, cellW, cellH int) {
 
 // prepareFull encodes the zoom sixel: fills the screen
 // inside its frame (border + padding, v2.9.2), aspect
-// preserved, upscaling small images (v2.9.1).
+// preserved, upscaling small images (v2.9.1). One row
+// stays for the status bar, which carries the owner/Esc
+// hint — the frame itself carries none (R25).
 func (im *docImage) prepareFull(termCols, termRows, cellW, cellH int) {
 	if im.decoded == nil {
 		return
 	}
 	b := im.decoded.Bounds()
-	pw, ph, rows := fillImageSize(b.Dx(), b.Dy(), max(termCols-4, 10), max(termRows-2, 3), cellW, cellH)
+	pw, ph, rows := fillImageSize(b.Dx(), b.Dy(), max(termCols-4, 10), max(termRows-3, 3), cellW, cellH)
 	if pw == 0 {
 		return
 	}

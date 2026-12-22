@@ -37,7 +37,35 @@ type siteSearchForm struct {
 
 type siteSearchDialog struct {
 	input textinput.Model
+	fe    fieldEdit
 	form  *siteSearchForm
+	// focus: 0 query field, 1 buttons (button 0 SEARCH,
+	// 1 CANCEL). init is the dirty-guard snapshot;
+	// histIdx/saved walk the per-host query history.
+	focus          int
+	button         int
+	err            string
+	init           string
+	histIdx        int
+	saved          string
+	confirm        discardConfirm
+	buttonsFocused bool
+}
+
+var siteSearchButtons = [2]dialogButton{{"SEARCH"}, {"CANCEL"}}
+
+// siteQueryHistory is the per-host remembered queries
+// (R20), most recent first, in memory for the session.
+var siteQueryHistory = map[string][]string{}
+
+func recordSiteQuery(host, query string) {
+	hist := []string{query}
+	for _, q := range siteQueryHistory[host] {
+		if q != query && len(hist) < 20 {
+			hist = append(hist, q)
+		}
+	}
+	siteQueryHistory[host] = hist
 }
 
 // detectSiteSearch finds the page's search form in its
@@ -274,16 +302,12 @@ func (m pagerModel) siteSearchPanelLines(textWidth int) ([]string, int, int, int
 	}
 	text = cellSlice(text, 0, pillW-4)
 	text += strings.Repeat(" ", max(pillW-4-runewidth.StringWidth(text), 0))
-	msg := "Enter or click the box to type; 'S' searches anywhere."
-	msg = cellSlice(msg, 0, inner-2)
-	msg += strings.Repeat(" ", max(inner-2-runewidth.StringWidth(msg), 0))
 	title := "─ Site search "
 	lines := []string{
 		indent + "╭" + title + strings.Repeat("─", max(inner-runewidth.StringWidth(title), 0)) + "╮",
 		indent + "│ ╭" + strings.Repeat("─", pillW-2) + "╮ │",
 		indent + "│ │ " + revVideoOn + text + revVideoOff + " │ │",
 		indent + "│ ╰" + strings.Repeat("─", pillW-2) + "╯ │",
-		indent + "│ " + msg + " │",
 		indent + "╰" + strings.Repeat("─", inner) + "╯",
 		"",
 	}
@@ -301,7 +325,10 @@ func (m pagerModel) siteSearchPanelLines(textWidth int) ([]string, int, int, int
 // display content; the panel lines stay chrome, excluded
 // from search/copy/source exactly as before.
 type sitePanelEditState struct {
-	input textinput.Model
+	input   textinput.Model
+	fe      fieldEdit
+	histIdx int
+	saved   string
 }
 
 // enterSitePanelEdit focuses the panel box, prefilled
@@ -318,46 +345,89 @@ func (m *pagerModel) enterSitePanelEdit() tea.Cmd {
 		ti.CursorEnd()
 	}
 	ti.Focus()
-	m.sitePanelEdit = &sitePanelEditState{input: ti}
+	m.sitePanelEdit = &sitePanelEditState{input: ti, histIdx: -1}
 	return nil
 }
 
 // sitePanelKey claims every key while the panel box is
-// focused (v2.9.9): Enter submits, Esc leaves focus,
-// everything else edits — letters included, so no
-// shortcut fires.
+// focused: Enter submits the same search as the dialog,
+// Esc discards the draft (non-modal prompt, never
+// confirms, R16), Up/Down walk the per-host history,
+// everything else edits through the shared field core
+// (R21) — letters included, so no shortcut fires. An
+// empty query stays editing rather than submitting.
 func (m *pagerModel) sitePanelKey(msg tea.KeyPressMsg) tea.Cmd {
+	st := m.sitePanelEdit
 	switch msg.String() {
 	case "esc":
 		m.sitePanelEdit = nil
 		return nil
 	case "enter":
-		query := strings.TrimSpace(m.sitePanelEdit.input.Value())
+		query := strings.TrimSpace(st.input.Value())
 		form := m.siteSearch
-		m.sitePanelEdit = nil
 		if query == "" || form == nil {
 			return nil
 		}
+		m.sitePanelEdit = nil
 		if m.siteQueries == nil {
 			m.siteQueries = map[string]string{}
 		}
 		m.siteQueries[form.Host] = query
+		recordSiteQuery(form.Host, query)
 		cmd, _ := m.followWebLink(form.searchURL(query))
 		return cmd
+	case "up", "down":
+		if m.siteSearch != nil {
+			siteHistoryWalk(&st.input, &st.fe,
+				siteQueryHistory[m.siteSearch.Host],
+				&st.histIdx, &st.saved, msg.String() == "up")
+		}
+		return nil
 	}
-	var cmd tea.Cmd
-	m.sitePanelEdit.input, cmd = m.sitePanelEdit.input.Update(msg)
-	return cmd
+	before := st.input.Value()
+	st.fe.keyInput(&st.input, msg)
+	if st.input.Value() != before {
+		st.histIdx = -1
+	}
+	return nil
+}
+
+// siteHistoryWalk walks remembered queries: Up older,
+// Down newer, past the newest restoring the typed text.
+func siteHistoryWalk(ti *textinput.Model, fe *fieldEdit,
+	history []string, histIdx *int, saved *string, up bool) {
+	if len(history) == 0 {
+		return
+	}
+	if up {
+		if *histIdx < 0 {
+			*saved = ti.Value()
+			*histIdx = 0
+		} else if *histIdx < len(history)-1 {
+			*histIdx++
+		}
+	} else {
+		if *histIdx < 0 {
+			return
+		}
+		*histIdx--
+	}
+	fe.ghost = ""
+	if *histIdx < 0 {
+		fe.setInputValue(ti, *saved, false)
+	} else {
+		fe.setInputValue(ti, history[*histIdx], false)
+	}
 }
 
 func (m *pagerModel) sitePanelPaste(msg tea.PasteMsg) tea.Cmd {
 	if m.sitePanelEdit == nil {
 		return nil
 	}
-	var cmd tea.Cmd
-	m.sitePanelEdit.input, cmd = m.sitePanelEdit.input.Update(
-		tea.PasteMsg{Content: sanitizePaste(msg.Content)})
-	return cmd
+	st := m.sitePanelEdit
+	st.fe.pasteInput(&st.input, msg.Content)
+	st.histIdx = -1
+	return nil
 }
 
 // sitePanelStop returns the panel box's walk stop, or nil.
@@ -418,13 +488,31 @@ func (m pagerModel) paintSitePanelEdit(content string) string {
 		return content
 	}
 	plain := cellSlice(field, clipL, clipR)
+	// Rune index at each value cell, for selection
+	// marking (R22).
+	fe := &m.sitePanelEdit.fe
+	selA, selB := -1, -1
+	if fe.sel {
+		selA, selB = fe.selRange(pos)
+	}
+	runeAtCell := map[int]int{}
+	cell := 0
+	for i, r := range runes {
+		runeAtCell[cell] = i
+		cell += max(runewidth.RuneWidth(r), 1)
+	}
 	var b strings.Builder
 	col := clipL
 	for _, r := range plain {
 		w := runewidth.RuneWidth(r)
-		if col == cursorX {
+		idx, known := runeAtCell[start+col]
+		switch {
+		case col == cursorX:
 			b.WriteString(string(r)) // cursor: un-reversed
-		} else {
+		case known && fe.sel && idx >= selA && idx < selB:
+			b.WriteString(revVideoOn + "\x1b[1;4m" + string(r) +
+				"\x1b[24;22m" + revVideoOff)
+		default:
 			b.WriteString(revVideoOn + string(r) + revVideoOff)
 		}
 		col += max(w, 1)
@@ -438,7 +526,8 @@ func (m pagerModel) paintSitePanelEdit(content string) string {
 }
 
 // openSiteSearch opens the `S` dialog when the current
-// page has a detected search form.
+// page has a detected search form, prefilled with the
+// site's last query.
 func (m *pagerModel) openSiteSearch() tea.Cmd {
 	if m.siteSearch == nil {
 		return m.showStatusMessage(pagerStatusMessage{
@@ -452,52 +541,234 @@ func (m *pagerModel) openSiteSearch() tea.Cmd {
 		ti.CursorEnd()
 	}
 	ti.Focus()
-	m.siteSearchDlg = &siteSearchDialog{input: ti, form: m.siteSearch}
+	m.siteSearchDlg = &siteSearchDialog{input: ti,
+		form: m.siteSearch, init: ti.Value(), histIdx: -1}
 	return nil
 }
 
-func (m *pagerModel) siteSearchKey(msg tea.KeyPressMsg) tea.Cmd {
-	dlg := m.siteSearchDlg
-	switch msg.String() {
-	case "esc":
-		m.siteSearchDlg = nil
-		return nil
-	case "enter":
-		query := strings.TrimSpace(dlg.input.Value())
-		form := dlg.form
-		m.siteSearchDlg = nil
-		if form.Post {
-			return m.showStatusMessage(pagerStatusMessage{
-				"Site search on " + form.Host + " uses POST; unsupported", true})
-		}
-		if query == "" {
-			return nil
-		}
-		if m.siteQueries == nil {
-			m.siteQueries = map[string]string{}
-		}
-		m.siteQueries[form.Host] = query
-		cmd, _ := m.followWebLink(form.searchURL(query))
-		return cmd
+func (d *siteSearchDialog) setFocus(f int) {
+	d.focus = f
+	d.buttonsFocused = f == 1
+	if f == 0 {
+		d.input.Focus()
+	} else {
+		d.input.Blur()
 	}
-	var cmd tea.Cmd
-	dlg.input, cmd = dlg.input.Update(msg)
+}
+
+// siteSearchCancel is Esc/CANCEL under the dirty guard
+// (R16).
+func (m *pagerModel) siteSearchCancel() tea.Cmd {
+	d := m.siteSearchDlg
+	if d.input.Value() != d.init {
+		d.confirm.open()
+		return nil
+	}
+	m.siteSearchDlg = nil
+	return nil
+}
+
+// siteSearchSubmit validates and searches: an empty
+// query or a POST form stays in the dialog with an
+// inline error and focus on the field (R18/R20), never
+// closing or loading.
+func (m *pagerModel) siteSearchSubmit() tea.Cmd {
+	d := m.siteSearchDlg
+	query := strings.TrimSpace(d.input.Value())
+	if d.form.Post {
+		d.err = "This site's search uses POST; unsupported."
+		d.setFocus(0)
+		return nil
+	}
+	if query == "" {
+		d.err = "enter a search query"
+		d.setFocus(0)
+		return nil
+	}
+	form := d.form
+	m.siteSearchDlg = nil
+	if m.siteQueries == nil {
+		m.siteQueries = map[string]string{}
+	}
+	m.siteQueries[form.Host] = query
+	recordSiteQuery(form.Host, query)
+	cmd, _ := m.followWebLink(form.searchURL(query))
 	return cmd
 }
 
+func (m *pagerModel) siteSearchActivate(i int) tea.Cmd {
+	if i == 1 {
+		return m.siteSearchCancel()
+	}
+	return m.siteSearchSubmit()
+}
+
+// siteSearchKey is a real R18 dialog (R20): Tab ring
+// field -> SEARCH -> CANCEL, Enter searches, Space
+// types in the field and activates buttons, Alt+S/Alt+C
+// from anywhere, plain S/C with buttons focused, Up/Down
+// history in the field (Down past the newest to the
+// buttons), Esc cancels under the dirty guard.
+func (m *pagerModel) siteSearchKey(msg tea.KeyPressMsg) tea.Cmd {
+	d := m.siteSearchDlg
+	if d == nil {
+		return nil
+	}
+	if d.confirm.active {
+		if d.confirm.key(msg) == "discard" {
+			m.siteSearchDlg = nil
+		}
+		return nil
+	}
+	if i := altShortcut(msg, siteSearchButtons[:], d.focus == 0); i >= 0 {
+		return m.siteSearchActivate(i)
+	}
+	if msg.String() == keyEsc {
+		return m.siteSearchCancel()
+	}
+	if msg.String() == "tab" || msg.String() == "shift+tab" {
+		dir := 1
+		if msg.String() == "shift+tab" {
+			dir = -1
+		}
+		pos := d.focus
+		if d.focus == 1 {
+			pos = 1 + d.button
+		}
+		pos = ((pos+dir)%3 + 3) % 3
+		if pos == 0 {
+			d.setFocus(0)
+		} else {
+			d.button = pos - 1
+			d.setFocus(1)
+		}
+		return nil
+	}
+	if d.focus == 1 {
+		switch msg.String() {
+		case "left", "right":
+			d.button = 1 - d.button
+		case "up":
+			d.setFocus(0)
+		case "down":
+			d.setFocus(0)
+		case keyEnter, "space":
+			return m.siteSearchActivate(d.button)
+		default:
+			if i := plainShortcut(msg, siteSearchButtons[:]); i >= 0 {
+				return m.siteSearchActivate(i)
+			}
+			// Ctrl+C inert, no text field focused.
+		}
+		return nil
+	}
+	switch msg.String() {
+	case keyEnter:
+		return m.siteSearchSubmit()
+	case "up":
+		siteHistoryWalk(&d.input, &d.fe,
+			siteQueryHistory[d.form.Host],
+			&d.histIdx, &d.saved, true)
+		return nil
+	case "down":
+		if d.histIdx >= 0 {
+			siteHistoryWalk(&d.input, &d.fe,
+				siteQueryHistory[d.form.Host],
+				&d.histIdx, &d.saved, false)
+		} else {
+			d.button = 0
+			d.setFocus(1)
+		}
+		return nil
+	}
+	before := d.input.Value()
+	d.fe.keyInput(&d.input, msg)
+	if d.input.Value() != before {
+		d.histIdx = -1
+		d.err = ""
+	}
+	return nil
+}
+
+// siteSearchPaste inserts bracketed paste flattened
+// (R23) into the query field — also with the buttons
+// focused, routing to the first text field; inert
+// during the discard confirmation.
+func (m *pagerModel) siteSearchPaste(msg tea.PasteMsg) tea.Cmd {
+	d := m.siteSearchDlg
+	if d == nil || d.confirm.active {
+		return nil
+	}
+	d.fe.pasteInput(&d.input, msg.Content)
+	d.histIdx = -1
+	d.err = ""
+	return nil
+}
+
+// siteSearchClick: SEARCH/CANCEL activate, the query
+// pill focuses placing the cursor and arming a drag
+// (R18/R22). Body rows: host, optional POST note, pill
+// (3), optional error — mirroring siteSearchModal.
+func (m *pagerModel) siteSearchClick(x, y int) tea.Cmd {
+	d := m.siteSearchDlg
+	if d == nil {
+		return nil
+	}
+	if d.confirm.active {
+		if d.confirm.click(m.common.width, m.common.height, x, y) == "discard" {
+			m.siteSearchDlg = nil
+		}
+		return nil
+	}
+	box := m.siteSearchModal()
+	if i := dialogButtonAt(box, m.common.width, m.common.height, x, y); i >= 0 {
+		d.button = i
+		d.setFocus(1)
+		return m.siteSearchActivate(i)
+	}
+	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
+	boxW := 0
+	if len(box) > 0 {
+		boxW = len([]rune(buildPlainMap(box[0]).plain))
+	}
+	inner := boxW - 4
+	pillRow := 1
+	if d.form.Post {
+		pillRow++
+	}
+	row := y - boxY - 2
+	if row >= pillRow && row <= pillRow+2 &&
+		x > boxX && x < boxX+boxW {
+		d.setFocus(0)
+		cur := armFieldDrag(&d.fe, d.input.Value(), 0, y,
+			boxX+4, max(inner-4, 1), x, y)
+		d.input.SetCursor(cur)
+	}
+	return nil
+}
+
 func (m pagerModel) siteSearchModal() []string {
-	dlg := m.siteSearchDlg
+	d := m.siteSearchDlg
+	if d.confirm.active {
+		return d.confirm.modal(m.common.width)
+	}
 	inner := modalInnerWidth(m.common.width, 52, "SITE SEARCH")
-	body := []modalRow{modalRow(dlg.form.Host)}
-	if dlg.form.Post {
+	body := []modalRow{modalRow(d.form.Host)}
+	if d.form.Post {
 		body = append(body,
 			modalRow("This site's search uses POST; unsupported."))
 	}
-	// Pill frame, horizontally scrollable, reverse-video
-	// input area — as the Open dialog (v2.9.4).
-	body = append(body, inputPillRows(&dlg.input, inner)...)
+	body = append(body, inputPillRowsFE(&d.input, &d.fe, inner,
+		d.focus == 0)...)
+	if d.err != "" {
+		body = append(body, modalRow("⚠ "+fitModalText(d.err, max(inner-2, 1))))
+	}
+	focused := d.button
+	if d.focus == 0 {
+		focused = 0 // SEARCH is the Enter default
+	}
 	return modalBox(inner, "SITE SEARCH", body,
-		[2]dialogButton{{"SEARCH"}, {"CANCEL"}}, 0)
+		siteSearchButtons, focused)
 }
 
 // defaultSearchTemplates are the Open-dialog search

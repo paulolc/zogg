@@ -2,17 +2,19 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/atotto/clipboard"
 	runewidth "github.com/mattn/go-runewidth"
-	"github.com/muesli/termenv"
 )
 
 // Text selection (v1.3.0; refined in v1.3.1): a mouse drag over the
 // rendered document selects a range of the rendered text, painted in
-// reverse video, and the release that completes the drag copies it
-// (y re-copies). The selection is anchored in content coordinates —
+// reverse video. Selecting never copies (R22, v2.16.0): the
+// selection persists after release and copy is explicit —
+// Ctrl+C/y for Markdown source, Y for rendered; Shift+drag
+// marks a rendered-form selection (bold underlined reverse).
+// The selection is anchored in content coordinates —
 // a rendered line and a cell column within it, margins included —
 // the same space link fragments use. Painting and copying are
 // confined to each line's text: the margins are never highlighted
@@ -36,6 +38,15 @@ type textSel struct {
 	dragging       bool
 	pressSet       bool
 	pressX, pressY int
+	// rendered marks a Shift+drag selection: the
+	// rendered-copy form, painted distinct (R22).
+	rendered bool
+	// Click counting for double-click word and
+	// triple-click paragraph selection (R22).
+	lastClick time.Time
+	clickX    int
+	clickY    int
+	clicks    int
 }
 
 // ordered returns the selection range with start <= end.
@@ -71,6 +82,9 @@ func (m *pagerModel) screenToContent(x, y int) textPoint {
 // shows (v2.1.1). Any existing selection is superseded.
 // Nothing is followed yet — a press becomes a click (follow) or a
 // drag (select) only when its motion and release are known.
+// A second press on the same cell within 400ms selects the
+// word, a third the paragraph, neither copying (R22); a
+// drag after either extends from the selection.
 func (m *pagerModel) pressAt(x, panelY, textY int) {
 	y := textY
 	// A press the table-of-contents panel claims (design B1)
@@ -80,16 +94,108 @@ func (m *pagerModel) pressAt(x, panelY, textY int) {
 		m.tsel.dragging = false
 		return
 	}
+	// A press on the body moves keyboard focus there and
+	// acts in one gesture (R7/R26), even on plain text
+	// with no link to follow.
+	m.focusBody()
 	had := m.tsel.active
 	m.tsel.pressSet = true
 	m.tsel.pressX, m.tsel.pressY = x, y
 	m.tsel.dragging = false
 	m.tsel.active = false
+	m.tsel.rendered = false
 	m.tsel.anchor = m.screenToContent(x, y)
 	m.tsel.end = m.tsel.anchor
-	if had {
+	now := time.Now()
+	if now.Sub(m.tsel.lastClick) < 400*time.Millisecond &&
+		abs(x-m.tsel.clickX) <= 1 && y == m.tsel.clickY {
+		m.tsel.clicks++
+	} else {
+		m.tsel.clicks = 1
+	}
+	m.tsel.lastClick, m.tsel.clickX, m.tsel.clickY = now, x, y
+	if m.tsel.clicks == 2 || m.tsel.clicks == 3 {
+		if m.selectWordOrParagraph(m.tsel.clicks == 3) {
+			m.tsel.dragging = true
+			m.tsel.active = true
+			if m.selIdx >= 0 {
+				m.selIdx = -1
+			}
+			m.tocSel = -1
+		}
+	} else if m.tsel.clicks > 3 {
+		m.tsel.clicks = 1
+	}
+	if had || m.tsel.active {
 		m.refreshContent()
 	}
+}
+
+// selectWordOrParagraph selects the word at the press
+// anchor, or the whole paragraph (contiguous non-blank
+// rendered lines) when paragraph is set (R22).
+func (m *pagerModel) selectWordOrParagraph(paragraph bool) bool {
+	pt := m.tsel.anchor
+	pl, ok := m.plainLineAt(pt.line)
+	if !ok {
+		return false
+	}
+	if paragraph {
+		first, last := pt.line, pt.line
+		for first > 0 {
+			if s, ok := m.plainLineAt(first - 1); !ok || strings.TrimSpace(s) == "" {
+				break
+			}
+			first--
+		}
+		for {
+			if s, ok := m.plainLineAt(last + 1); !ok || strings.TrimSpace(s) == "" {
+				break
+			}
+			last++
+		}
+		fl, _ := m.plainLineAt(first)
+		ll, _ := m.plainLineAt(last)
+		f0, _, fok := textExtent(fl)
+		_, l1, lok := textExtent(ll)
+		if !fok || !lok {
+			return false
+		}
+		m.tsel.anchor = textPoint{first, f0}
+		m.tsel.end = textPoint{last, l1}
+		return true
+	}
+	// Cell column to rune index, then the word around it.
+	runes := []rune(pl)
+	col, idx := 0, len(runes)
+	for i, r := range runes {
+		w := max(runewidth.RuneWidth(r), 1)
+		if col+w > pt.col {
+			idx = i
+			break
+		}
+		col += w
+	}
+	if idx >= len(runes) {
+		idx = len(runes) - 1
+	}
+	if idx < 0 {
+		return false
+	}
+	a, b := wordRangeAt(runes, idx)
+	if a == b {
+		return false
+	}
+	cellOf := func(n int) int {
+		c := 0
+		for _, r := range runes[:n] {
+			c += max(runewidth.RuneWidth(r), 1)
+		}
+		return c
+	}
+	m.tsel.anchor = textPoint{pt.line, cellOf(a)}
+	m.tsel.end = textPoint{pt.line, cellOf(b) - 1}
+	return true
 }
 
 // dragTo extends the drag to screen cell (x, y). A motion event with
@@ -100,12 +206,31 @@ func (m *pagerModel) pressAt(x, panelY, textY int) {
 // and the drag end follows the edge.
 func (m *pagerModel) dragTo(x, panelY, textY int) {
 	y := textY
+	// A drag that began in the docnote editor is owned
+	// and clipped by it (R26): motion extends the editor
+	// selection and never anchors a body selection.
+	if m.notes.dragSel {
+		m.notesDragMotion(x, y+m.topChromeHeight())
+		return
+	}
 	// Motion during a press the table-of-contents panel claimed
 	// (design B1) is not a text drag.
 	if !m.sourceView && m.tocPress != tocPressNone {
 		return
 	}
 	if !m.tsel.pressSet {
+		// Press-less motion is the terminal's press
+		// report — but only in the region it lands in:
+		// inside the open docnote panel it is an editor
+		// press, never a body anchor (R26).
+		if m.notes.sidebar.open && !m.sourceView {
+			if x0, y0, w, h := m.notesPanelRect(); x >= x0 &&
+				x < x0+w && y+m.topChromeHeight() >= y0 &&
+				y+m.topChromeHeight() < y0+h {
+				m.notesMouseClick(x, y+m.topChromeHeight())
+				return
+			}
+		}
 		m.pressAt(x, panelY, textY)
 		return
 	}
@@ -137,24 +262,21 @@ func (m *pagerModel) dragTo(x, panelY, textY int) {
 	}
 }
 
-// releaseAt completes a press at screen cell (x, y). A drag leaves
-// its selection in place and copies it, as a terminal's
-// copy-on-select does (v1.3.1); a press released on its own cell is
-// a click and follows the link there, as a click did before
-// v1.3.0 — only the timing moved, from press to release. A release
-// on a different cell with no motion events in between completes
-// as a selection spanning the two cells, and likewise copies.
-// shiftHeld chooses the copy form at release (v2.15.1,
-// swapping design B10's forms): a plain release copies
-// the Markdown source, Shift held copies the rendered
-// text with its visual breaks. Gesture and visuals are
-// identical. In source view both forms are the source
-// text as shown, so Shift changes nothing there.
+// releaseAt completes a press at screen cell (x, y). A drag
+// leaves its selection in place and copies nothing (R22):
+// copy is explicit (Ctrl+C/y source, Y rendered). A press
+// released on its own cell is a click and follows the link
+// there. A release on a different cell with no motion
+// events in between completes as a selection spanning the
+// two cells. shiftHeld marks the selection as the
+// rendered-copy form (painted distinct); plain is the
+// source form. In source view both forms are the source
+// text as shown.
 func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, bool) {
 	y := textY
 	// A press the table-of-contents panel claimed completes
 	// there (design B1): the strip expands, an entry follows,
-	// a text click in overlay mode dismisses.
+	// a blank click focuses the panel.
 	if m.tocPress != tocPressNone {
 		return m.tocReleaseAt(x, panelY)
 	}
@@ -166,12 +288,15 @@ func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, b
 	m.tsel.dragging = false
 	switch {
 	case wasDragging:
-		m.tsel.end = m.screenToContent(x, y)
-		m.refreshContent()
-		if shiftHeld && !m.sourceView {
-			return m.copySelection(), true
+		// A double/triple-click selection released on
+		// its press cell keeps its word/paragraph
+		// range; a real drag ends under the pointer.
+		if x != m.tsel.pressX || y != m.tsel.pressY {
+			m.tsel.end = m.screenToContent(x, y)
 		}
-		return m.copySelectionSource(), true
+		m.tsel.rendered = shiftHeld && !m.sourceView
+		m.refreshContent()
+		return nil, true
 	case x == m.tsel.pressX && y == m.tsel.pressY:
 		return m.handleLinkClick(x, y)
 	default:
@@ -181,18 +306,16 @@ func (m *pagerModel) releaseAt(x, panelY, textY int, shiftHeld bool) (tea.Cmd, b
 		}
 		m.tocSel = -1
 		m.tsel.end = m.screenToContent(x, y)
+		m.tsel.rendered = shiftHeld && !m.sourceView
 		m.refreshContent()
-		if shiftHeld && !m.sourceView {
-			return m.copySelection(), true
-		}
-		return m.copySelectionSource(), true
+		return nil, true
 	}
 }
 
 // copySelection copies the selection's rendered text
-// (Shift-release / Y, v2.15.1; in source view, the
-// source text as shown) by OSC 52 and the native
-// system clipboard, confirming in the status bar.
+// (Y; in source view, the source text as shown) by
+// OSC 52 and the native clipboard, recording the
+// last-copy register, confirming in the status bar.
 func (m *pagerModel) copySelection() tea.Cmd {
 	// In source view the selection addresses the
 	// logical source lines exactly (v2.15.1).
@@ -202,10 +325,7 @@ func (m *pagerModel) copySelection() tea.Cmd {
 	} else {
 		text = m.selectedTextExpanded()
 	}
-	// Copy using OSC 52
-	termenv.Copy(text)
-	// Copy using native system clipboard
-	_ = clipboard.WriteAll(text)
+	copyText(text)
 	return m.showStatusMessage(pagerStatusMessage{"Copied selection", false})
 }
 
@@ -217,6 +337,7 @@ func (m *pagerModel) clearTextSelection() {
 	}
 	m.tsel.active = false
 	m.tsel.dragging = false
+	m.tsel.rendered = false
 	m.refreshContent()
 }
 
@@ -321,8 +442,14 @@ func (m pagerModel) paintTextSelection(content string) string {
 			continue
 		}
 		text := cellSlice(pl, x0+m.hoff, x1+m.hoff)
+		style := revVideoOn
+		if m.tsel.rendered {
+			// Rendered-form selection (Shift+drag)
+			// reads distinct from source form (R22).
+			style = revVideoOn + "\x1b[1;4m"
+		}
 		lines[row] = replaceCells(lines[row], x0, x1,
-			revVideoOn+text+revVideoOff)
+			style+text+revVideoOff+"\x1b[24;22m")
 	}
 	return strings.Join(lines, "\n")
 }

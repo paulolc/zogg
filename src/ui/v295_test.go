@@ -26,17 +26,29 @@ func TestCodeBackgroundBottomCorner(t *testing.T) {
 	}
 }
 
-func TestSelectedTabTitleWhite(t *testing.T) {
+// R13: tab emphasis follows focus — showing tab full
+// white, bold only while the navbar owns input.
+func TestShowingTabTitleEmphasisFollowsFocus(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText.\n", 200, 40)
 	m.navTab = navTabExplore
+	m.navFocus = navFocusExplore
 	if row := m.navTabBoxRow(1, 40); !strings.Contains(row,
 		"\x1b[1;38;2;255;255;255m\x1b[4mE\x1b[24mXPLORE") {
-		t.Errorf("EXPLORE label not full white: %q", row)
+		t.Errorf("focused EXPLORE label not bold white: %q", row)
 	}
 	m.navTab = navTabContents
+	m.navFocus = navFocusContents
 	if row := m.navTabBoxRow(1, 40); !strings.Contains(row,
 		"\x1b[1;38;2;255;255;255m\x1b[4mT\x1b[24mOC") {
-		t.Errorf("TOC label not full white: %q", row)
+		t.Errorf("focused TOC label not bold white: %q", row)
+	}
+	// Showing but body focused: white, not bold.
+	m.navFocus = navFocusBody
+	row := m.navTabBoxRow(1, 40)
+	if !strings.Contains(row,
+		"\x1b[38;2;255;255;255m\x1b[4mT\x1b[24mOC") ||
+		strings.Contains(row, "\x1b[1;38;2;255;255;255m") {
+		t.Errorf("unfocused showing TOC label wrong: %q", row)
 	}
 }
 

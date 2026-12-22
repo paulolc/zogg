@@ -171,11 +171,12 @@ func TestDownExitsWrappedAtom2133(t *testing.T) {
 func TestEditorStatusHints2133(t *testing.T) {
 	m, _ := notesPager(t, "# Book\n\nText.\n", 200, 40)
 	m = typeNotesKeys(m, "m")
+	// R25: owner name + Esc-next + true hints only.
 	view := plainOf(m.View())
-	if !strings.Contains(view, "Esc - Leave editor to text") {
+	if !strings.Contains(view, "EDITOR · Esc leave editor to text") {
 		t.Errorf("editor hint missing:\n%s", view)
 	}
-	if strings.Contains(view, "b - Back") ||
+	if strings.Contains(view, "b Back") ||
 		strings.Contains(view, "? Help") {
 		t.Errorf("body hints shown while editing:\n%s", view)
 	}
@@ -183,30 +184,30 @@ func TestEditorStatusHints2133(t *testing.T) {
 	m.common.cfg.NotesEditorKeys = "vim"
 	m.notes.vimMode = vimInsert
 	view = plainOf(m.View())
-	if !strings.Contains(view, "Esc - Normal mode") {
+	if !strings.Contains(view, "EDITOR · Esc normal mode") {
 		t.Errorf("vim insert hint wrong:\n%s", view)
 	}
 	m.notes.vimMode = vimNormal
 	view = plainOf(m.View())
-	if !strings.Contains(view, "Esc - Leave editor to text") {
+	if !strings.Contains(view, "EDITOR · Esc leave editor to text") {
 		t.Errorf("vim normal hint wrong:\n%s", view)
 	}
 	// Prompt: Esc cancels.
 	m.notes.promptKind = notesPromptFind
 	view = plainOf(m.View())
-	if !strings.Contains(view, "Esc - Cancel") {
+	if !strings.Contains(view, "EDITOR · Esc cancel") {
 		t.Errorf("prompt hint wrong:\n%s", view)
 	}
 	m.notes.promptKind = notesPromptNone
-	// Body focus: b/f and ? Help return, editor hint goes.
+	// Body focus: b/f and ? Help return, editor hint goes;
+	// Esc next collapses the still-open docnote panel.
 	m, _ = m.update(kEsc)
 	view = plainOf(m.View())
-	if !strings.Contains(view, "b - Back") ||
-		!strings.Contains(view, "f - Forward") ||
+	if !strings.Contains(view, "BODY · Esc collapse docnote · b Back · f Forward") ||
 		!strings.Contains(view, "? Help") {
 		t.Errorf("body hints missing after Esc:\n%s", view)
 	}
-	if strings.Contains(view, "Esc - Leave") {
+	if strings.Contains(view, "Esc leave editor") {
 		t.Errorf("editor hint shown on body:\n%s", view)
 	}
 }
@@ -374,7 +375,7 @@ func TestSidepanelExitFocusBody2133(t *testing.T) {
 	}
 	// Body keys live immediately: ? toggles help.
 	m, _ = m.update(tea.KeyPressMsg{Code: '?', Text: "?"})
-	if !m.showHelp {
+	if m.help == nil {
 		t.Error("body key ? dead after editor exit")
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: '?', Text: "?"})

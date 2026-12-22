@@ -79,8 +79,9 @@ func TestPasteIntoModalInputs(t *testing.T) {
 	m.openOpenDialog()
 	next, _ := m.Update(tea.PasteMsg{Content: "https://example.com/a\nb"})
 	m = next.(model)
-	if got := m.openDlg.input.Value(); got != "https://example.com/ab" {
-		t.Errorf("open paste = %q, want flattened URL", got)
+	// R23: the newline collapses to a space.
+	if got := m.openDlg.input.Value(); got != "https://example.com/a b" {
+		t.Errorf("open paste = %q, want newline flattened to space", got)
 	}
 	// Save As and search via the pager.
 	p := renderTocPager(t, tocBody, 120, 36)
@@ -95,8 +96,9 @@ func TestPasteIntoModalInputs(t *testing.T) {
 	if p.search.query != "Life" && !strings.Contains(p.search.query, "Life") {
 		t.Errorf("search paste query = %q", p.search.query)
 	}
-	if sanitizePaste("a\r\nb\tc\x07") != "abc" {
-		t.Errorf("sanitizePaste kept controls")
+	// R23: newlines collapse to spaces, ends trimmed.
+	if sanitizePaste("a\r\nb\tc\x07") != "a b c" {
+		t.Errorf("sanitizePaste = %q, want flattened", sanitizePaste("a\r\nb\tc\x07"))
 	}
 }
 

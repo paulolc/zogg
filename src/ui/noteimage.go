@@ -222,27 +222,24 @@ type sixelRect struct {
 }
 
 // imageFrameBox is the bordered frame the overlay image
-// sits in: alt text in the top border, hints in the
-// bottom border, blank interior rows the sixel paints
-// over. Outer width is image cols + 4 (border + one
+// sits in: alt text in the top border, no hint in the
+// bottom border (hints live in the status bar, R25),
+// blank interior rows the sixel paints over. Outer width is image cols + 4 (border + one
 // padding cell each side).
 func (m pagerModel) imageFrameBox() []string {
 	im := m.canonImages[m.overlayImage]
 	cols, rows := im.cols, im.rows
-	hint := "enter/esc: close · z: zoom"
 	if m.overlayZoom {
 		cols, rows = im.fullCols, im.fullRows
-		hint = "z/esc: frame · enter: close"
 	}
-	inner := max(cols, 28) // wide enough for the hint
+	inner := max(cols, 12)
 	title := strings.TrimSpace(im.alt)
 	if title == "" {
 		title = "image"
 	}
 	top := "╭─ " + fitModalText(title, inner) + " "
 	top += strings.Repeat("─", max(inner+3-plainWidth(top), 0)) + "╮"
-	bottom := "╰─ " + fitModalText(hint, inner) + " "
-	bottom += strings.Repeat("─", max(inner+3-plainWidth(bottom), 0)) + "╯"
+	bottom := "╰" + strings.Repeat("─", inner+2) + "╯"
 	box := []string{top}
 	blank := "│ " + strings.Repeat(" ", inner) + " │"
 	for r := 0; r < max(rows, 1); r++ {
@@ -257,7 +254,7 @@ func (m pagerModel) imageFrameBox() []string {
 // help, Save As) suppresses painting; the root clears
 // what was painted, so closing restores the text.
 func (m pagerModel) desiredSixelRects() []sixelRect {
-	if m.sourceView || m.showHelp || m.saveAs != nil {
+	if m.sourceView || m.help != nil || m.saveAs != nil {
 		return nil
 	}
 	if m.overlayImage < 0 || m.overlayImage >= len(m.canonImages) {

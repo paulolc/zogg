@@ -282,12 +282,14 @@ func TestExploreInputOwnsKeyboardAtModelLevel(t *testing.T) {
 		mdl.pager.explore.find.query != "annotations oiqehtmM[]" {
 		t.Errorf("find input = %+v", mdl.pager.explore.find)
 	}
-	// Paste lands in the input too.
-	tm, _ = mdl.Update(tea.PasteMsg{Content: " pasted"})
+	// Paste lands in the input too, flattened and
+	// end-trimmed (R23): the leading space and the
+	// newline do not survive as typed.
+	tm, _ = mdl.Update(tea.PasteMsg{Content: " pasted\nmore "})
 	mdl = tm.(model)
 	if mdl.pager.explore.find == nil ||
-		!strings.HasSuffix(mdl.pager.explore.find.query, " pasted") {
-		t.Errorf("paste missing: %+v", mdl.pager.explore.find)
+		!strings.HasSuffix(mdl.pager.explore.find.query, "[]pasted more") {
+		t.Errorf("paste missing/flattened wrong: %+v", mdl.pager.explore.find)
 	}
 }
 

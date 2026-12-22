@@ -173,7 +173,7 @@ func TestAccordionPaintAndKeys(t *testing.T) {
 	}
 	// ? is help in EXPLORE.
 	m, _ = m.update(tea.KeyPressMsg{Code: '?', Text: "?"})
-	if !m.showHelp {
+	if m.help == nil {
 		t.Error("? in EXPLORE did not open help")
 	}
 }
@@ -222,10 +222,31 @@ func TestCtrlBDialogAddEditRemove(t *testing.T) {
 	if m.bookmarkDlg == nil || m.bookmarkDlg.existing == nil {
 		t.Fatal("Ctrl+B on bookmarked doc did not open edit dialog")
 	}
-	// Tab to buttons, Right to REMOVE, Enter.
+	// Tab to buttons, Right to REMOVE, Enter: R24
+	// confirmation first, CANCEL the default — a stray
+	// Enter there removes nothing.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyRight})
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.bookmarkDlg == nil || !m.bookmarkDlg.confirmRemove {
+		t.Fatal("REMOVE did not ask for confirmation")
+	}
+	if m.bookmarkDlg.removeButton != 1 {
+		t.Errorf("confirmation default = %d, want CANCEL (1)",
+			m.bookmarkDlg.removeButton)
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !m.currentBookmarked() || m.bookmarkDlg == nil {
+		t.Error("Enter on CANCEL default removed the bookmark or closed")
+	}
+	// REMOVE again, Left to REMOVE in the confirmation,
+	// Enter: removed.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.bookmarkDlg == nil || !m.bookmarkDlg.confirmRemove {
+		t.Fatal("second REMOVE did not confirm")
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.currentBookmarked() {
 		t.Error("bookmark not removed")
@@ -279,11 +300,18 @@ func TestBookmarkFindAndManagement(t *testing.T) {
 	if m.explore.sortBookmarks != "title" {
 		t.Errorf("sort = %q, want title", m.explore.sortBookmarks)
 	}
-	// Alt+→ pans the panel; long rows show ….
+	// R9: Alt+←/→ pan is removed — inert in EXPLORE.
 	m.explore.pan = 0
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModAlt})
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModAlt})
+	if m.explore.pan != 0 {
+		t.Errorf("Alt+arrows panned EXPLORE: pan=%d", m.explore.pan)
+	}
+	// R26: Shift+wheel over the panel pans it spatially.
+	m, _ = m.update(tea.MouseWheelMsg{X: 5, Y: 10,
+		Button: tea.MouseWheelDown, Mod: tea.ModShift})
 	if m.explore.pan == 0 {
-		t.Error("Alt+→ did not pan EXPLORE")
+		t.Error("Shift+wheel did not pan EXPLORE")
 	}
 }
 

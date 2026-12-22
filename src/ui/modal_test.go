@@ -249,7 +249,6 @@ func exitFixture(t *testing.T, shell bool) model {
 	}
 	m := newModel(cfg, "").(model)
 	m.common.width, m.common.height = 120, 36
-	m.stash.setSize(120, 36)
 	m.pager.setSize(120, 36)
 	return m
 }
@@ -382,10 +381,11 @@ func TestExitDialogEscFindFirst(t *testing.T) {
 	}
 }
 
-// TestDialogButtonFocusSaveOpen (v2.4.5): Down from the
-// input focuses the buttons, Left/Right move, shortcut
-// letters activate while focused, Up returns to the input,
-// Tab keeps its role while the input is focused, and button
+// TestDialogButtonFocusSaveOpen (v2.4.5; R18 grammar
+// v2.16.0): Tab rings field -> form -> buttons, Down/Up
+// move between fields, Left/Right move between buttons,
+// Space toggles the form and activates buttons, shortcut
+// letters activate while buttons are focused, and button
 // clicks activate.
 func TestDialogButtonFocusSaveOpen(t *testing.T) {
 	down := tea.KeyPressMsg{Code: tea.KeyDown}
@@ -393,37 +393,46 @@ func TestDialogButtonFocusSaveOpen(t *testing.T) {
 
 	// Save As.
 	m := renderCrumbPager(t, saveBody, 120, 36)
-	m, _ = m.update(key('s'))
+	m.openSaveAs()
 	if m.saveAs.buttonsFocused {
 		t.Fatal("Save As should start with the input focused")
 	}
-	m, _ = m.update(down)
+	m, _ = m.update(down) // form control
+	if m.saveAs.focus != saveFocusForm {
+		t.Fatalf("Down: focus=%d, want form", m.saveAs.focus)
+	}
+	m, _ = m.update(down) // buttons
 	if !m.saveAs.buttonsFocused || m.saveAs.button != 0 {
-		t.Fatalf("Down: buttonsFocused=%v button=%d, want buttons/SAVE",
+		t.Fatalf("Down Down: buttonsFocused=%v button=%d, want buttons/SAVE",
 			m.saveAs.buttonsFocused, m.saveAs.button)
 	}
 	m, _ = m.update(kRight)
 	if m.saveAs.button != 1 {
 		t.Error("Right did not move to CANCEL")
 	}
-	m, _ = m.update(up)
-	if m.saveAs.buttonsFocused {
-		t.Error("Up did not return to the input")
+	m, _ = m.update(up) // form
+	m, _ = m.update(up) // input
+	if m.saveAs.buttonsFocused || m.saveAs.focus != saveFocusInput {
+		t.Error("Up Up did not return to the input")
 	}
-	// Tab still toggles the form from the input.
+	// Tab focuses the form; Space toggles it.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.saveAs.focus != saveFocusForm || !m.saveAs.rendered {
+		t.Error("Tab did not focus the form only")
+	}
+	m, _ = m.update(key(' '))
 	if m.saveAs.rendered {
-		t.Error("Tab from input did not toggle the form")
+		t.Error("Space did not toggle the form to source")
 	}
+	m, _ = m.update(key(' '))
+	// Tab to SAVE, shortcut letter C cancels (clean).
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
-	// Shortcut letter while buttons focused: C cancels.
-	m, _ = m.update(down)
 	m, _ = m.update(key('c'))
 	if m.saveAs != nil {
 		t.Error("C while buttons focused did not cancel")
 	}
 	// Clicking CANCEL closes; clicking SAVE saves.
-	m, _ = m.update(key('s'))
+	m.openSaveAs()
 	box := m.saveAsModal()
 	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
 	bw := dialogButtonWidth(ansi.PrintableRuneWidth(box[0]) - 4)
@@ -434,7 +443,7 @@ func TestDialogButtonFocusSaveOpen(t *testing.T) {
 	if m.saveAs != nil {
 		t.Error("click on CANCEL did not close Save As")
 	}
-	m, _ = m.update(key('s'))
+	m.openSaveAs()
 	m, _ = m.update(tea.MouseClickMsg{
 		X: boxX + 2 + bw/2, Y: boxY + len(box) - 3,
 		Button: tea.MouseLeft,

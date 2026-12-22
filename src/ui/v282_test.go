@@ -79,8 +79,10 @@ func TestSixelSyncPaintClearNavigate(t *testing.T) {
 	}
 	paintedRow := root.sixelPainted[0].row
 
-	// Navigation to the listing: sync clears, paints none.
-	root.state = stateShowStash
+	// Image gone: sync clears, paints none.
+	savedImages := root.pager.canonImages
+	root.pager.canonImages = nil
+	root.pager.overlayImage = -1
 	root, raw = syncNow(t, root)
 	if strings.Contains(raw, "\x1bP") {
 		t.Errorf("navigate-away sync painted sixel: %q", raw)
@@ -98,7 +100,8 @@ func TestSixelSyncPaintClearNavigate(t *testing.T) {
 	}
 
 	// Back in the document it paints again, once.
-	root.state = stateShowDocument
+	root.pager.canonImages = savedImages
+	root.pager.overlayImage = 0
 	root, raw = syncNow(t, root)
 	if strings.Count(raw, "\x1bP") != 1 || root.sixelPainted[0].row != paintedRow {
 		t.Errorf("return sync = %q painted %v", raw, root.sixelPainted)

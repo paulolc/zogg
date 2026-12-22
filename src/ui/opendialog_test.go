@@ -174,41 +174,68 @@ func TestOpenDialogDropdownKeys(t *testing.T) {
 	down := tea.KeyPressMsg{Code: tea.KeyDown}
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 
-	// Typing alone never completes; Tab takes the first.
+	// Typing alone never completes; the ghost shows
+	// the best extension dimmed, Tab moves focus only
+	// (R18/R19), Right at the end accepts the ghost.
 	if got := m.openDlg.input.Value(); got != "al" {
-		t.Fatalf("input changed without Tab: %q", got)
+		t.Fatalf("input changed without a key: %q", got)
+	}
+	m.openDlg.refreshGhost(m.common)
+	if m.openDlg.fe.ghost != "pha.md" {
+		t.Errorf("ghost = %q, want pha.md", m.openDlg.fe.ghost)
 	}
 	m.openDialogKey(tab)
+	if !m.openDlg.buttonsFocused || m.openDlg.input.Value() != "al" {
+		t.Errorf("tab: buttons=%v input=%q, want focus move only",
+			m.openDlg.buttonsFocused, m.openDlg.input.Value())
+	}
+	m.openDialogKey(up) // back to the input
+	m.openDialogKey(tea.KeyPressMsg{Code: tea.KeyRight})
 	if got := m.openDlg.input.Value(); got != "alpha.md" {
-		t.Errorf("tab = %q, want first suggestion alpha.md", got)
+		t.Errorf("right accepts ghost = %q, want alpha.md", got)
 	}
 
-	// Down selects, Enter completes to the selection instead
-	// of opening; Up clears back through the selection.
+	// Down highlights with preview, Enter opens the
+	// highlighted entry directly (R19).
 	m.openDlg.input.SetValue("al")
+	m.openDlg.input.CursorEnd()
 	m.openDialogKey(down)
+	if m.openDlg.input.Value() != "alpha.md" || m.openDlg.sel != 0 {
+		t.Fatalf("down preview = %q sel=%d, want alpha.md/0",
+			m.openDlg.input.Value(), m.openDlg.sel)
+	}
 	m.openDialogKey(down)
 	if m.openDlg.sel != 1 {
 		t.Fatalf("down down sel = %d, want 1", m.openDlg.sel)
 	}
 	m.openDialogKey(enter)
-	if m.openDlg == nil || m.openDlg.input.Value() != "alpine.md" {
-		t.Errorf("enter on selection = %v, want alpine.md, dialog open",
-			m.openDlg)
+	if m.openDlg != nil {
+		t.Errorf("enter on highlighted file did not open it")
+	}
+
+	// Esc dismisses the list restoring typed text; Esc
+	// again reaches the dirty guard.
+	m.openOpenDialog()
+	m.openDlg.input.SetValue("al")
+	m.openDlg.input.CursorEnd()
+	m.openDialogKey(down)
+	m.openDialogKey(kEsc)
+	if m.openDlg == nil || m.openDlg.input.Value() != "al" ||
+		!m.openDlg.dismissed {
+		t.Errorf("esc dismiss: dlg=%v input=%q dismissed=%v",
+			m.openDlg != nil, m.openDlg.input.Value(),
+			m.openDlg.dismissed)
+	}
+	m.openDialogKey(kEsc)
+	if m.openDlg == nil || !m.openDlg.confirm.active {
+		t.Error("second esc did not open the discard guard")
+	}
+	m.openDialogKey(kEsc) // KEEP EDITING default
+	if m.openDlg == nil || m.openDlg.confirm.active {
+		t.Error("esc in guard did not keep editing")
 	}
 	m.openDlg.input.SetValue("al")
-	m.openDialogKey(down)
-	m.openDialogKey(up)
-	if m.openDlg.sel != -1 {
-		t.Errorf("down up sel = %d, want -1", m.openDlg.sel)
-	}
-	// Tab with a selection takes the selection.
-	m.openDialogKey(down)
-	m.openDialogKey(down)
-	m.openDialogKey(tab)
-	if got := m.openDlg.input.Value(); got != "alpine.md" {
-		t.Errorf("tab on selection = %q, want alpine.md", got)
-	}
+	m.openDlg.dismissed = false
 
 	// The modal shows the dropdown rows.
 	m.openDlg.input.SetValue("al")

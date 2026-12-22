@@ -20,7 +20,9 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. The Dec 21, 2026 combined patch — B29
+- (Empty. UX robustness R1–R29, grilled and approved
+  Dec 21, 2026, shipped in v2.16.0. The Dec 21, 2026
+  combined patch — B29
   annotation surface (dialog grammar, single layer,
   hyperlink extra field, mockup tooltip, ANNOTATIONS
   panel, `A` visibility toggle) and seven quirks

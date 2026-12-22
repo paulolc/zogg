@@ -23,7 +23,7 @@ func selectionPager(t *testing.T) pagerModel {
 	return m
 }
 
-func TestTextSelectionDragSelectsAndCopies(t *testing.T) {
+func TestTextSelectionDragSelects(t *testing.T) {
 	m := selectionPager(t)
 
 	// Press on the "a" of alpha (line 2, col 2), drag to line 3
@@ -80,7 +80,7 @@ func TestTextSelectionClickSelectsNothing(t *testing.T) {
 	}
 }
 
-func TestTextSelectionEscAndWheelClear(t *testing.T) {
+func TestTextSelectionPersistsAcrossEscAndWheel(t *testing.T) {
 	m := selectionPager(t)
 	drag := func(m pagerModel) pagerModel {
 		m, _ = m.update(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
@@ -92,32 +92,46 @@ func TestTextSelectionEscAndWheelClear(t *testing.T) {
 	if !m.tsel.active {
 		t.Fatal("drag produced no selection")
 	}
+	// R22/R15: no selection-clear layer in the Esc ladder;
+	// the selection persists for explicit copy.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.tsel.active {
-		t.Error("Esc did not clear the selection")
+	if !m.tsel.active {
+		t.Error("Esc cleared the selection")
 	}
-	m = drag(m)
-	m, _ = m.update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
-	if m.tsel.active {
-		t.Error("wheel scroll did not clear the selection")
+	// R7/R22: wheel scrolls spatially and likewise leaves
+	// the selection in place.
+	m, _ = m.update(tea.MouseWheelMsg{X: 10, Y: 2, Button: tea.MouseWheelDown})
+	if !m.tsel.active {
+		t.Error("wheel scroll cleared the selection")
+	}
+	start, end := m.tsel.ordered()
+	if start != (textPoint{2, 2}) || end != (textPoint{2, 8}) {
+		t.Errorf("range after Esc/wheel = %v..%v, want {2 2}..{2 8}", start, end)
 	}
 }
 
-func TestTextSelectionCopiesOnRelease(t *testing.T) {
+// Copy-on-select is dropped (R22): release copies
+// nothing and leaves the clipboard register untouched;
+// the selection persists for explicit copy.
+func TestTextSelectionDoesNotCopyOnRelease(t *testing.T) {
 	m := selectionPager(t)
+	lastCopy = "copied earlier"
 	m, _ = m.update(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseMotionMsg{X: 10, Y: 2, Button: tea.MouseLeft})
-	m, cmd := m.update(tea.MouseReleaseMsg{X: 10, Y: 2, Button: tea.MouseLeft})
-	// The release copies at once: the status message is already
-	// showing, no y press involved.
-	if cmd == nil {
-		t.Fatal("release after a drag returned no command")
+	m, _ = m.update(tea.MouseReleaseMsg{X: 10, Y: 2, Button: tea.MouseLeft})
+	if !m.tsel.active {
+		t.Fatal("selection did not persist after release")
 	}
-	if m.statusMessage != "Copied selection" {
-		t.Errorf("statusMessage = %q, want %q", m.statusMessage, "Copied selection")
+	if lastCopy != "copied earlier" {
+		t.Errorf("release overwrote the register: %q", lastCopy)
 	}
-	if m.state != pagerStateStatusMessage {
-		t.Errorf("state = %v, want pagerStateStatusMessage", m.state)
+	if m.statusMessage == "Copied selection" {
+		t.Error("release claimed a copy")
+	}
+	// Explicit copy still works and records the register.
+	m.copySelection()
+	if lastCopy == "copied earlier" || lastCopy == "" {
+		t.Errorf("explicit copy did not record: %q", lastCopy)
 	}
 }
 

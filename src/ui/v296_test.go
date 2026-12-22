@@ -12,8 +12,9 @@ import (
 func TestNavTabDimAndKeyUnderline(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText.\n", 200, 40)
 	m.navTab = navTabExplore
+	m.navFocus = navFocusExplore
 	row := m.navTabBoxRow(1, 40)
-	// Selected EXPLORE: white bold, E underlined.
+	// Showing+focused EXPLORE: white bold, E underlined (R13).
 	if !strings.Contains(row,
 		"\x1b[1;38;2;255;255;255m\x1b[4mE\x1b[24mXPLORE") {
 		t.Errorf("selected EXPLORE styling: %q", row)
@@ -23,13 +24,22 @@ func TestNavTabDimAndKeyUnderline(t *testing.T) {
 		t.Errorf("unselected TOC not dim/underlined: %q", row)
 	}
 	m.navTab = navTabContents
+	m.navFocus = navFocusContents
 	row = m.navTabBoxRow(1, 40)
 	if !strings.Contains(row, "\x1b[2m\x1b[4mE\x1b[24mXPLORE") {
 		t.Errorf("unselected EXPLORE not dim/underlined: %q", row)
 	}
 	if !strings.Contains(row,
 		"\x1b[1;38;2;255;255;255m\x1b[4mT\x1b[24mOC") {
-		t.Errorf("selected TOC styling: %q", row)
+		t.Errorf("showing+focused TOC styling: %q", row)
+	}
+	// Showing but unfocused: white without bold.
+	m.navFocus = navFocusBody
+	row = m.navTabBoxRow(1, 40)
+	if !strings.Contains(row,
+		"\x1b[38;2;255;255;255m\x1b[4mT\x1b[24mOC") ||
+		strings.Contains(row, "\x1b[1;38;2;255;255;255m") {
+		t.Errorf("showing unfocused TOC styling: %q", row)
 	}
 }
 

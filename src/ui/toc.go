@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	runewidth "github.com/mattn/go-runewidth"
@@ -41,10 +42,10 @@ import (
 // document the reader has not toggled with `t`; transient
 // states (a strip click, a walk entry, an overlay dismissal)
 // do not hold against it. The open panel carries a `<`
-// collapse handle at the middle row, and
-// a click on the panel's empty area collapses it too; both are
-// non-navigating dismissals that restore the entry selection,
-// as Esc-dismiss does. An entry under the mouse is
+// collapse handle at the middle row, a non-navigating
+// dismissal restoring the entry selection, as Esc-dismiss
+// does; a click on the panel's empty area only focuses
+// it, never collapses (R26). An entry under the mouse is
 // double-underlined.
 //
 // v2.1.0 refinements (Paulo, Dec 12, 2026): a "Table of
@@ -130,10 +131,10 @@ const (
 )
 
 // tocPressKind is a mouse press the panel claimed: on the
-// collapsed strip, on an entry, on the panel's blank area, on
-// the open panel's `<` collapse handle (v1.9.2), or — in
-// overlay mode — on the text, where a click dismisses the
-// panel instead of starting a text selection.
+// collapsed strip, on an entry, on the panel's blank area, or
+// on the open panel's `<` collapse handle (v1.9.2). A press
+// on the text is never claimed, overlay mode included: it
+// acts on the body (R26).
 type tocPressKind int
 
 const (
@@ -141,7 +142,6 @@ const (
 	tocPressStrip
 	tocPressEntry
 	tocPressBlank
-	tocPressDismiss
 	tocPressHandle
 	// tocPressTab is a press on a HISTORY/TOC box tab
 	// (v2.9.3): claimed; the release switches panels.
@@ -149,7 +149,7 @@ const (
 	// tocPressBorder drags the panel width (B33).
 	tocPressBorder
 	// tocPressRule is an accordion rule/blank row (B37):
-	// claimed, no-op — it does not dismiss the panel.
+	// claimed; the release focuses the panel (R26).
 	tocPressRule
 )
 
@@ -430,7 +430,9 @@ func (m *pagerModel) toggleTocPanel() {
 		return
 	}
 	m.tocManual = true
-	if m.tocOpen() && m.navTab == navTabContents {
+	if m.tocOpen() && m.navTab == navTabContents &&
+		m.navFocus == navFocusContents {
+		// Same key while focused there collapses (R10).
 		m.tocOverride = tocOvrClosed
 		m.tocSel = -1
 		m.focusBody()
@@ -442,15 +444,16 @@ func (m *pagerModel) toggleTocPanel() {
 	if len(m.toc) > 0 {
 		m.saveNavSelection()
 		m.navTab = navTabContents
-		if m.navFocus == navFocusExplore {
-			m.navFocus = navFocusContents
-			if !m.restoreNavSelection(navTabContents) {
-				idx := m.tocCursorEntry()
-				if idx < 0 {
-					idx = 0
-				}
-				m.tocSel = idx
+		// `t` opens and focuses TOC (R10, Paulo): why open
+		// it if not to walk it to jump sections?
+		m.notes.sidebar.focused = false
+		m.navFocus = navFocusContents
+		if !m.restoreNavSelection(navTabContents) {
+			idx := m.tocCursorEntry()
+			if idx < 0 {
+				idx = 0
 			}
+			m.tocSel = idx
 		}
 	}
 	m.tocOverride = tocOvrOpen
@@ -481,7 +484,7 @@ func (m *pagerModel) tocResizeFollowsRule() {
 }
 
 // collapseTocPanel closes the panel from overlay mode — an
-// entry followed, Esc, a click on the text, the walk leaving —
+// entry followed, Esc, the walk leaving —
 // back to its strip. Focus lands on the main text
 // (v2.13.3), never in the docnote editor.
 func (m *pagerModel) collapseTocPanel() {
@@ -514,30 +517,6 @@ func (m *pagerModel) panNavPanel(delta int) {
 		return
 	}
 	m.tocPan = max(0, m.tocPan+delta)
-}
-
-// moveTocSelection moves the link walk within the panel: down
-// and up move entry to entry (clamped at the ends), right
-// returns to the text without following, left goes nowhere —
-// the panel is the left edge. It always consumes the key.
-func (m *pagerModel) moveTocSelection(dir linkDir) bool {
-	switch dir {
-	case dirDown:
-		if m.tocSel < len(m.toc)-1 {
-			m.tocSel++
-			m.tocFree = false
-			m.syncTocPanel()
-		}
-	case dirUp:
-		if m.tocSel > 0 {
-			m.tocSel--
-			m.tocFree = false
-			m.syncTocPanel()
-		}
-	case dirRight:
-		m.leaveTocPanel()
-	}
-	return true
 }
 
 // markExploreArrival records an uncommitted arrival in
@@ -597,6 +576,14 @@ func (m *pagerModel) leaveTocPanel() {
 // mode. The text cannot scroll or pan while the walk is in
 // the panel, so the remembered link is exactly where it was.
 func (m *pagerModel) restoreTocSelection() {
+	if m.selIdx >= 0 {
+		// Entry via `t`/`e` focus keys retains the body
+		// selection in place, dimmed (R13); there is
+		// nothing to restore over it.
+		m.ensureSelectionVisibleX()
+		m.refreshContent()
+		return
+	}
 	m.selIdx = m.tocSavedSel
 	if m.selIdx >= len(m.links) {
 		m.selIdx = -1
@@ -827,9 +814,10 @@ func (m *pagerModel) tocEntryAtRow(y int) int {
 }
 
 // tocPressAt records a left-button press that landed on the
-// panel, its strip, or — in overlay mode — on the text, and
-// reports whether the press was claimed. A claimed press never
-// starts a text selection.
+// panel or its strip, and reports whether the press was
+// claimed. A claimed press never starts a text selection; a
+// press on the text, overlay mode included, is not claimed
+// and acts on the body (R26).
 func (m *pagerModel) tocPressAt(x, y int) bool {
 	if !m.navAvailable() || y < 0 || y >= m.panelHeight() {
 		return false
@@ -862,17 +850,13 @@ func (m *pagerModel) tocPressAt(x, y int) bool {
 		m.tocPress = tocPressStrip
 		m.tocPressRow = y
 		return true
-	case m.tocOverlay():
-		m.tocPress = tocPressDismiss
-		m.tocPressRow = y
-		return true
 	}
 	return false
 }
 
 // tocReleaseAt completes a press claimed by tocPressAt: a strip
-// click expands the panel, an entry click follows the entry, a
-// text click in overlay mode dismisses the panel. The press is
+// click expands the panel, an entry click follows the entry,
+// a blank click focuses the panel. The press is
 // consumed either way; the second result reports that.
 func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 	kind, row := m.tocPress, m.tocPressRow
@@ -929,6 +913,7 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case tocPressRule:
+		m.focusNavbar()
 		return nil, true
 	case tocPressHandle:
 		// The `<` handle collapses the panel (v1.9.2), a
@@ -938,16 +923,11 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case tocPressBlank:
-		// A click on the panel's empty area — the border, the
-		// padding, blank rows below the last entry — collapses
-		// it (v1.9.2), a non-navigating dismissal. A release
-		// dragged out of the panel cancels it.
+		// Blank panel click focuses the panel, never
+		// collapses it (R26).
 		if x < m.tocPanelWidth() {
-			m.dismissTocPanel()
+			m.focusNavbar()
 		}
-		return nil, true
-	case tocPressDismiss:
-		m.collapseTocPanel()
 		return nil, true
 	case tocPressTab:
 		// A box tab (design B30): a click switches panel.
@@ -958,7 +938,17 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case tocPressBorder:
-		m.navWidth = min(max(x+1, 20), max(20, m.viewport.Width()-10))
+		// Double-click resets to the margin rule (R26);
+		// a plain release keeps the live-dragged width.
+		now := time.Now()
+		if now.Sub(m.tocBorderClick) < 400*time.Millisecond {
+			m.navWidth = 0
+			m.tocBorderClick = time.Time{}
+		} else {
+			m.tocBorderClick = now
+			m.navWidth = min(max(x+1, 20), max(20, m.viewport.Width()-10))
+		}
+		m.refreshContent()
 		m.saveSession()
 		return nil, true
 	}
@@ -1139,8 +1129,11 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 	hovered := idx == m.tocHover
 	style := ""
 	switch {
-	case idx == m.tocSel:
+	case idx == m.tocSel && m.navFocus == navFocusContents:
 		return revVideoOn + plain + revVideoOff
+	case idx == m.tocSel:
+		// Remembered selection, weaker form (R13).
+		return "\x1b[2;4m" + plain + "\x1b[22;24m"
 	case idx == m.tocCurrent() && hovered:
 		style = tocCurrentHoverOn
 	case idx == m.tocCurrent():

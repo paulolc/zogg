@@ -1,11 +1,10 @@
 package ui
 
 import (
-	"os"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
-
 )
 
 // Tests for design B15 (in-page search), settled Dec 9 and
@@ -79,23 +78,25 @@ func TestSearchIncrementalSmartCaseAndStep(t *testing.T) {
 	if cmd == nil || !strings.Contains(m.statusMessage, "wrapped") {
 		t.Errorf("wrap notice missing (status %q)", m.statusMessage)
 	}
-	// The wrap status message dismisses first; then N wraps back.
-	m, _ = m.update(kEsc)
-	if m.search == nil {
-		t.Fatal("Esc dismissed the search instead of the status message")
-	}
+	// N wraps back to the last occurrence.
 	m, _ = m.update(key('N'))
 	if m.search.cur != 3 {
 		t.Errorf("cur after N wrap = %d, want 3", m.search.cur)
 	}
-
-	// Esc clears the active search before history Previous.
-	m, _ = m.update(kEsc) // dismiss wrap notice if present
+	// R15/R17: Esc clears the active search before it
+	// dismisses the wrap status message beneath it.
+	m, _ = m.update(kEsc)
 	if m.search != nil {
-		m, _ = m.update(kEsc)
+		t.Fatal("Esc did not clear the active search first")
 	}
-	if m.search != nil {
-		t.Error("Esc did not clear the active search")
+	if m.state != pagerStateStatusMessage ||
+		!strings.Contains(m.statusMessage, "wrapped") {
+		t.Errorf("status = %q, want the wrap notice still showing", m.statusMessage)
+	}
+	// The next Esc dismisses the status message.
+	m, _ = m.update(kEsc)
+	if m.state == pagerStateStatusMessage {
+		t.Error("second Esc did not dismiss the status message")
 	}
 	// The string is remembered and pre-fills the next `/`.
 	m, _ = m.update(key('/'))
@@ -155,15 +156,21 @@ func TestSearchInSourceView(t *testing.T) {
 	if m.search.cur != 1 {
 		t.Errorf("source cur = %d, want 1", m.search.cur)
 	}
-	// Esc clears the search before exiting source view.
+	// R15/R17: Esc peels source mode before the
+	// clear-search layer beneath it; leaving source
+	// clears the search with it.
+	if got := m.escAction(); got != "Esc rendered view" {
+		t.Errorf("escAction = %q, want source first", got)
+	}
 	m, _ = m.update(kEsc)
-	if !m.sourceView {
-		t.Error("Esc exited source view instead of clearing search")
+	if m.sourceView {
+		t.Error("Esc did not exit source view first")
 	}
 	if m.search != nil {
-		t.Error("Esc did not clear source search")
+		t.Error("leaving source did not clear source search")
 	}
 	// Toggling back also clears.
+	m.enterSourceView()
 	m, _ = m.update(key('/'))
 	m = typeKeys(m, "needle")
 	m, _ = m.update(kEnter)
@@ -181,7 +188,6 @@ func TestSearchClearsTextSelection(t *testing.T) {
 		t.Error("starting a search kept the text selection")
 	}
 }
-
 
 // Typing in the search input must not trip the top-level q/h
 // keys (found by PTY: "alpha" unloaded the document on h).

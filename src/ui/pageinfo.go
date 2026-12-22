@@ -10,11 +10,9 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/atotto/clipboard"
 	"github.com/dustin/go-humanize"
 	"github.com/mattn/go-runewidth"
 	"github.com/muesli/reflow/ansi"
-	"github.com/muesli/termenv"
 )
 
 // Page info dialog (design B27, v2.7.4): `i` opens a modal
@@ -40,6 +38,10 @@ type pageInfoState struct {
 	copyRow   int // body row index of the copyable source row, -1 for none
 	copyValue string
 	copied    bool
+	// focus is the R18 focus stop: 0 the source row,
+	// 1 the CLOSE button. With no copyable row only
+	// CLOSE is a stop.
+	focus int
 }
 
 var pageInfoButtons = []dialogButton{{"CLOSE"}}
@@ -335,17 +337,29 @@ func (m model) pageInfoModal() []string {
 	body := make([]modalRow, 0, len(st.rows)+1)
 	for i, r := range st.rows {
 		value := fitModalText(r.value, max(inner-labelW-2, 1))
+		row := r.label + strings.Repeat(" ",
+			labelW-runewidth.StringWidth(r.label)) + "  " + value
 		if i == st.copyRow && st.copyValue != "" {
-			value = "\x1b[4m" + value + "\x1b[24m"
+			if st.focus == 0 {
+				// Focused source row: reverse, so
+				// exactly one stop reads active (R13).
+				row = revVideoOn + row + revVideoOff
+			} else {
+				row = r.label + strings.Repeat(" ",
+					labelW-runewidth.StringWidth(r.label)) +
+					"  \x1b[4m" + value + "\x1b[24m"
+			}
 		}
-		body = append(body, modalRow(
-			r.label+strings.Repeat(" ", labelW-runewidth.StringWidth(r.label))+
-				"  "+value))
+		body = append(body, modalRow(row))
 	}
 	if st.copied {
 		body = append(body, modalRow("Copied."))
 	}
-	return modalBoxButtons(inner, "PAGE INFO", body, pageInfoButtons, 0)
+	focused := -1
+	if st.focus == 1 || st.copyRow < 0 {
+		focused = 0
+	}
+	return modalBoxButtons(inner, "PAGE INFO", body, pageInfoButtons, focused)
 }
 
 // copyPageInfoSource copies the source row to the clipboard
@@ -356,41 +370,112 @@ func (m *model) copyPageInfoSource() {
 	if st == nil || st.copyValue == "" {
 		return
 	}
-	termenv.Copy(st.copyValue)
-	_ = clipboard.WriteAll(st.copyValue)
+	copyText(st.copyValue)
 	st.copied = true
 }
 
-// pageInfoKey handles one key press while the dialog shows:
-// Esc or `i` closes, Enter copies the source row, `c` is
-// the CLOSE shortcut.
+// pageInfoKey handles one key press while the dialog
+// shows (R18/R20): Tab/Shift+Tab and Up/Down move
+// between the source row and CLOSE, Enter/Space copies
+// on the source row and closes on CLOSE, `c`/Alt+C is
+// the CLOSE shortcut, `i`/Esc closes to the opener.
+// Ctrl+C is inert: no text field here (R21).
 func (m *model) pageInfoKey(msg tea.KeyPressMsg) tea.Cmd {
+	st := m.infoDlg
+	if st == nil {
+		return nil
+	}
+	stops := 2
+	if st.copyRow < 0 || st.copyValue == "" {
+		stops = 1
+		st.focus = 1
+	}
 	switch msg.String() {
 	case keyEsc, "i":
 		m.infoDlg = nil
-	case "c", "C":
-		m.infoDlg = nil
-	case keyEnter:
-		m.copyPageInfoSource()
+	case "tab", "down", "right":
+		if stops == 2 {
+			st.focus = 1 - st.focus
+		}
+	case "shift+tab", "up", "left":
+		if stops == 2 {
+			st.focus = 1 - st.focus
+		}
+	case keyEnter, "space":
+		if st.focus == 1 {
+			m.infoDlg = nil
+		} else {
+			m.copyPageInfoSource()
+		}
+	default:
+		if plainShortcut(msg, pageInfoButtons) == 0 ||
+			altShortcut(msg, pageInfoButtons, false) == 0 {
+			m.infoDlg = nil
+		}
 	}
 	return nil
 }
 
 // pageInfoClick handles a mouse click while the dialog
-// shows: the CLOSE button closes, the source row copies.
+// shows: the CLOSE button focuses and closes, the source
+// row focuses and copies.
 func (m *model) pageInfoClick(x, y int) {
 	box := m.pageInfoModal()
+	st := m.infoDlg
 	if dialogButtonAtN(box, m.common.width, m.common.height, x, y, 1) == 0 {
+		st.focus = 1
 		m.infoDlg = nil
 		return
 	}
-	st := m.infoDlg
 	if st.copyRow < 0 {
 		return
 	}
 	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
 	// Body rows start two rows into the box (border, blank).
 	if y == boxY+2+st.copyRow && x > boxX && x < boxX+ansi.PrintableRuneWidth(box[0])-1 {
+		st.focus = 0
 		m.copyPageInfoSource()
 	}
+}
+
+// imageInfo builds Image Info (R20): alt, source (URL or
+// root-relative), source page, dimensions/format/size where
+// known, link target. Stacked over the overlay; Esc/`i`
+// returns to it.
+func (m *pagerModel) imageInfo(idx int) *pageInfoState {
+	if idx < 0 || idx >= len(m.canonImages) {
+		return &pageInfoState{rows: []pageInfoRow{{"Image", ""}}, copyRow: -1}
+	}
+	img := m.canonImages[idx]
+	src := img.src
+	if !isRemoteURL(src) && m.remoteBase == "" {
+		if rel, err := filepath.Rel(m.common.cwd, src); err == nil &&
+			!strings.HasPrefix(rel, "..") {
+			src = rel
+		} else {
+			src = filepath.Base(src)
+		}
+	}
+	rows := []pageInfoRow{{"Alt", img.alt}, {"Source", src}}
+	if m.renderedPath != "" {
+		rows = append(rows, pageInfoRow{"Page", m.renderedPath})
+	}
+	if img.decoded != nil {
+		b := img.decoded.Bounds()
+		rows = append(rows, pageInfoRow{"Dimensions",
+			fmt.Sprintf("%d×%d", b.Dx(), b.Dy())})
+	}
+	if ext := strings.TrimPrefix(filepath.Ext(img.src), "."); ext != "" {
+		rows = append(rows, pageInfoRow{"Format", ext})
+	}
+	if !isRemoteURL(img.src) {
+		if info, err := os.Stat(img.src); err == nil {
+			rows = append(rows, pageInfoRow{"Size",
+				humanize.Bytes(uint64(info.Size()))})
+		}
+	}
+	if img.outer != "" {
+		rows = append(rows, pageInfoRow{"Link", img.outer})
+	}
+	return &pageInfoState{rows: rows, copyRow: 1, copyValue: src}
 }

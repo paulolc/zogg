@@ -111,9 +111,10 @@ func TestSourceCopyFenceExpandsWhole(t *testing.T) {
 	}
 }
 
-// v2.15.1 swaps the copy forms: source by default
-// (plain release, y), rendered shifted (Shift-release, Y).
-func TestSourceCopyDefaultAndShiftedRendered(t *testing.T) {
+// Copy forms: source by default (plain drag, y),
+// rendered shifted (Shift-drag, Y) — all explicit,
+// release copies nothing (R22).
+func TestSourceCopyExplicitForms(t *testing.T) {
 	m := renderCrumbPager(t, srcCopyBody, 100, 24)
 
 	// y copies source and confirms with the line count.
@@ -131,8 +132,8 @@ func TestSourceCopyDefaultAndShiftedRendered(t *testing.T) {
 		t.Errorf("Y status = %q, want rendered copy", m.statusMessage)
 	}
 
-	// Plain release copies source; Shift-release copies
-	// rendered.
+	// Plain drag marks the source form, Shift-drag the
+	// rendered form; neither release copies (R22).
 	plain := buildPlainMap(m.cleanContent).plain
 	line := 0
 	for i, ln := range strings.Split(plain, "\n") {
@@ -141,16 +142,28 @@ func TestSourceCopyDefaultAndShiftedRendered(t *testing.T) {
 		}
 	}
 	y := line + m.breadcrumbHeight() + m.crumbBlankHeight()
+	lastCopy = "copied earlier"
 	m, _ = m.update(tea.MouseClickMsg{X: 15, Y: y, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseMotionMsg{X: 30, Y: y, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseReleaseMsg{X: 30, Y: y, Button: tea.MouseLeft})
-	if m.statusMessage != "copied 1 source lines" {
-		t.Errorf("plain-release status = %q, want source copy", m.statusMessage)
+	if lastCopy != "copied earlier" || m.tsel.rendered {
+		t.Errorf("plain release: register=%q rendered=%v, want untouched source form",
+			lastCopy, m.tsel.rendered)
 	}
+	m, _ = m.update(key('y'))
+	if m.statusMessage != "copied 1 source lines" {
+		t.Errorf("y after plain drag status = %q, want source copy", m.statusMessage)
+	}
+	lastCopy = "copied earlier"
 	m, _ = m.update(tea.MouseClickMsg{X: 15, Y: y, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseMotionMsg{X: 30, Y: y, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseReleaseMsg{X: 30, Y: y, Button: tea.MouseLeft, Mod: tea.ModShift})
+	if lastCopy != "copied earlier" || !m.tsel.rendered {
+		t.Errorf("shift release: register=%q rendered=%v, want untouched rendered form",
+			lastCopy, m.tsel.rendered)
+	}
+	m, _ = m.update(key('Y'))
 	if m.statusMessage != "Copied selection" {
-		t.Errorf("shift-release status = %q, want rendered copy", m.statusMessage)
+		t.Errorf("Y after shift drag status = %q, want rendered copy", m.statusMessage)
 	}
 }

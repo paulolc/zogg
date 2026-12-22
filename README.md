@@ -48,30 +48,40 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
 - A table-of-contents side panel tracks the visible section and is
   itself walkable; it carries EXPLORE and TOC box tabs attached
   to its top edge (`e` opens EXPLORE at its last-used section,
-  `B` at BOOKMARKS, `h` at HISTORY, `t` on TOC, Tab cycles the
-  two, and entering from the body lands on the last-used tab —
+  `B` at BOOKMARKS, `h` at HISTORY, `t` opens and focuses TOC;
+  the same panel key while focused there collapses the panel,
+  `[`/`]` switch EXPLORE/TOC while the navbar has focus, and
+  Tab/Shift+Tab move focus between regions (BACK/FORWARD,
+  navbar, body, docnote editor) —
   the tabs themselves are not walk stops, the unselected tab is
   dim, and each tab's shortcut letter (e/t) is underlined;
   collapsed, the panel is a vertical line with a `>` handle).
-  EXPLORE is an accordion of BOOKMARKS, FILES, NOTES (Joplin)
-  and HISTORY sections, one expanded at a time, titles boxed
+  EXPLORE is an accordion of BOOKMARKS, FILES, NOTES (Joplin),
+  HISTORY and ANNOTATIONS sections, one expanded at a time, titles boxed
   between rules with no top line over BOOKMARKS, headers pinned
   while the expanded section scrolls; root elements sit in the
   leftmost column, glyphs are single-width text (`▸`/`▾`, `·`,
   `●` current, `★` bookmarked, `↗` web). All panels (EXPLORE,
   TOC, docnote) scroll vertically and horizontally with no
-  scrollbars: wheel over the panel, Shift+wheel / horizontal
-  wheel / `Alt+←`/`Alt+→` pan. `/` is find in the expanded
-  section and `?` is help, everywhere. Walkable
+  scrollbars: wheel over the region under the pointer,
+  Shift+wheel / horizontal wheel pan it; wheel never steals
+  keyboard focus. `/` is find in EXPLORE and search in the
+  body. `?` opens contextual help for the current context
+  (Tab inside cycles BODY/TOC/EXPLORE/EDITOR/DIALOGS/
+  OVERLAYS/GLOBAL); the status bar names the input owner,
+  what Esc does next, and only hints that are true there —
+  contextual hints live in the status bar only. Walkable
   `< BACK` / `FORWARD >` buttons on their own row at the
   top-left edge, above the navbar (not on the breadcrumb bar),
   one blank cell between them, FORWARD's text right-aligned
-  inside its button (equal size, dimmed reverse unselected, `b`/`f`
+  inside its button (equal size, dimmed unselected, reverse only when focused, `b`/`f`
   keys, hidden with no stop behind them) — walk order BACK <->
   FORWARD <-> panel entries <-> document body, PgUp/PgDn page the
-  navbar entries while walking it; Esc climbs the ladder —
-  docnote editor to body, docnote panel closed, navbar
-  closed, then the exit dialog (Esc there closes it);
+  navbar entries while walking it; Esc peels one layer —
+  dialog cancel, overlay close, prompt cancel, editor to
+  body, source to rendered, clear search, docnote panel
+  closed, navbar closed, then the exit dialog (Esc there
+  stays);
   selecting
   a TOC section focuses the body in that section. A breadcrumb bar at the top shows the heading
   chain governing the visible text, nearest heading first
@@ -83,7 +93,8 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
 - Notes sidepanel: `m` opens a right-hand panel with a real
   multi-line editor (type where the box is, shortcuts mute while
   typing, paste, click to place cursor, wrap); `Esc` returns
-  focus to the body, `m` again or the collapsed `<` edge tab
+  focus to the body, `m` again while unfocused (it types
+  while the editor has focus) or the collapsed `<` edge tab
   collapses it (collapsed state remembered; the panel expands
   by default up to the configured text width when that fits
   right of the text column, else to the text's right edge,
@@ -124,10 +135,8 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   bar shows the docnote's directory path (Joplin: notebook
   and note ID); a long title truncates with `…` inside the
   frame, the `▸/▾ DOCNOTE:` prefix preserved. An empty
-  note shows `...`. Left at the editor's leftmost edge
-  (Vim normal `h` likewise) leaves the editor for the
-  main text exactly as it was when focus entered the
-  editor. Snapshot
+  note shows `...`. Left inside the editor never exits,
+  wrapping to the previous line's end; Esc is the way out. Snapshot
   files are read-only `SNAPSHOT-<16HEX>`, no extension. `M` opens the generated
   `index.md` (newest-updated first, source-missing marked).
   Pinned sidenotes fall back to tooltips while the panel is
@@ -136,8 +145,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   (final URL incl. query, absolute path, or `joplin://note/<id>`;
   heading fragment kept, default title `Document › Heading`)
   through an add/edit dialog with a folder picker (last-used
-  folder default, new folder inline, Remove when editing); `★`
-  marks a bookmarked document in the status bar and in
+  folder default, new folder inline, Remove when editing,
+  with confirmation); `★` stands left of the breadcrumb bar
+  for a bookmarked document and in
   HISTORY/FILES/NOTES rows, and `Ctrl+B` on a selected row
   bookmarks it. Stored as one Markdown file,
   `~/.local/share/zogg/bookmarks.md` (`bookmarks_file` config):
@@ -166,16 +176,16 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   Walking entries loads nothing; Enter on a document loads it
   and focuses the body, Enter on a directory/notebook/collection
   expands or collapses it in place (`l`/`h` walk the tree),
-  single click selects, double-click loads. There is no `..`
+  single click opens (Enter's semantics); keyboard j/k only
+  select, Enter commits. There is no `..`
   entry and no going above the Files/named root. Leaving the
   body to the left lands on each tab's context (current
   document revealed in the tree, current section, current
   stop); switching tabs keeps each tab's selection.
-  BACK/FORWARD stand on the breadcrumb line at the screen's
-  left edge. No shortcut opens
-  an external editor. The old flat file listing is disabled —
-  startup with no document, Back at the oldest stop, and Delete
-  all land in EXPLORE. With Joplin configured, new notes-sidepanel notes go
+  No shortcut opens an external editor. Startup with no
+  document lands in EXPLORE. Delete is local only: delete
+  after cursor in text, delete the selected bookmark/folder
+  in BOOKMARKS (with confirmation), inert elsewhere. With Joplin configured, new notes-sidepanel notes go
   to Joplin's `Zogg/Notes` notebook (`notes_backend:
   auto|filesystem|joplin`; existing filesystem notes still open
   locally, snapshots as note resources, offline outbox,
@@ -189,7 +199,7 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
 - Site search: when a page has a GET search form, a panel at the
   top of the page (scrolling with it) shows a search box — typing
   with it selected, Enter or click focuses it inline (Enter submits,
-  Esc leaves) — and `S` anywhere on the page opens a dialog that
+  Esc leaves) — and `S` in the body/TOC opens a dialog that
   submits to the site's own search (query remembered per site);
   the Open dialog accepts search templates (`w: term`
   Wikipedia, `r: term` Rosetta Code, configurable via
@@ -204,8 +214,29 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   text body width, `"wide"` at the terminal edge, `"none"` (the
   default) never; wrapped continuations carry a `↳` marker and
   the block stays left-aligned with the text body.
-- Text selection with copy on mouse-up, view-source on `v`, and the
-  current path or URL printed on exit for copy-paste.
+- Text selection never copies by itself: drag (clipped to the
+  region where the press began — body and docnote editor
+  never select into each other), double-click word,
+  triple-click line, then copy explicitly with Ctrl+C or `y`
+  (Markdown source) / `Y` (rendered; Shift+drag marks a
+  rendered selection). The same select/copy/paste keys work
+  in the editor and dialog fields (Ctrl+C/X/V/A/Z/Y).
+  Right-click does nothing. Blank panel clicks focus the
+  panel, never collapse it. View-source on `v`; the current
+  path or URL prints on exit for copy-paste.
+- Dialogs share one grammar: Tab/Shift+Tab through fields
+  then buttons, Enter primary, Space activates, Alt+letter
+  shortcuts, underlined shortcut letters; discarding unsaved
+  dialog text confirms (KEEP EDITING default); destructive
+  actions confirm with the safe button default. Open/Save As
+  and picker fields autocomplete like a browser URL bar:
+  ghost completion (Right/End accepts), suggestion list
+  (Down/Up preview, Enter opens, directory fills).
+- Small terminals: dialogs and help cap to the terminal with
+  scrolling bodies and pinned title/buttons; panels overlay
+  instead of crushing the body; below 40×10 one plain
+  too-small message shows current/minimum size and recovers
+  on resize.
 - Collapsible sections: every heading, every `<details>` region
   (inline too) and every multi-line paragraph folds (a paragraph
   folds to its first line, hiding only itself). The fold indicator
@@ -235,8 +266,8 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   root), counts, reading time and times in a dialog; the source row
   copies on click or Enter. With no document loaded, `i` shows root info.
 - Loading spinner with Esc-to-cancel for web fetches and conversions.
-- `o` opens a dialog for a file path or URL, with Tab completion
-  and history recall; URLs are sanitised to browser limits
+- `o` opens a dialog for a file path or URL, with browser-style
+  autocomplete and history recall; URLs are sanitised to browser limits
   (2048 characters, URL characters only) before anything is fetched.
 
 The design record is [docs/glowex-design.md](docs/glowex-design.md)

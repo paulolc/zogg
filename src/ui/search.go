@@ -71,6 +71,7 @@ type searchSpan struct {
 
 type searchState struct {
 	input   textinput.Model
+	fe      fieldEdit
 	editing bool
 	query   string
 	occ     []searchOcc
@@ -356,15 +357,16 @@ func (m *pagerModel) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		return m.confirmSearch()
 	}
-	var cmd tea.Cmd
-	st.input, cmd = st.input.Update(msg)
+	// Shared field core: Ctrl+C/X/V/A/Z/Y, selection
+	// (R21); non-modal prompt, Esc never confirms (R16).
+	st.fe.keyInput(&st.input, msg)
 	if st.input.Value() != st.query {
 		st.query = st.input.Value()
 		st.cur = -1
 		m.recomputeSearch()
 		m.refreshContent()
 	}
-	return cmd
+	return nil
 }
 
 // searchPaste inserts bracketed-paste text at the cursor
@@ -375,16 +377,14 @@ func (m *pagerModel) searchPaste(msg tea.PasteMsg) tea.Cmd {
 	if st == nil {
 		return nil
 	}
-	var cmd tea.Cmd
-	st.input, cmd = st.input.Update(
-		tea.PasteMsg{Content: sanitizePaste(msg.Content)})
+	st.fe.pasteInput(&st.input, msg.Content)
 	if st.input.Value() != st.query {
 		st.query = st.input.Value()
 		st.cur = -1
 		m.recomputeSearch()
 		m.refreshContent()
 	}
-	return cmd
+	return nil
 }
 
 // confirmSearch closes the input and moves to the nearest
@@ -560,8 +560,10 @@ func (m pagerModel) searchView() string {
 	if len(st.occ) > 0 {
 		count = fmt.Sprintf("%d/%d", st.cur+1, len(st.occ))
 	}
-	line := fmt.Sprintf(" /%s  %s  [enter: confirm, esc: cancel]",
-		st.input.View(), count)
+	fieldW := min(max(runewidth.StringWidth(st.input.Value())+1, 8),
+		max(m.common.width-48, 8))
+	line := fmt.Sprintf(" /%s  %s  SEARCH · Esc cancel · Enter confirm",
+		st.fe.viewInput(&st.input, fieldW, true), count)
 	line = truncate.StringWithTail(line, uint(max(0, m.common.width)), ellipsis) //nolint:gosec
 	if pad := m.common.width - ansi.PrintableRuneWidth(line); pad > 0 {
 		line += strings.Repeat(" ", pad)

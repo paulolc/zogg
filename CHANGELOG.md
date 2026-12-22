@@ -8,6 +8,70 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.16.0 — 2026-12-21
+
+- UX robustness (grilled and approved Dec 21, 2026;
+  requirements R1–R29 in the grill ledger): one explicit
+  input-owner stack and one binding table drive routing,
+  contextual help and status hints. Exactly one context
+  owns input; modals claim keyboard/mouse/wheel/paste;
+  unhandled input is inert; the Bubbles viewport keymap is
+  disabled, so no binding exists merely because a library
+  supplied it. `q`/`o`/`i` are delegated, never preempting:
+  `i` is contextual (image info over the image overlay,
+  hyperlink info over an annotation tooltip, page info in
+  document contexts). Delete is local only, so bookmark
+  Delete in EXPLORE works. TOC claims heading movement and
+  delegates reading keys; EXPLORE is a strong context
+  delegating only q/o/i, `?`, panel keys, Ctrl+B and
+  Shift+←/→ history. Panel keys open and focus (`t`
+  included); same key while focused collapses. Tab moves
+  focus between regions, `[`/`]` switch navbar tab in the
+  navbar only. One active highlight: inverse only for the
+  owner, remembered selections dimmed/underlined.
+- Esc peels one layer: dialog, overlay, prompt, editor,
+  source, clear search, docnote, navbar, loading, status,
+  Exit. Dirty modal text confirms DISCARD/KEEP EDITING
+  (KEEP default); cancellation restores. One dialog
+  grammar: Tab fields-then-buttons, Enter primary, Space
+  activates, Alt+letter shortcuts, every control real,
+  inline ⚠ errors, validation before close. Browser-style
+  autocomplete in Open/Save As and picker fields: ghost
+  completion, suggestion preview, Enter opens, directory
+  fills. Image Info and tooltip hyperlink info dialogs;
+  site-search dialog is a real dialog with paste and
+  history. Contextual hints live in the status bar only,
+  which names the owner and what Esc does next; help is a
+  boxed overlay per context, Tab cycling all seven,
+  keys only.
+- Control keys mean text meaning in text contexts
+  (Ctrl+C/X/V/A/Z/Y with selection and undo in every
+  field, EXPLORE find, search, site panel, editor
+  prompts) and terminal meaning elsewhere (Ctrl+C Exit
+  dialog, Ctrl+Z suspend, only in non-text contexts).
+  Copy-on-select dropped: selecting never copies; copy is
+  explicit Ctrl+C/`y` (source) / `Y` (rendered), so
+  annotating a selection no longer clobbers the clipboard.
+  Paste is consistent everywhere text is edited, flattened
+  to one line in single-line fields; Ctrl+V pastes zogg's
+  last copy/cut. Safe defaults everywhere: bookmark
+  REMOVE and Ctrl+Alt+D confirm, Joplin conflict defaults
+  KEEP BOTH and Esc defers with the outbox preserved.
+  Mouse is spatial, keyboard focal: click focuses and
+  acts, blank panel click focuses (never collapses), drag
+  selection is owned and clipped by the press region
+  (body and docnote editor never select into each other),
+  double-click word / triple-click line, right-click
+  inert, navbar separator drags live with double-click
+  reset. Small terminals: dialogs/help cap with pinned
+  title/buttons and scrolling body, panels overlay, below
+  40×10 one plain too-small message. Annotation tooltip
+  shows no layer selector or indicator for one annotation
+  from one layer. Dead surfaces removed: the old stash
+  listing and its search machinery, navTabHistory/
+  navFocusHistory, moveTocSelection. README reconciled
+  against the binding table.
+
 ## v2.15.1 — 2026-12-21
 
 - B29 annotation surface patch (approved Dec 21, 2026):

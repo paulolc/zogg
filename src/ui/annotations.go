@@ -12,10 +12,8 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/atotto/clipboard"
 	runewidth "github.com/mattn/go-runewidth"
 	"github.com/muesli/reflow/ansi"
-	"github.com/muesli/termenv"
 )
 
 // Annotations (design B29, v2.15.0; surface patch
@@ -895,7 +893,7 @@ func (m pagerModel) annTooltip() (annTipLayout, bool) {
 	// case; paging is discovered by a first wrap and
 	// then reserved for, so the last line's arrows
 	// never cover text the reader cannot reach.
-	selector := multiLayer || hyperlink != ""
+	selector := multiLayer // R29: no selector/indicator for one layer
 	paging := false
 	var pages [][]string
 	for pass := 0; pass < 3; pass++ {
@@ -923,7 +921,7 @@ func (m pagerModel) annTooltip() (annTipLayout, bool) {
 		}
 		pages = annTipPages(words, briefWords, maxRows, rowWidth)
 		nowPaging := len(pages) > 1
-		nowSelector := selector || nowPaging
+		nowSelector := selector // R29: paging alone adds no layer chrome
 		if nowPaging == paging && nowSelector == selector {
 			break
 		}
@@ -1843,8 +1841,10 @@ func (e *annEditor) key(msg tea.KeyPressMsg, width int) {
 			annCopyText(e.selectedText())
 		}
 	case "ctrl+v":
-		if text, err := clipboard.ReadAll(); err == nil && text != "" {
-			e.insert(text)
+		// Last-copy register, never the OS clipboard
+		// (R23).
+		if lastCopy != "" {
+			e.insert(lastCopy)
 		}
 	case "backspace":
 		e.backspace()
@@ -1933,10 +1933,10 @@ func annRowOffsetAtCol(row annEditorRow, col int) int {
 	return row.start + len([]rune(row.text))
 }
 
-// annCopyText copies by both routes, as elsewhere.
+// annCopyText copies by both routes and records the
+// last-copy register, as elsewhere (R23).
 func annCopyText(text string) {
-	termenv.Copy(text)
-	_ = clipboard.WriteAll(text)
+	copyText(text)
 }
 
 // annDialog is the create/edit modal.
@@ -1951,9 +1951,21 @@ type annDialog struct {
 
 	editor    annEditor
 	hyperlink textinput.Model
-	layer     string
-	options   []string // Default first, then alphabetical
-	global    bool
+	feLink    fieldEdit
+	feLayer   fieldEdit
+	// layerSugg is the layer picker's type-to-filter
+	// suggestion state (R19).
+	layerSugg suggState
+	// Explanation drag selection (R26), armed by a
+	// press in the editor pill.
+	editorDrag   bool
+	editorClicks fieldEdit
+	editorAnchor int
+	editorRect   annRect
+	editorInner  int
+	layer        string
+	options      []string // Default first, then alphabetical
+	global       bool
 
 	focus  int // annFocus*
 	button int
@@ -2000,6 +2012,46 @@ func (d *annDialog) setFocus(i int) {
 			d.layerInput.Focus()
 		}
 	}
+}
+
+// dragFE/dragInput expose the single-line field a drag
+// press armed, if any.
+func (d *annDialog) dragFE() *fieldEdit {
+	if d.feLink.dragging {
+		return &d.feLink
+	}
+	if d.feLayer.dragging {
+		return &d.feLayer
+	}
+	return nil
+}
+
+func (d *annDialog) dragInput() *textinput.Model {
+	if d.feLink.dragging {
+		return &d.hyperlink
+	}
+	return &d.layerInput
+}
+
+// annEditorDragMotion extends an Explanation drag,
+// clipped to the editor pill rect (R26); release copies
+// nothing (R22).
+func (m *pagerModel) annEditorDragMotion(msg tea.MouseMotionMsg) tea.Cmd {
+	d := m.annDlg
+	r := d.editorRect
+	x := min(max(msg.X, r.x), r.x+max(r.w-1, 0))
+	y := min(max(msg.Y, r.y), r.y+max(r.h-1, 0))
+	area := max(d.editorInner-4, 1)
+	rows := d.editor.layout(area)
+	vis := d.editor.scroll + (y - r.y)
+	if vis < 0 || vis >= len(rows) {
+		return nil
+	}
+	off := annRowOffsetAtCol(rows[vis], max(x-r.x, 0))
+	d.editor.anchor = d.editorAnchor
+	d.editor.cursor = off
+	d.editor.sel = d.editorAnchor != off
+	return nil
 }
 
 // annLayerOptions builds the dropdown options: panel
@@ -2139,6 +2191,18 @@ func (m pagerModel) annEditorRows() int {
 	}
 }
 
+// annotationDialogKey under the one dialog grammar
+// (R18): Tab/Shift+Tab ring Explanation -> Hyperlink ->
+// Layer -> Scope -> each button; Enter is a newline in
+// Explanation, saves from single-line/scope, activates
+// the focused button; Ctrl+S saves beside the visible
+// SAVE; Space types in text, toggles scope, activates
+// buttons; Alt+letter activates from anywhere except
+// word-edit letters in a text field; plain shortcut
+// letters with a non-text control focused; Up/Down move
+// fields except where the field claims them
+// (Explanation cursor, layer picker list). Esc peels
+// list, layer-creating, then the dirty guard.
 func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 	d := m.annDlg
 	if d == nil {
@@ -2148,6 +2212,7 @@ func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	// Confirmations: DISCARD/KEEP EDITING (keep is the
 	// default) and REMOVE/CANCEL (cancel default).
+	// Paste and Ctrl+C are inert here.
 	if d.confirmDiscard || d.confirmDelete {
 		switch key {
 		case keyEsc:
@@ -2158,15 +2223,26 @@ func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.annConfirmActivate(d.confirmButton)
 		default:
 			buttons := d.confirmButtons()
-			for i, b := range buttons {
-				if strings.ToLower(key) == b.shortcut() {
-					return m.annConfirmActivate(i)
-				}
+			if i := plainShortcut(msg, buttons); i >= 0 {
+				return m.annConfirmActivate(i)
+			}
+			if i := altShortcut(msg, buttons, false); i >= 0 {
+				return m.annConfirmActivate(i)
 			}
 		}
 		return nil
 	}
 
+	textFocused := d.focus == annFocusExplanation ||
+		d.focus == annFocusHyperlink ||
+		(d.focus == annFocusLayer && d.layerCreating)
+	if i := altShortcut(msg, d.buttons(), textFocused); i >= 0 {
+		if d.layerCreating && !m.annConfirmNewLayer() {
+			return nil
+		}
+		d.layerOpen = false
+		return m.annDialogActivate(i)
+	}
 	if key == "ctrl+s" {
 		if d.layerCreating && !m.annConfirmNewLayer() {
 			return nil
@@ -2178,6 +2254,10 @@ func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 		switch {
 		case d.layerOpen:
 			d.layerOpen = false // closes the list only
+		case d.layerCreating && d.layerSugg.sel >= 0:
+			d.restoreLayerTyped()
+			d.layerSugg.dismissed = true
+			d.feLayer.ghost = ""
 		case d.layerCreating:
 			d.layerCreating = false
 			d.layer = d.layerPrev
@@ -2199,11 +2279,23 @@ func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 		} else if d.layerCreating && !m.annConfirmNewLayer() {
 			return nil
 		}
-		next := d.focus + 1
-		if key == "shift+tab" {
-			next = d.focus - 1
+		// Ring: 4 fields/controls, then each button.
+		n := 4 + len(d.buttons())
+		pos := d.focus
+		if d.focus == annFocusButtons {
+			pos = 4 + d.button
 		}
-		d.setFocus((next + 5) % 5)
+		dir := 1
+		if key == "shift+tab" {
+			dir = -1
+		}
+		pos = ((pos+dir)%n + n) % n
+		if pos < 4 {
+			d.setFocus(pos)
+		} else {
+			d.button = pos - 4
+			d.setFocus(annFocusButtons)
+		}
 		return nil
 	}
 
@@ -2213,20 +2305,52 @@ func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 		d.editor.key(msg, max(m.annDialogInner()-4, 1))
 		return nil
 	case annFocusHyperlink:
-		if key == keyEnter {
+		switch key {
+		case keyEnter:
 			return m.saveAnnotationDialog()
+		case "up":
+			d.setFocus(annFocusExplanation)
+			return nil
+		case "down":
+			d.setFocus(annFocusLayer)
+			return nil
 		}
-		var cmd tea.Cmd
-		d.hyperlink, cmd = d.hyperlink.Update(msg)
-		return cmd
+		d.feLink.keyInput(&d.hyperlink, msg)
+		return nil
 	case annFocusLayer:
+		if !d.layerCreating && !d.layerOpen {
+			// Non-text control: plain shortcuts and
+			// field movement; typing starts the
+			// type-to-filter picker (R19).
+			switch key {
+			case "up":
+				d.setFocus(annFocusHyperlink)
+				return nil
+			case "down":
+				// Down opens the picker list
+				// (annLayerFieldKey); Scope is
+				// reached by Tab. Plain letters
+				// type-to-filter, so no plain
+				// shortcuts here; Alt+letter
+				// still activates.
+			}
+		}
 		return m.annLayerFieldKey(msg)
 	case annFocusScope:
 		switch key {
 		case "left", "right", "space":
 			d.global = !d.global
+		case "up":
+			d.setFocus(annFocusLayer)
+		case "down":
+			d.button = 0
+			d.setFocus(annFocusButtons)
 		case keyEnter:
 			return m.saveAnnotationDialog()
+		default:
+			if i := plainShortcut(msg, d.buttons()); i >= 0 {
+				return m.annDialogActivate(i)
+			}
 		}
 		return nil
 	case annFocusButtons:
@@ -2236,13 +2360,15 @@ func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 			d.button = (d.button - 1 + n) % n
 		case "right":
 			d.button = (d.button + 1) % len(d.buttons())
+		case "up":
+			d.setFocus(annFocusScope)
+		case "down":
+			d.setFocus(annFocusExplanation)
 		case keyEnter, "space":
 			return m.annDialogActivate(d.button)
 		default:
-			for i, b := range d.buttons() {
-				if strings.ToLower(key) == b.shortcut() {
-					return m.annDialogActivate(i)
-				}
+			if i := plainShortcut(msg, d.buttons()); i >= 0 {
+				return m.annDialogActivate(i)
 			}
 		}
 		return nil
@@ -2275,19 +2401,106 @@ func (m *pagerModel) annConfirmActivate(i int) tea.Cmd {
 	return nil
 }
 
-// annLayerFieldKey handles the layer dropdown and the
-// create-new text field it can turn into.
+// layerSuggestions are the existing layers extending
+// the typed filter prefix (R19).
+func (m *pagerModel) layerSuggestions() []string {
+	d := m.annDlg
+	if d.layerSugg.dismissed {
+		return nil
+	}
+	typed := d.layerInput.Value()
+	if d.layerSugg.sel >= 0 {
+		typed = d.layerSugg.typed
+	}
+	return filterPrefix(d.options, typed, 6)
+}
+
+func (m *pagerModel) annRefreshLayerGhost() {
+	d := m.annDlg
+	d.feLayer.ghost = ""
+	if !d.layerCreating || d.layerSugg.sel >= 0 ||
+		d.layerSugg.dismissed {
+		return
+	}
+	if d.layerInput.Position() != len([]rune(d.layerInput.Value())) {
+		return
+	}
+	d.feLayer.ghost = ghostSuffix(d.layerInput.Value(),
+		m.layerSuggestions())
+}
+
+func (d *annDialog) restoreLayerTyped() {
+	if d.layerSugg.sel >= 0 {
+		d.feLayer.setInputValue(&d.layerInput, d.layerSugg.typed, false)
+	}
+	d.layerSugg.sel = -1
+}
+
+// annLayerFieldKey handles the layer picker: closed, it
+// opens the dropdown on Enter/Down/Space and typing
+// starts type-to-filter over existing layers with new
+// values allowed (R19); creating, Down/Up navigate the
+// filtered list previewing, Enter on a highlighted
+// layer selects it, Enter with none confirms the typed
+// name as a new layer.
 func (m *pagerModel) annLayerFieldKey(msg tea.KeyPressMsg) tea.Cmd {
 	d := m.annDlg
 	key := msg.String()
 	if d.layerCreating {
-		if key == keyEnter {
+		switch key {
+		case keyEnter:
+			if d.layerSugg.sel >= 0 {
+				sugg := m.layerSuggestions()
+				if d.layerSugg.sel < len(sugg) {
+					d.layer = sugg[d.layerSugg.sel]
+					d.layerSugg.sel = -1
+					d.layerCreating = false
+					d.setFocus(annFocusLayer)
+					return nil
+				}
+			}
 			m.annConfirmNewLayer()
 			return nil
+		case "down", "up":
+			sugg := m.layerSuggestions()
+			preview := func(idx int) {
+				if d.layerSugg.sel < 0 {
+					d.layerSugg.typed = d.layerInput.Value()
+				}
+				d.layerSugg.sel = idx
+				d.feLayer.ghost = ""
+				d.feLayer.setInputValue(&d.layerInput, sugg[idx], false)
+			}
+			if key == "down" {
+				if d.layerSugg.sel < len(sugg)-1 {
+					preview(d.layerSugg.sel + 1)
+				}
+			} else {
+				switch {
+				case d.layerSugg.sel > 0:
+					preview(d.layerSugg.sel - 1)
+				case d.layerSugg.sel == 0:
+					d.restoreLayerTyped()
+					m.annRefreshLayerGhost()
+				}
+			}
+			return nil
+		case "right", "end":
+			if d.feLayer.ghost != "" &&
+				d.layerInput.Position() == len([]rune(d.layerInput.Value())) {
+				d.feLayer.setInputValue(&d.layerInput,
+					d.layerInput.Value()+d.feLayer.ghost, true)
+				m.annRefreshLayerGhost()
+				return nil
+			}
 		}
-		var cmd tea.Cmd
-		d.layerInput, cmd = d.layerInput.Update(msg)
-		return cmd
+		before := d.layerInput.Value()
+		d.feLayer.keyInput(&d.layerInput, msg)
+		if d.layerInput.Value() != before {
+			d.layerSugg.reset()
+		}
+		m.annRefreshLayerGhost()
+		return nil
 	}
 	options := append(append([]string(nil), d.options...), annCreateLayer)
 	if d.layerOpen {
@@ -2303,16 +2516,11 @@ func (m *pagerModel) annLayerFieldKey(msg tea.KeyPressMsg) tea.Cmd {
 		case "end":
 			d.layerIdx = len(options) - 1
 		default:
-			// First-letter jump through the options.
-			if msg.Text != "" {
-				for step := 1; step <= len(options); step++ {
-					idx := (d.layerIdx + step) % len(options)
-					if strings.HasPrefix(strings.ToLower(options[idx]),
-						strings.ToLower(msg.Text)) {
-						d.layerIdx = idx
-						break
-					}
-				}
+			// Typing closes the list into
+			// type-to-filter.
+			if msg.Text != "" && msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
+				d.layerOpen = false
+				m.annStartLayerFilter(msg.Text)
 			}
 		}
 		return nil
@@ -2326,17 +2534,26 @@ func (m *pagerModel) annLayerFieldKey(msg tea.KeyPressMsg) tea.Cmd {
 				d.layerIdx = i
 			}
 		}
-	case "up":
-		// Up opens too, highlighting the current layer.
-		d.layerOpen = true
-		d.layerIdx = 0
-		for i, o := range d.options {
-			if o == d.layer {
-				d.layerIdx = i
-			}
+	default:
+		if msg.Text != "" && msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
+			m.annStartLayerFilter(msg.Text)
 		}
 	}
 	return nil
+}
+
+// annStartLayerFilter turns the layer field into the
+// type-to-filter text pill seeded with text.
+func (m *pagerModel) annStartLayerFilter(text string) {
+	d := m.annDlg
+	d.layerPrev = d.layer
+	d.layerCreating = true
+	d.layerSugg.reset()
+	d.layerInput.SetValue(text)
+	d.layerInput.CursorEnd()
+	d.feLayer.clearSel(d.layerInput.Position())
+	d.layerInput.Focus()
+	m.annRefreshLayerGhost()
 }
 
 // annSelectLayerOption applies a dropdown choice;
@@ -2347,6 +2564,7 @@ func (m *pagerModel) annSelectLayerOption(idx int) {
 	if idx >= len(d.options) {
 		d.layerPrev = d.layer
 		d.layerCreating = true
+		d.layerSugg.reset()
 		d.layerInput.SetValue("")
 		d.layerInput.Focus()
 		return
@@ -2406,13 +2624,25 @@ func (m *pagerModel) annDialogActivate(i int) tea.Cmd {
 	return nil
 }
 
+// annotationDialogPaste routes bracketed paste to the
+// focused text field; with scope/buttons/layer-closed
+// focused it goes to the Explanation, the first text
+// field (R23). During a confirmation it is inert —
+// never editing behind the confirm.
 func (m *pagerModel) annotationDialogPaste(content string) {
 	d := m.annDlg
-	if d == nil {
+	if d == nil || d.confirmDiscard || d.confirmDelete {
 		return
 	}
-	switch d.focus {
-	case annFocusExplanation:
+	switch {
+	case d.focus == annFocusHyperlink:
+		d.feLink.pasteInput(&d.hyperlink, content)
+	case d.focus == annFocusLayer && d.layerCreating:
+		d.restoreLayerTyped()
+		d.feLayer.pasteInput(&d.layerInput, content)
+		d.layerSugg.reset()
+		m.annRefreshLayerGhost()
+	default:
 		text := strings.Map(func(r rune) rune {
 			if r == '\n' || r == '\t' {
 				return r
@@ -2423,14 +2653,6 @@ func (m *pagerModel) annotationDialogPaste(content string) {
 			return r
 		}, content)
 		d.editor.insert(strings.ReplaceAll(text, "\t", "  "))
-	case annFocusHyperlink:
-		d.hyperlink, _ = d.hyperlink.Update(
-			tea.PasteMsg{Content: sanitizePaste(content)})
-	case annFocusLayer:
-		if d.layerCreating {
-			d.layerInput, _ = d.layerInput.Update(
-				tea.PasteMsg{Content: sanitizePaste(content)})
-		}
 	}
 }
 
@@ -2607,11 +2829,25 @@ func (m pagerModel) annDialogBody(inner int) annDialogLayout {
 	lay.body = append(lay.body, m.annEditorPillRows(inner)...)
 	lay.body = append(lay.body, label("Hyperlink", annFocusHyperlink))
 	lay.hyperlinkRow = len(lay.body)
-	lay.body = append(lay.body, inputPillRows(&d.hyperlink, inner)...)
+	lay.body = append(lay.body, inputPillRowsFE(&d.hyperlink,
+		&d.feLink, inner, d.focus == annFocusHyperlink)...)
 	lay.body = append(lay.body, label("Layer", annFocusLayer))
 	lay.layerFirst = len(lay.body)
 	if d.layerCreating {
-		lay.body = append(lay.body, inputPillRows(&d.layerInput, inner)...)
+		lay.body = append(lay.body, inputPillRowsFE(&d.layerInput,
+			&d.feLayer, inner, d.focus == annFocusLayer)...)
+		if sugg := m.layerSuggestions(); len(sugg) > 0 {
+			lay.listFirst = len(lay.body)
+			lay.listCount = len(sugg)
+			lay.listOffset = 0
+			for i, entry := range sugg {
+				text := "  " + annTruncate(entry, inner-2)
+				if i == d.layerSugg.sel {
+					text = revVideoOn + annPad(text, inner) + revVideoOff
+				}
+				lay.body = append(lay.body, modalRow(text))
+			}
+		}
 	} else {
 		lay.body = append(lay.body, annLayerPillRows(d, inner)...)
 		if d.layerOpen {
@@ -2825,24 +3061,62 @@ func (m *pagerModel) annotationDialogClick(x, y int) tea.Cmd {
 		rows := d.editor.layout(area)
 		vis := d.editor.scroll + bodyRow - lay.editorFirst
 		if vis >= 0 && vis < len(rows) {
-			d.editor.move(annRowOffsetAtCol(rows[vis],
-				max(col-2, 0)), false)
+			off := annRowOffsetAtCol(rows[vis], max(col-2, 0))
+			// Double-click word, triple-click
+			// paragraph; drag extends, release
+			// copies nothing (R22/R26).
+			clicks := d.editorClicks.clickCountAt(x, y)
+			switch clicks {
+			case 2:
+				a, b := wordRangeAt([]rune(d.editor.value), off)
+				d.editor.anchor, d.editor.cursor = a, b
+				d.editor.sel = a != b
+			case 3:
+				a, b := paragraphRangeAt(d.editor.value, off)
+				d.editor.anchor, d.editor.cursor = a, b
+				d.editor.sel = a != b
+			default:
+				d.editor.move(off, false)
+			}
+			d.editorDrag = true
+			d.editorAnchor = d.editor.anchor
+			d.editorInner = inner
+			d.editorRect = annRect{x: ox + 4,
+				y: oy + 2 + lay.editorFirst,
+				w: area, h: lay.editorRows}
 		}
 	case bodyRow >= lay.hyperlinkRow && bodyRow < lay.hyperlinkRow+3:
 		d.setFocus(annFocusHyperlink)
+		cur := armFieldDrag(&d.feLink, d.hyperlink.Value(), 0,
+			y, ox+4, max(inner-4, 1), x, y)
+		d.hyperlink.SetCursor(cur)
 	case lay.listFirst >= 0 && bodyRow >= lay.listFirst &&
 		bodyRow < lay.listFirst+lay.listCount:
 		d.setFocus(annFocusLayer)
-		m.annSelectLayerOption(
-			lay.listOffset + bodyRow - lay.listFirst)
+		if d.layerCreating {
+			sugg := m.layerSuggestions()
+			idx := bodyRow - lay.listFirst
+			if idx >= 0 && idx < len(sugg) {
+				d.layer = sugg[idx]
+				d.layerCreating = false
+				d.setFocus(annFocusLayer)
+			}
+		} else {
+			m.annSelectLayerOption(
+				lay.listOffset + bodyRow - lay.listFirst)
+		}
 	case bodyRow >= lay.layerFirst && bodyRow < lay.layerFirst+3:
 		d.setFocus(annFocusLayer)
-		if !d.layerCreating {
-			if d.layerOpen {
-				d.layerOpen = false
-			} else {
-				m.annLayerFieldKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-			}
+		if d.layerCreating {
+			d.restoreLayerTyped()
+			cur := armFieldDrag(&d.feLayer, d.layerInput.Value(), 1,
+				y, ox+4, max(inner-4, 1), x, y)
+			d.layerInput.SetCursor(cur)
+			m.annRefreshLayerGhost()
+		} else if d.layerOpen {
+			d.layerOpen = false
+		} else {
+			m.annLayerFieldKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 		}
 	case bodyRow == lay.scopeRow:
 		d.setFocus(annFocusScope)
@@ -2977,4 +3251,107 @@ func (m *pagerModel) jumpToAnnotation(id string) tea.Cmd {
 	}
 	return m.showStatusMessage(pagerStatusMessage{
 		"Annotation not located in this document (layer off?)", true})
+}
+
+// annInfoKey is tooltip `i` (R20): info dialog about the
+// annotation hyperlink where one exists, inert otherwise.
+func (m *pagerModel) annInfoKey() (tea.Cmd, bool) {
+	lay, ok := m.annTooltip()
+	if !ok || lay.hyperlink == "" {
+		return nil, false
+	}
+	link := lay.hyperlink
+	return func() tea.Msg {
+		return pageInfoMsg{imageIdx: -1,
+			rows:    []pageInfoRow{{"Hyperlink", link}},
+			copyVal: link}
+	}, true
+}
+
+// --- layer removal (R24) ---
+
+// requestRemoveAnnLayer is Delete on an ANNOTATIONS
+// layer row: a layer with annotations confirms, stating
+// they are kept and only membership goes; an empty
+// layer removes without confirmation. Default always
+// exists, so it cannot be removed.
+func (m *pagerModel) requestRemoveAnnLayer(layer string) tea.Cmd {
+	if layer == annDefaultLayer {
+		return m.showStatusMessage(pagerStatusMessage{
+			"The Default layer always exists", true})
+	}
+	count := m.annLayerCount(layer)
+	if count == 0 {
+		delete(m.ann.active, layer)
+		m.persistAnnPrefs()
+		m.rebuildExploreRows()
+		return m.showStatusMessage(pagerStatusMessage{
+			"Layer removed: " + layer, false})
+	}
+	d := &bookmarkDialog{
+		mode: bmDlgRemoveLayer, layerName: layer,
+		layerCount: count, button: 1, // CANCEL default
+		title: bmInput(""), second: bmInput(""),
+	}
+	d.snapshot()
+	d.focusField(2)
+	m.bookmarkDlg = d
+	return nil
+}
+
+// removeAnnLayer retags every annotation in the layer:
+// the layer tag comes off (membership removed, the
+// annotation kept in Default), PATCHed through the
+// existing update path with the offline queue as
+// fallback. Local state updates immediately.
+func (m *pagerModel) removeAnnLayer(layer string) tea.Cmd {
+	var targets []hypAnnotation
+	for i := range m.ann.list {
+		a := &m.ann.list[i]
+		if a.layer() != layer {
+			continue
+		}
+		var tags []string
+		for _, t := range a.Tags {
+			if !strings.HasPrefix(t, hypTagLayerPfx) {
+				tags = append(tags, t)
+			}
+		}
+		a.Tags = tags
+		targets = append(targets, *a)
+	}
+	delete(m.ann.active, layer)
+	m.persistAnnPrefs()
+	m.rebuildAnnotationLinks()
+	m.rebuildExploreRows()
+	m.refreshContent()
+	if len(targets) == 0 {
+		return nil
+	}
+	cfg := m.common.cfg
+	client := newHypClient(cfg)
+	return func() tea.Msg {
+		queued := 0
+		for _, a := range targets {
+			link := a.Hyperlink
+			p := hypPayload{
+				URI: a.URI, Text: a.Text, Tags: a.Tags,
+				Permissions: hypPerms{Read: a.Permissions.Read},
+				Target:      a.Target, Hyperlink: &link,
+			}
+			if _, err := client.patch(context.Background(), a.ID, p); err != nil {
+				r := loadHypReserve(cfg)
+				r.Queue = append(r.Queue,
+					hypQueuedPatch{ID: a.ID, Payload: p})
+				_ = saveHypReserve(cfg, r)
+				queued++
+			}
+		}
+		if queued > 0 {
+			return annSavedMsg{queued: true,
+				pending: hypPendingCount(cfg),
+				ann:     targets[len(targets)-1]}
+		}
+		return annSavedMsg{ann: targets[len(targets)-1]}
+	}
 }

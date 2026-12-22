@@ -37,12 +37,12 @@ func TestCitationAnchorLinksAreWalkable(t *testing.T) {
 
 func TestUnescapeMarkdown(t *testing.T) {
 	for in, want := range map[string]string{
-		`\[1\]`:  "[1]",
-		`\*x\*`:  "*x*",
-		`a\b`:    `a\b`, // backslash before a letter is literal
+		`\[1\]`:   "[1]",
+		`\*x\*`:   "*x*",
+		`a\b`:     `a\b`, // backslash before a letter is literal
 		`C:\\tmp`: `C:\tmp`,
-		"plain":  "plain",
-		`trail\`: `trail\`,
+		"plain":   "plain",
+		`trail\`:  `trail\`,
 	} {
 		if got := unescapeMarkdown(in); got != want {
 			t.Errorf("unescapeMarkdown(%q) = %q, want %q", in, got, want)

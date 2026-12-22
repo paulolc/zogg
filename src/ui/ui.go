@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,7 +11,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/log"
-	"github.com/muesli/gitcha"
 	"github.com/paulolc/zogg/src/utils"
 )
 
@@ -18,14 +18,6 @@ const (
 	statusMessageTimeout = time.Second * 3 // how long to show status messages like "stashed!"
 	ellipsis             = "…"
 )
-
-// markdownExtensions are the listing's file patterns:
-// Markdown, plus local HTML (v2.9.3), which opens through
-// the web conversion route.
-var markdownExtensions = []string{
-	"*.md", "*.mdown", "*.mkdn", "*.mkd", "*.markdown",
-	"*.html", "*.htm", "*.xhtml", "*.HTML", "*.HTM", "*.XHTML",
-}
 
 // NewProgram returns a new Tea program. The returned cleanup function
 // restores the terminal state and must be called after the program exits.
@@ -98,9 +90,15 @@ func (m model) exitLocation() string {
 	if m.common.cfg.ShellMode || !m.common.cfg.PrintLocationOnExit {
 		return ""
 	}
-	if m.state == stateShowDocument {
-		return m.pager.exitLocation()
+	if loc := m.pager.exitLocation(); loc != "" {
+		return loc
 	}
+	if m.pager.renderedPath != "" ||
+		m.pager.currentDocument.localPath != "" ||
+		m.pager.currentDocument.Body != "" {
+		return ""
+	}
+	// No document (EXPLORE startup): the browsed directory.
 	dir := m.common.cwd
 	if dir == "" {
 		dir = m.common.cfg.Path
@@ -156,39 +154,24 @@ type errMsg struct {
 
 func (e errMsg) Error() string { return e.err.Error() }
 
-type (
-	initLocalFileSearchMsg struct {
-		cwd string
-		ch  chan gitcha.SearchResult
-	}
-)
+type statusMessageTimeoutMsg applicationContext
 
-type (
-	foundLocalFileMsg       gitcha.SearchResult
-	localFileSearchFinished struct{}
-	statusMessageTimeoutMsg applicationContext
-)
+// fetchedMarkdownMsg carries a loaded local document.
+type fetchedMarkdownMsg *markdown
 
 // applicationContext indicates the area of the application something applies
 // to. Occasionally used as an argument to commands and messages.
 type applicationContext int
 
-const (
-	stashContext applicationContext = iota
-	pagerContext
-)
+const pagerContext applicationContext = iota
 
 // state is the top-level application state.
 type state int
 
-const (
-	stateShowStash state = iota
-	stateShowDocument
-)
+const stateShowDocument state = iota
 
 func (s state) String() string {
 	return map[state]string{
-		stateShowStash:    "showing file listing",
 		stateShowDocument: "showing document",
 	}[s]
 }
@@ -287,12 +270,7 @@ type model struct {
 	sixelHealPending bool
 
 	// Sub-models
-	stash stashModel
 	pager pagerModel
-
-	// Channel that receives paths to local markdown files
-	// (via the github.com/muesli/gitcha package)
-	localFileFinder chan gitcha.SearchResult
 }
 
 // openExplore lands in the EXPLORE tab (v2.12.1): the
@@ -370,7 +348,6 @@ func newModel(cfg Config, content string) tea.Model {
 		common: &common,
 		state:  stateShowDocument,
 		pager:  newPagerModel(&common),
-		stash:  newStashModel(&common),
 	}
 
 	path := cfg.Path
@@ -596,17 +573,30 @@ func (m model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// sanitizePaste flattens pasted text for the single-line
-// modal inputs (v2.4.6): newlines and other control
-// characters are dropped, so a multi-line paste joins into
-// one line instead of submitting or garbling the input.
+// sanitizePaste flattens pasted text for single-line
+// fields (v2.4.6; R23): newline runs collapse to one
+// space, tabs become spaces, other control characters
+// are dropped, and the ends are trimmed, so a multi-line
+// paste joins into one line instead of submitting,
+// erroring, or gluing words together.
 func sanitizePaste(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return -1
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			space = true
+		case r < 0x20 || r == 0x7f:
+			// dropped
+		default:
+			if space && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			space = false
+			b.WriteRune(r)
 		}
-		return r
-	}, s)
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // sixelRepaintMsg asks for the sixel state to be synced
@@ -761,6 +751,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return next, cmd
 	}
+	if o := nm.owner(); o.modal() {
+		nm.pager.statusOwner = &o
+	} else {
+		nm.pager.statusOwner = nil
+	}
 	if len(nm.sixelPainted) > 0 ||
 		(nm.state == stateShowDocument &&
 			nm.pager.overlayImage >= 0) {
@@ -787,98 +782,68 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.BackgroundColorMsg:
 		m.common.styles = newStyles(msg.IsDark())
-		m.stash.stylePaginators(m.common.styles)
 	case tea.PasteMsg:
-		// Bracketed paste (Shift+Insert in Paulo's terminal,
-		// v2.4.6): the modal inputs claim it as they claim
-		// keys. It used to fall through to the children,
-		// which is why the file browser find input — reached
-		// by that fallthrough — pasted while the Open/Save
-		// dialogs and the search input, routed only
-		// KeyPressMsg, did not.
-		if m.exitDlg || m.infoDlg != nil {
-			return m, nil
-		}
-		if m.openDlg != nil {
+		// R23/R6: paste goes to the top owner only if it is
+		// a text context, otherwise dropped, never routed
+		// underneath.
+		switch m.owner() {
+		case ownerOpen:
 			return m, m.openDialogPaste(msg)
-		}
-		if m.state == stateShowDocument &&
-			(m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || m.pager.notesFocused() || (m.pager.search != nil && m.pager.search.editing) || m.pager.explore.find != nil || m.pager.bookmarkDlg != nil || m.pager.annDlg != nil) {
+		case ownerEditor, ownerEditorPrompt, ownerExploreFind,
+			ownerSearchInput, ownerSitePanel, ownerSaveAs,
+			ownerSiteSearchDlg, ownerBookmarkDlg,
+			ownerAnnotationDlg:
 			var cmd tea.Cmd
 			m.pager, cmd = m.pager.update(msg)
 			return m, cmd
 		}
-		// Otherwise fall through to the children below: the
-		// listing's find input receives it there.
+		return m, nil
 	case tea.KeyPressMsg:
-		if m.exitDlg {
-			// The exit dialog (v2.4.5) takes the key.
+		// Owner dispatch (R1): the topmost owner claims the
+		// key. Root dialogs first; everything else is the
+		// pager's owner stack. No root preemption: q/o/i/
+		// Delete/Ctrl+C/Ctrl+Z mean what the owner says.
+		switch m.owner() {
+		case ownerExit:
 			return m, m.exitDialogKey(msg)
-		}
-		if m.infoDlg != nil && msg.String() != "ctrl+c" {
-			// The page info dialog (design B27) is modal;
-			// Ctrl+C still opens the exit dialog below.
+		case ownerPageInfo:
 			return m, m.pageInfoKey(msg)
-		}
-		if m.openDlg != nil && msg.String() != "ctrl+c" {
-			// The Open dialog (design B22) is modal over
-			// pager or listing: it owns the keyboard;
-			// Ctrl+C still opens the exit dialog below,
-			// as with Save As.
+		case ownerOpen:
 			return m, m.openDialogKey(msg)
 		}
-		if m.state == stateShowDocument && (m.pager.saveAs != nil || m.pager.siteSearchDlg != nil || m.pager.sitePanelEdit != nil || m.pager.notesFocused() || m.pager.notes.reattach != nil || (m.pager.search != nil && m.pager.search.editing) || m.pager.explore.find != nil || m.pager.bookmarkDlg != nil || m.pager.annDlg != nil) &&
-			(msg.String() != "ctrl+c" || m.pager.notesFocused()) {
-			// Ctrl+C is copy in the focused notes editor
-			// (design B40); elsewhere it still opens the
-			// exit dialog below.
-			// A modal input (Save As B16, search B15)
-			// owns the keyboard: typed q/h must not exit or
-			// unload the document. Ctrl+C still opens the
-			// exit dialog below.
-			var cmd tea.Cmd
-			m.pager, cmd = m.pager.update(msg)
-			return m, cmd
-		}
-		switch msg.String() {
-		case "q":
-			// q opens the exit dialog in both modes
-			// (v2.4.5); it never exits directly.
-			m.openExitDialog()
-			return m, nil
-
-		case "delete":
-			// Delete opens EXPLORE (v2.12.1; it used to
-			// unload to the file listing).
-			if m.state == stateShowDocument {
-				return m, m.openExplore()
+		// Delegated q/o/i from document contexts (R3)
+		// take effect at once at the root; overlays and
+		// text/modal owners keep their own meanings in
+		// the pager.
+		switch m.owner() {
+		case ownerBody, ownerTOC, ownerExplore, ownerBackForward:
+			switch msg.String() {
+			case "q":
+				return m.update(exitDialogMsg{})
+			case "o":
+				return m.update(openDialogMsg{})
+			case "i":
+				if m.pager.ann.tipFocus == annCtlNone &&
+					!m.pager.ann.tipListOpen {
+					return m.update(pageInfoMsg{imageIdx: -1})
+				}
+			case "ctrl+c":
+				if !m.pager.tsel.active {
+					return m.update(exitDialogMsg{})
+				}
+			case "esc":
+				if m.pager.escAction() == "Esc exit dialog" {
+					return m.update(exitDialogMsg{})
+				}
 			}
-
-		case "o":
-			m.openOpenDialog()
-			return m, nil
-
-		case "i":
-			m.openPageInfo()
-			return m, nil
-
-		case "ctrl+z":
-			return m, tea.Suspend
-
-		// Ctrl+C opens the exit dialog no matter where in
-		// the application you are (v2.4.5) — over a modal
-		// input too, STAY returning to it.
-		case "ctrl+c":
-			m.openExitDialog()
-			return m, nil
 		}
-
+		var cmd tea.Cmd
+		m.pager, cmd = m.pager.update(msg)
+		return m, cmd
 	case tea.MouseMsg:
-		if m.exitDlg {
-			// The exit dialog claims the mouse as it
-			// claims the keyboard (v2.4.5): a click on a
-			// button activates it, no click reaches the
-			// page beneath.
+		// Modals/overlays claim the mouse everywhere (R4/R7).
+		switch m.owner() {
+		case ownerExit:
 			if click, ok := msg.(tea.MouseClickMsg); ok &&
 				click.Button == tea.MouseLeft {
 				buttons := exitButtonsFor(m.common.cfg.ShellMode)
@@ -891,44 +856,40 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			return m, nil
-		}
-		if m.infoDlg != nil {
-			// The page info dialog claims the mouse
-			// (design B27): CLOSE closes, the source
-			// row copies.
+		case ownerPageInfo:
 			if click, ok := msg.(tea.MouseClickMsg); ok &&
 				click.Button == tea.MouseLeft {
 				m.pageInfoClick(click.X, click.Y)
 			}
 			return m, nil
-		}
-		if m.openDlg != nil {
-			// The Open dialog claims the mouse as it
-			// claims the keyboard (design B22, v2.4.5
-			// buttons): a click activates a button,
-			// completes to a dropdown suggestion, or
-			// refocuses the input.
-			if click, ok := msg.(tea.MouseClickMsg); ok &&
-				click.Button == tea.MouseLeft {
-				cmd, repaint := m.openDialogClick(click.X, click.Y)
-				if repaint && cmd == nil {
-					cmd = tea.ClearScreen
+		case ownerOpen:
+			switch msg := msg.(type) {
+			case tea.MouseClickMsg:
+				if msg.Button == tea.MouseLeft {
+					cmd, repaint := m.openDialogClick(msg.X, msg.Y)
+					if repaint && cmd == nil {
+						cmd = tea.ClearScreen
+					}
+					return m, cmd
 				}
-				return m, cmd
+			case tea.MouseMotionMsg:
+				if m.openFieldDragMotion(msg) {
+					return m, nil
+				}
+			case tea.MouseReleaseMsg:
+				if m.openFieldDragRelease() {
+					return m, nil
+				}
 			}
 			return m, nil
 		}
-	// Window size is received when starting up and on every resize
+		var cmd tea.Cmd
+		m.pager, cmd = m.pager.update(msg)
+		return m, cmd
 	case tea.WindowSizeMsg:
 		m.common.width = msg.Width
 		m.common.height = msg.Height
-		m.stash.setSize(msg.Width, msg.Height)
 		m.pager.setSize(msg.Width, msg.Height)
-
-	case initLocalFileSearchMsg:
-		m.localFileFinder = msg.ch
-		m.common.cwd = msg.cwd
-		cmds = append(cmds, findNextLocalFile(m))
 
 	case openDocMsg:
 		// A document the pager opened. Routed here so an
@@ -947,8 +908,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case webLoadFailedMsg:
-		if m.pendingOpen != nil && m.pendingOpen.fromStash &&
-			m.state == stateShowStash &&
+		if m.pendingOpen != nil &&
 			!m.pager.loads().isCancelled(msg.loadID) {
 			// The dialog's URL failed from the listing,
 			// where the pager's status bar cannot show
@@ -967,8 +927,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Fall through to the child routing below.
 
 	case webExternalMsg:
-		if m.pendingOpen != nil && m.pendingOpen.fromStash &&
-			m.state == stateShowStash && m.common.cfg.ShellMode {
+		if m.pendingOpen != nil && m.common.cfg.ShellMode {
 			// HTML with no converter, in shell mode the
 			// OS-opener hand-off is inert: the dialog
 			// says so instead of failing silently (B22).
@@ -1005,6 +964,21 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case contentRenderedMsg:
 		m.state = stateShowDocument
 
+	case openDialogMsg:
+		m.openOpenDialog()
+		return m, nil
+
+	case pageInfoMsg:
+		if msg.rows != nil {
+			m.infoDlg = &pageInfoState{rows: msg.rows,
+				copyRow: 0, copyValue: msg.copyVal}
+		} else if msg.imageIdx >= 0 {
+			m.infoDlg = m.pager.imageInfo(msg.imageIdx)
+		} else {
+			m.openPageInfo()
+		}
+		return m, nil
+
 	case exitDialogMsg:
 		// Esc in the pager (v2.9.8) opens the exit dialog;
 		// Esc in the dialog closes it (exitDialogKey).
@@ -1016,46 +990,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// land in EXPLORE (v2.12.1).
 		return m, m.openExplore()
 
-	case localFileSearchFinished:
-		// Always pass these messages to the stash so we can keep it updated
-		// about network activity, even if the user isn't currently viewing
-		// the stash.
-		stashModel, cmd := m.stash.update(msg)
-		m.stash = stashModel
-		return m, cmd
-
-	case foundLocalFileMsg:
-		if !m.common.cfg.servedPath(gitcha.SearchResult(msg).Path) {
-			// Outside the shell root or hidden (design B17):
-			// not listed.
-			cmds = append(cmds, findNextLocalFile(m))
-			return m, tea.Batch(cmds...)
-		}
-		newMd := localFileToMarkdown(m.common.cwd, gitcha.SearchResult(msg))
-		m.stash.addMarkdowns(newMd)
-		if m.stash.filterApplied() {
-			newMd.buildFilterValue()
-		}
-		if m.stash.shouldUpdateFilter() {
-			cmds = append(cmds, filterMarkdowns(m.stash))
-		}
-		cmds = append(cmds, findNextLocalFile(m))
-
-	case filteredMarkdownMsg:
-		if m.state == stateShowDocument {
-			newStashModel, cmd := m.stash.update(msg)
-			m.stash = newStashModel
-			cmds = append(cmds, cmd)
-		}
 	}
 
 	// Process children
 	switch m.state {
-	case stateShowStash:
-		newStashModel, cmd := m.stash.update(msg)
-		m.stash = newStashModel
-		cmds = append(cmds, cmd)
-
 	case stateShowDocument:
 		newPagerModel, cmd := m.pager.update(msg)
 		m.pager = newPagerModel
@@ -1066,14 +1004,29 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) View() tea.View {
+	// R27: below the minimum, one plain message with the
+	// current and minimum size; recovers on resize, state
+	// untouched.
+	if m.common.width > 0 && m.common.height > 0 &&
+		(m.common.width < 40 || m.common.height < 10) {
+		msg := fmt.Sprintf("Terminal too small: %dx%d (minimum 40x10)",
+			m.common.width, m.common.height)
+		v := tea.NewView(msg)
+		v.AltScreen = true
+		v.MouseMode = tea.MouseModeAllMotion
+		return v
+	}
+	if o := m.owner(); o.modal() {
+		m.pager.statusOwner = &o
+	} else {
+		m.pager.statusOwner = nil
+	}
 	var content string
 	switch {
 	case m.fatalErr != nil:
 		content = errorView(m.common.styles, m.fatalErr, true)
-	case m.state == stateShowDocument:
-		content = m.pager.View()
 	default:
-		content = m.stash.view()
+		content = m.pager.View()
 	}
 
 	if m.infoDlg != nil {
@@ -1186,98 +1139,10 @@ func errorView(styles Styles, err error, fatal bool) string {
 	return "\n" + indent(s, 3)
 }
 
-// COMMANDS
-
-func findLocalFiles(m commonModel) tea.Cmd {
-	return func() tea.Msg {
-		log.Info("findLocalFiles")
-		var (
-			cwd = m.cfg.Path
-			err error
-		)
-		if m.cfg.ShellMode {
-			cwd = m.cfg.shellRoot()
-		}
-
-		if cwd == "" {
-			cwd, err = os.Getwd()
-		} else {
-			// cfg.Path may name a document (file or URL
-			// argument, shell_start) rather than the listing
-			// root, now that the search also runs on a
-			// document start (v2.3.2): a file roots the
-			// listing at its directory; anything else that
-			// is not a directory (a URL, piped input's
-			// empty path handled above) roots it at the
-			// working directory.
-			var info os.FileInfo
-			info, err = os.Stat(cwd)
-			switch {
-			case err == nil && info.IsDir():
-				cwd, err = filepath.Abs(cwd)
-			case err == nil:
-				cwd, err = filepath.Abs(filepath.Dir(cwd))
-			default:
-				cwd, err = os.Getwd()
-			}
-		}
-
-		// Note that this is one error check for both cases above
-		if err != nil {
-			log.Error("error finding local files", "error", err)
-			return errMsg{err: err}
-		}
-
-		log.Debug("local directory is", "cwd", cwd)
-
-		// Switch between FindFiles and FindAllFiles to bypass .gitignore rules
-		var ch chan gitcha.SearchResult
-		if m.cfg.ShowAllFiles {
-			ch, err = gitcha.FindAllFilesExcept(cwd, markdownExtensions, nil)
-		} else {
-			ch, err = gitcha.FindFilesExcept(cwd, markdownExtensions, ignorePatterns(m))
-		}
-
-		if err != nil {
-			log.Error("error finding local files", "error", err)
-			return errMsg{err: err}
-		}
-
-		return initLocalFileSearchMsg{ch: ch, cwd: cwd}
-	}
-}
-
-func findNextLocalFile(m model) tea.Cmd {
-	return func() tea.Msg {
-		res, ok := <-m.localFileFinder
-
-		if ok {
-			// Okay now find the next one
-			return foundLocalFileMsg(res)
-		}
-		// We're done
-		log.Debug("local file search finished")
-		return localFileSearchFinished{}
-	}
-}
-
 func waitForStatusMessageTimeout(appCtx applicationContext, t *time.Timer) tea.Cmd {
 	return func() tea.Msg {
 		<-t.C
 		return statusMessageTimeoutMsg(appCtx)
-	}
-}
-
-// ETC
-
-// Convert a Gitcha result to an internal representation of a markdown
-// document. Note that we could be doing things like checking if the file is
-// a directory, but we trust that gitcha has already done that.
-func localFileToMarkdown(cwd string, res gitcha.SearchResult) *markdown {
-	return &markdown{
-		localPath: res.Path,
-		Note:      stripAbsolutePath(res.Path, cwd),
-		Modtime:   res.Info.ModTime(),
 	}
 }
 
@@ -1299,4 +1164,26 @@ func indent(s string, n int) string {
 		fmt.Fprintf(&b, "%s%s\n", i, v)
 	}
 	return b.String()
+}
+
+// zoggLogoView is the status-bar logo.
+func zoggLogoView(styles Styles) string {
+	return styles.logoStyle.Render(" Zogg ")
+}
+
+// loadLocalMarkdown loads a local document for the pager:
+// Markdown as-is, HTML through the conversion route.
+func loadLocalMarkdown(cfg Config, md *markdown) tea.Cmd {
+	return func() tea.Msg {
+		if md.localPath == "" {
+			return errMsg{err: errors.New("could not load file: missing path")}
+		}
+		body, err := loadLocalDocumentBody(cfg, md.localPath)
+		if err != nil {
+			log.Debug("error reading local file", "error", err)
+			return errMsg{err: err}
+		}
+		md.Body = body
+		return fetchedMarkdownMsg(md)
+	}
 }

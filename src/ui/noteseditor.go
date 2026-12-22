@@ -6,8 +6,6 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/atotto/clipboard"
-	"github.com/muesli/termenv"
 )
 
 // Notes editor core (design B40, v2.11.0): a shared
@@ -100,6 +98,8 @@ func (np *notesPanel) resetEditorState() {
 	np.vimG = false
 	np.promptKind = notesPromptNone
 	np.promptInput = ""
+	np.promptCursor = 0
+	np.promptFE = fieldEdit{}
 	np.promptFind = ""
 	np.editorMsg = ""
 	np.scroll = 0
@@ -490,8 +490,7 @@ func (m *pagerModel) notesMoveVisualRows(delta int, extend bool) {
 // --- clipboard ---
 
 func copyNoteText(text string) {
-	termenv.Copy(text)
-	_ = clipboard.WriteAll(text)
+	copyText(text) // clipboard + last-copy register (R23)
 }
 
 // --- find / replace / goto prompts ---
@@ -539,17 +538,26 @@ func (m *pagerModel) notesFindNext(query string, from int) bool {
 	return true
 }
 
+// notesPromptKey edits the find/replace/go-to prompt
+// through the shared field core (R21): Ctrl+C/X/V/A/Z/Y
+// and selection work in the prompt, Ctrl+r is inert,
+// paste lands in the prompt (notesPaste), and Esc
+// discards without confirming (R16).
 func (m *pagerModel) notesPromptKey(msg tea.KeyPressMsg) tea.Cmd {
 	np := &m.notes
 	switch msg.String() {
 	case keyEsc:
 		np.promptKind = notesPromptNone
 		np.promptInput = ""
+		np.promptCursor = 0
+		np.promptFE = fieldEdit{}
 		return nil
 	case "enter":
 		input := np.promptInput
 		kind := np.promptKind
 		np.promptInput = ""
+		np.promptCursor = 0
+		np.promptFE = fieldEdit{}
 		switch kind {
 		case notesPromptFind, notesPromptVimSearch:
 			np.promptKind = notesPromptNone
@@ -575,17 +583,21 @@ func (m *pagerModel) notesPromptKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 		}
 		return nil
-	case "backspace":
-		if r := []rune(np.promptInput); len(r) > 0 {
-			np.promptInput = string(r[:len(r)-1])
-		}
-		return nil
-	default:
-		if msg.Text != "" {
-			np.promptInput += msg.Text
-		}
-		return nil
 	}
+	if v, c, handled := np.promptFE.key(np.promptInput,
+		np.promptCursor, msg); handled {
+		np.promptInput, np.promptCursor = v, c
+	}
+	return nil
+}
+
+// openNotesPrompt arms a prompt with its field-editor
+// state reset and the cursor at the end.
+func (np *notesPanel) openNotesPrompt(kind notesPromptKind, input string) {
+	np.promptKind = kind
+	np.promptInput = input
+	np.promptCursor = len([]rune(input))
+	np.promptFE = fieldEdit{}
 }
 
 func (m *pagerModel) notesReplaceAll(find, replace string) tea.Cmd {
@@ -727,23 +739,23 @@ func (m *pagerModel) notesTypingKey(msg tea.KeyPressMsg, vimInsert bool) (tea.Cm
 		}
 	case "ctrl+v":
 		if !vimInsert {
-			if text, err := clipboard.ReadAll(); err == nil && text != "" {
-				return m.notesInsertText(text, false), true
+			// Last-copy register, never the OS
+			// clipboard (R23).
+			if lastCopy != "" {
+				return m.notesInsertText(lastCopy, false), true
 			}
 			return nil, true
 		}
 	case "ctrl+f":
 		if !vimInsert {
-			np.promptKind = notesPromptFind
-			np.promptInput = np.lastFind
+			np.openNotesPrompt(notesPromptFind, np.lastFind)
 			return nil, true
 		}
 		m.notesMoveCursor(np.cursor+1, false)
 		return nil, true
 	case "ctrl+h":
 		if !vimInsert {
-			np.promptKind = notesPromptReplaceFind
-			np.promptInput = np.lastFind
+			np.openNotesPrompt(notesPromptReplaceFind, np.lastFind)
 			return nil, true
 		}
 		// Vim insert: Ctrl+H is backspace.
@@ -757,8 +769,7 @@ func (m *pagerModel) notesTypingKey(msg tea.KeyPressMsg, vimInsert bool) (tea.Cm
 		return nil, true
 	case "ctrl+g":
 		if !vimInsert {
-			np.promptKind = notesPromptGoto
-			np.promptInput = ""
+			np.openNotesPrompt(notesPromptGoto, "")
 			return nil, true
 		}
 	case "shift+left":
@@ -1213,8 +1224,7 @@ func (m *pagerModel) notesVimNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 		np.vimG = true
 		return nil
 	case "/":
-		np.promptKind = notesPromptVimSearch
-		np.promptInput = ""
+		np.openNotesPrompt(notesPromptVimSearch, "")
 		return nil
 	case "n":
 		if np.lastFind != "" {

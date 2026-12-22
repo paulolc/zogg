@@ -29,8 +29,6 @@ const (
 	lineNumberWidth = 4
 )
 
-var pagerHelpHeight int
-
 type (
 	contentRenderedMsg struct {
 		content string
@@ -72,6 +70,15 @@ type openExploreMsg struct{}
 // dialog (v2.9.8: Esc in the pager, after the load-cancel,
 // search and source-view precedences).
 type exitDialogMsg struct{}
+
+// openDialogMsg / pageInfoMsg ask the root to open its
+// dialogs: q/o/i are delegated upward (R3), never preempting.
+type openDialogMsg struct{}
+type pageInfoMsg struct {
+	imageIdx int // -1 page, else image
+	rows     []pageInfoRow
+	copyVal  string
+}
 
 // openDocMsg carries a document the pager opened by following a link.
 type openDocMsg struct {
@@ -140,10 +147,12 @@ func (m pagerModel) textColumnLeft() int {
 }
 
 type pagerModel struct {
-	common   *commonModel
-	viewport viewport.Model
-	state    pagerState
-	showHelp bool
+	common        *commonModel
+	viewport      viewport.Model
+	state         pagerState
+	help          *helpState
+	statusOwner   *ownerKind
+	deleteNoteDlg *deleteNoteDialog
 
 	statusMessage      string
 	statusMessageTimer *time.Timer
@@ -226,18 +235,19 @@ type pagerModel struct {
 	// it was rendered with, plus the panel's live state. The
 	// state is per document view — it is not stored in history
 	// or the session.
-	toc         []tocEntry
-	margin      int
-	tocSel      int // entry the link walk is on; -1 when it is in the text
-	tocSavedSel int // text selection remembered at panel entry (v1.9.1)
-	tocOffset   int // first entry shown in the panel
-	tocOverride tocOverride
-	tocManual   bool // the reader toggled the panel with `t`; a resize defers to it (v1.9.2)
-	tocHover    int  // entry under the mouse; -1 when none (v1.9.2)
-	tocFree     bool // the panel was scrolled by hand; auto-anchoring is suspended
-	tocCur      int  // current-section entry at the last panel sync
-	tocPress    tocPressKind
-	tocPressRow int
+	toc            []tocEntry
+	margin         int
+	tocSel         int // entry the link walk is on; -1 when it is in the text
+	tocSavedSel    int // text selection remembered at panel entry (v1.9.1)
+	tocOffset      int // first entry shown in the panel
+	tocOverride    tocOverride
+	tocManual      bool // the reader toggled the panel with `t`; a resize defers to it (v1.9.2)
+	tocHover       int  // entry under the mouse; -1 when none (v1.9.2)
+	tocFree        bool // the panel was scrolled by hand; auto-anchoring is suspended
+	tocCur         int  // current-section entry at the last panel sync
+	tocPress       tocPressKind
+	tocPressRow    int
+	tocBorderClick time.Time
 
 	// Breadcrumb bar press (design B12): a press on the bar's
 	// row and the segment it landed on (-1 for none), completed
@@ -355,10 +365,9 @@ type pagerModel struct {
 	// keeps each tab's selection; entering from the body
 	// lands on the tab's context (current stop/section/
 	// document) instead.
-	navSelHistory  int
 	navSelContents int
 	navSelExplore  string // explore node ID
-	navSelValid    [3]bool
+	navSelValid    [2]bool
 	// navCmd carries an async command (EXPLORE reveal
 	// loads) out of the bool-only walk entry points.
 	navCmd tea.Cmd
@@ -401,6 +410,10 @@ type pagerModel struct {
 func newPagerModel(common *commonModel) pagerModel {
 	// Init viewport
 	vp := viewport.New()
+	// R6: no library-supplied bindings; every key is
+	// explicit in zogg's table, wheel re-homed in pager.
+	vp.KeyMap = viewport.KeyMap{}
+	vp.MouseWheelEnabled = false
 
 	linkOn, linkOff, linkUl := utils.LinkTextStyleANSI(common.cfg.GlamourStyle)
 	m := pagerModel{
@@ -420,7 +433,6 @@ func newPagerModel(common *commonModel) pagerModel {
 		crumbPressIdx:      -1,
 		crumbHover:         -1,
 		hoverNote:          -1,
-		navSelHistory:      -1,
 		navSelContents:     -1,
 		overlayImage:       -1,
 		loadState:          &loadTracker{},
@@ -448,12 +460,6 @@ func (m *pagerModel) setSize(w, h int) {
 	// the bar shows, so its height is unaffected.
 	m.viewport.SetHeight(h - statusBarHeight - m.topChromeHeight())
 
-	if m.showHelp {
-		if pagerHelpHeight == 0 {
-			pagerHelpHeight = strings.Count(m.helpView(), "\n")
-		}
-		m.viewport.SetHeight(m.viewport.Height() - (statusBarHeight + pagerHelpHeight))
-	}
 }
 
 // applyBreadcrumbSize re-derives the viewport height after a
@@ -463,18 +469,6 @@ func (m *pagerModel) setSize(w, h int) {
 func (m *pagerModel) applyBreadcrumbSize() {
 	if m.common != nil && m.common.height > 0 {
 		m.setSize(m.common.width, m.common.height)
-	}
-}
-
-func (m *pagerModel) setContent(s string) {
-	m.viewport.SetContent(s)
-}
-
-func (m *pagerModel) toggleHelp() {
-	m.showHelp = !m.showHelp
-	m.setSize(m.common.width, m.common.height)
-	if m.viewport.PastBottom() {
-		m.viewport.GotoBottom()
 	}
 }
 
@@ -504,9 +498,7 @@ func (m *pagerModel) unload() {
 	// Persist the session before the view state is torn down, so
 	// quitting from the file browser still resumes here (B11).
 	m.saveSession()
-	if m.showHelp {
-		m.toggleHelp()
-	}
+	m.help = nil
 	if m.statusMessageTimer != nil {
 		m.statusMessageTimer.Stop()
 	}
@@ -1022,6 +1014,11 @@ func (m pagerModel) paintSelection(content string) string {
 		}
 		on := revVideoOn
 		off := revVideoOff
+		if m.owner() != ownerBody {
+			// Remembered selection, weaker form (R13).
+			on = "\x1b[2;4m"
+			off = "\x1b[22;24m"
+		}
 		if m.linkUnderline && link.kind != kindFold &&
 			link.kind != kindSiteSearch {
 			on += "\x1b[4m"
@@ -1043,6 +1040,7 @@ func (m *pagerModel) handleLinkClick(x, y int) (tea.Cmd, bool) {
 		return nil, false
 	}
 	m.selIdx = idx
+	m.focusBody() // click moves focus and acts (R7)
 	m.tocSel = -1 // the walk is in the text now (design B1)
 	if cmd, ok := m.followSelected(); ok {
 		return cmd, true
@@ -1142,6 +1140,10 @@ func (m *pagerModel) moveLink(dir linkDir) bool {
 			m.enterTocPanel()
 			return true
 		}
+		if dir == dirRight && m.notes.sidebar.open {
+			m.focusNotesEditor()
+			return true
+		}
 		return false
 	}
 	top := m.viewport.YOffset()
@@ -1185,7 +1187,11 @@ func (m *pagerModel) moveLink(dir linkDir) bool {
 			}
 			return true
 		default:
-			m.panStep(dir)
+			if m.notes.sidebar.open && m.hoff >= m.maxHoff() {
+				m.focusNotesEditor()
+			} else {
+				m.panStep(dir)
+			}
 			return true
 		}
 	}
@@ -1255,9 +1261,13 @@ func (m *pagerModel) moveLink(dir linkDir) bool {
 			m.panStep(dir)
 		}
 	case dirRight:
-		// No link left on this line in that direction: the key
-		// falls through to a horizontal pan (design B9).
-		m.panStep(dir)
+		// Rightmost walk stop (R11): into the open docnote
+		// editor; Right never opens a closed panel.
+		if m.notes.sidebar.open {
+			m.focusNotesEditor()
+		} else {
+			m.panStep(dir)
+		}
 	}
 	return true
 }
@@ -1983,8 +1993,16 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.PasteMsg:
+		if m.deleteNoteDlg != nil || m.notes.conflict != nil ||
+			m.notes.reattach != nil || m.help != nil ||
+			m.overlayImage >= 0 {
+			return m, nil // modal/overlay, non-text (R6)
+		}
 		if m.notesFocused() {
 			return m, m.notesPaste(msg)
+		}
+		if m.siteSearchDlg != nil {
+			return m, m.siteSearchPaste(msg)
 		}
 		// Bracketed paste into the modal inputs (v2.4.6):
 		// Save As and the search input claim it as they
@@ -2058,6 +2076,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		if m.deleteNoteDlg != nil {
+			return m, m.deleteNoteKey(msg)
+		}
+		if m.help != nil {
+			return m, m.helpKey(msg)
+		}
 		// The reattach offer (design B38) is modal: an
 		// explicit choice, Esc declines.
 		if m.notes.reattach != nil {
@@ -2073,40 +2097,13 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.bookmarkDlg != nil {
 			return m, m.bookmarkDialogKey(msg)
 		}
-		// EXPLORE focus (B33/B34/B37): its own key set; Tab
-		// cycles panels; t/e/B/m/M/q/o/i/b/f keep their
-		// global meaning (h is the tree collapse here).
+		// EXPLORE focus (R9): strong context; only the named
+		// delegations fall through to the shared switch.
 		if m.navFocus == navFocusExplore && m.tocOpen() &&
 			!m.notesFocused() && m.saveAs == nil && m.siteSearchDlg == nil &&
 			(m.search == nil || !m.search.editing) && !m.sourceView {
-			switch msg.String() {
-			case "tab", "]":
-				if m.explore.find == nil {
-					return m, m.cycleNavTab(1)
-				}
-				if cmd, ok := m.exploreKey(msg); ok {
-					return m, cmd
-				}
-			case "shift+tab", "[":
-				if m.explore.find == nil {
-					return m, m.cycleNavTab(-1)
-				}
-				if cmd, ok := m.exploreKey(msg); ok {
-					return m, cmd
-				}
-			case "t", "e", "m", "M", "q", "o", "i", "b", "f", "B":
-				// Fall through to the global keys — but
-				// never while typing in the find input,
-				// where they are text.
-				if m.explore.find != nil {
-					if cmd, ok := m.exploreKey(msg); ok {
-						return m, cmd
-					}
-				}
-			default:
-				if cmd, ok := m.exploreKey(msg); ok {
-					return m, cmd
-				}
+			if cmd, ok := m.exploreKey(msg); ok {
+				return m, cmd
 			}
 		}
 		// The focused notes editor (design B38) mutes
@@ -2128,15 +2125,6 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.siteSearchDlg != nil {
 			return m, m.siteSearchKey(msg)
 		}
-		// Esc during a load cancels it (v1.10.0), landing back
-		// where the reader was; it outranks the dismissals
-		// below because the spinner is what the status bar is
-		// showing while the load runs.
-		if msg.String() == keyEsc {
-			if cmd, ok := m.cancelCurrentLoad(); ok {
-				return m, cmd
-			}
-		}
 		// The search input (design B15) is modal while open;
 		// Esc precedence puts load-cancel above it, handled
 		// just above, and input-cancel next.
@@ -2144,15 +2132,10 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, m.searchKey(msg)
 		}
 		if m.sourceView {
-			// View source (design B19): its own key set. A
-			// status message still dismisses first.
-			if (msg.String() == "q" || msg.String() == keyEsc) && m.state != pagerStateBrowse {
-				if msg.String() == keyEsc {
-					m.clearTextSelection()
-				}
-				m.state = pagerStateBrowse
-				return m, nil
-			}
+			// View source (design B19): its own key set.
+			// Esc exits source before dismissing a status
+			// message (R15) and never clears the text
+			// selection (R22).
 			return m, m.sourceViewKey(msg)
 		}
 		if m.overlayImage >= 0 {
@@ -2162,10 +2145,15 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// full-screen centred. Zoom: `z`/Esc/q
 			// returns to the frame, Enter closes.
 			switch msg.String() {
+			case "i":
+				idx := m.overlayImage
+				return m, func() tea.Msg { return pageInfoMsg{imageIdx: idx} }
+			case "q":
+				return m, func() tea.Msg { return exitDialogMsg{} }
 			case "enter":
 				m.closeImageOverlay()
 				return m, tea.ClearScreen
-			case keyEsc, "q":
+			case keyEsc:
 				if m.overlayZoom {
 					m.overlayZoom = false
 				} else {
@@ -2198,85 +2186,124 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				return m, m.sitePanelKey(msg)
 			}
 		}
-		if isCollectKey(msg) {
-			return m, m.createReference(true)
+		// TOC focus (R8): claims heading movement; inert
+		// keys stay inert; reading keys delegate below.
+		if m.navFocus == navFocusContents && m.tocOpen() && !m.sourceView {
+			switch msg.String() {
+			case "j", "down":
+				m.moveNavSelection(dirDown)
+				return m, nil
+			case "k", "up":
+				m.moveNavSelection(dirUp)
+				return m, nil
+			case "space", "pgdown", "pgdn":
+				m.pageNavSelection(1)
+				return m, nil
+			case "pgup":
+				m.pageNavSelection(-1)
+				return m, nil
+			case "ctrl+d":
+				m.pageNavSelectionHalf(1)
+				return m, nil
+			case "ctrl+u":
+				m.pageNavSelectionHalf(-1)
+				return m, nil
+			case "g", "home":
+				m.tocSel = 0
+				m.clampNavOffset()
+				return m, nil
+			case "G", "end":
+				m.tocSel = max(0, len(m.toc)-1)
+				m.clampNavOffset()
+				return m, nil
+			case "delete", "a", "ctrl+r", "ctrl+shift+r",
+				"ctrl+alt+d", "d", "u", "l":
+				return m, nil
+			}
 		}
-		// Esc first dismisses a text selection, if one is active.
 		switch msg.String() {
-		case "q", keyEsc:
-			if m.state != pagerStateBrowse {
-				if msg.String() == keyEsc {
-					// Dismissing a status message with Esc also
-					// drops any text selection behind it (the
-					// "Copied selection" message leaves one).
-					m.clearTextSelection()
+		case "q":
+			return m, func() tea.Msg { return exitDialogMsg{} }
+		case "o":
+			return m, func() tea.Msg { return openDialogMsg{} }
+		case "i":
+			if m.ann.tipFocus != annCtlNone || m.ann.tipListOpen {
+				if cmd, ok := m.annInfoKey(); ok {
+					return m, cmd
 				}
+				return m, nil
+			}
+			return m, func() tea.Msg { return pageInfoMsg{imageIdx: -1} }
+		case "ctrl+c":
+			if m.tsel.active {
+				return m, m.copySelectionSource()
+			}
+			return m, func() tea.Msg { return exitDialogMsg{} }
+		case "ctrl+z":
+			return m, tea.Suspend
+		case "delete", "d", "u", "l":
+			return m, nil
+		case keyEsc:
+			if m.annEsc() {
+				return m, nil
+			}
+			if m.search != nil {
+				m.clearSearch()
+				return m, nil
+			}
+			if m.notes.sidebar.open {
+				return m, m.collapseNotesPanel()
+			}
+			if m.tocOpen() {
+				inPanel := m.navFocus != navFocusBody
+				m.collapseTocPanel()
+				if inPanel {
+					m.restoreTocSelection()
+				}
+				return m, nil
+			}
+			if cmd, ok := m.cancelCurrentLoad(); ok {
+				return m, cmd
+			}
+			if m.state == pagerStateStatusMessage {
 				m.state = pagerStateBrowse
 				return m, nil
 			}
-			if msg.String() == keyEsc {
-				// An active search clears before Esc can mean
-				// anything else (design B15): load-cancel and
-				// input-cancel already had their turn above.
-				if m.annEsc() {
-					return m, nil
-				}
-				if m.search != nil {
-					m.clearSearch()
-					return m, nil
-				}
-				// Esc ladder (v2.13.1): editor focus was
-				// already left by the editor's own Esc;
-				// next the docnote panel closes, then the
-				// navbar if open, then the Exit dialog.
-				// Dialog/search/source precedences above
-				// are unchanged.
-				if m.notes.sidebar.open {
-					return m, m.collapseNotesPanel()
-				}
-				if m.tocOpen() {
-					inPanel := m.navFocus != navFocusBody
-					m.collapseTocPanel()
-					if inPanel {
-						m.restoreTocSelection()
-					}
-					return m, nil
-				}
-				// Esc is the exit key (v2.9.8): it opens
-				// the exit dialog, and Esc in the dialog
-				// closes it. History back is `b` / the
-				// BACK button now.
-				return m, func() tea.Msg { return exitDialogMsg{} }
-			}
+			return m, func() tea.Msg { return exitDialogMsg{} }
 		case "b":
-			if m.backAvailable() {
-				if cmd, ok := m.historyMove(-1); ok {
-					return m, cmd
-				}
+			if cmd, ok := m.historyMove(-1); ok {
+				return m, cmd
 			}
 			return m, nil
 		case "f":
-			if m.forwardAvailable() {
-				if cmd, ok := m.historyMove(1); ok {
-					return m, cmd
-				}
+			if cmd, ok := m.historyMove(1); ok {
+				return m, cmd
 			}
 			return m, nil
+		// Scroll keys do not return here: they fall to the
+		// post-message prune/panel re-anchor/scroll-memory
+		// below, as the old library-keymap fallthrough did.
 		case "home", "g":
 			m.commitBodyWalk()
 			m.viewport.GotoTop()
 		case "end", "G":
 			m.commitBodyWalk()
 			m.viewport.GotoBottom()
-
-		case "d":
+		case "j":
+			m.commitBodyWalk()
+			m.viewport.ScrollDown(1)
+		case "k":
+			m.commitBodyWalk()
+			m.viewport.ScrollUp(1)
+		case "space":
+			m.commitBodyWalk()
+			m.viewport.PageDown()
+		case "ctrl+d":
 			m.commitBodyWalk()
 			m.viewport.HalfPageDown()
-
-		case "u":
+		case "ctrl+u":
 			m.commitBodyWalk()
 			m.viewport.HalfPageUp()
-
 		case "e":
 			// EXPLORE tab (v2.12.1). No shortcut opens
 			// an external editor.
@@ -2328,7 +2355,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, loadLocalMarkdown(m.common.cfg, &m.currentDocument)
 
 		case "?":
-			m.toggleHelp()
+			m.openHelp()
+			return m, nil
 
 		case "p":
 			// Pin/unpin the active sidenote (design B8).
@@ -2368,10 +2396,20 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 
-		case "tab", "]":
-			return m, m.cycleNavTab(1)
-		case "shift+tab", "[":
-			return m, m.cycleNavTab(-1)
+		case "tab":
+			return m, m.cycleFocusRegion(1)
+		case "shift+tab":
+			return m, m.cycleFocusRegion(-1)
+		case "]":
+			if m.navFocus != navFocusBody && m.tocOpen() {
+				return m, m.cycleNavTab(1)
+			}
+			return m, nil
+		case "[":
+			if m.navFocus != navFocusBody && m.tocOpen() {
+				return m, m.cycleNavTab(-1)
+			}
+			return m, nil
 
 		case "t":
 			// Toggle the table-of-contents panel (design B1).
@@ -2388,7 +2426,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// at Zogg/Notes when Joplin is the backend).
 			return m, m.openNotesIndex()
 		case "ctrl+alt+d":
-			return m, m.deleteCurrentJoplinNote()
+			return m, m.confirmDeleteJoplinNote()
 
 		case "s":
 			if m.common.cfg.ShellMode {
@@ -2502,6 +2540,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				m.pageNavSelection(dir)
 				return m, nil
 			}
+			m.commitBodyWalk()
+			if msg.String() == "pgup" {
+				m.viewport.PageUp()
+			} else {
+				m.viewport.PageDown()
+			}
 
 		case "shift+left":
 			if cmd, ok := m.historyMove(-1); ok {
@@ -2515,6 +2559,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 		}
+		// Keys that appended to cmds (c/y/Y) and the scroll
+		// keys fall through to the prune/re-anchor/Batch
+		// below; returning here discarded their commands.
 
 	// zogg has rendered the content
 	case contentRenderedMsg:
@@ -2615,6 +2662,29 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// the prune below then clears a selection whose link left the
 	// page.
 	case tea.MouseClickMsg:
+		// Modal/overlay claiming (R4/R7): one decision at
+		// the owner-stack top.
+		if m.help != nil {
+			return m, nil
+		}
+		if m.deleteNoteDlg != nil {
+			if msg.Button == tea.MouseLeft {
+				return m, m.deleteNoteClick(msg.X, msg.Y)
+			}
+			return m, nil
+		}
+		if m.notes.conflict != nil {
+			if msg.Button == tea.MouseLeft {
+				return m, m.conflictClick(msg.X, msg.Y)
+			}
+			return m, nil
+		}
+		if m.siteSearchDlg != nil {
+			if msg.Button == tea.MouseLeft {
+				return m, m.siteSearchClick(msg.X, msg.Y)
+			}
+			return m, nil
+		}
 		if m.notes.reattach != nil {
 			if msg.Button == tea.MouseLeft {
 				return m, m.reattachClick(msg.X, msg.Y)
@@ -2650,20 +2720,14 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if m.search != nil && m.search.editing {
-			return m, nil // modal input (design B15)
-		}
-		if m.sitePanelEdit != nil {
-			// A click in the focused box keeps focus; a
-			// click elsewhere leaves it and is claimed,
-			// following nothing (v2.9.9).
-			if msg.Button == tea.MouseLeft {
-				idx := m.linkAt(msg.X, msg.Y-m.topChromeHeight())
-				if idx < 0 || m.links[idx].kind != kindSiteSearch {
-					m.sitePanelEdit = nil
-				}
+		if m.sitePanelEdit != nil && msg.Button == tea.MouseLeft {
+			// Click in the box keeps focus; elsewhere
+			// moves focus there and acts (R7).
+			idx := m.linkAt(msg.X, msg.Y-m.topChromeHeight())
+			if idx >= 0 && m.links[idx].kind == kindSiteSearch {
+				return m, nil
 			}
-			return m, nil
+			m.sitePanelEdit = nil
 		}
 		// Source view (v2.4.7): presses start a text
 		// selection there too; a click follows nothing,
@@ -2695,6 +2759,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 
 	case tea.MouseMotionMsg:
+		if m.tocPress == tocPressBorder && msg.Button == tea.MouseLeft {
+			// Navbar separator drags live (R26).
+			m.navWidth = min(max(msg.X+1, 20), max(20, m.viewport.Width()-10))
+			m.refreshContent()
+			return m, nil
+		}
 		if m.notes.dragBorder && msg.Button == tea.MouseLeft {
 			m.notesMouseMotion(msg.X, msg.Y)
 			return m, nil
@@ -2702,8 +2772,13 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		if m.overlayImage >= 0 {
 			return m, nil
 		}
-		if m.saveAs != nil || (m.search != nil && m.search.editing) || m.sitePanelEdit != nil {
-			return m, nil // modal input (designs B16, B15; panel box v2.9.9)
+		if m.owner().modal() || m.help != nil {
+			// Claimed; dialog-field drag handled by the
+			// dialog slice via fieldDragMotion.
+			if cmd, ok := m.fieldDragMotion(msg); ok {
+				return m, cmd
+			}
+			return m, nil
 		}
 		if m.crumbPress {
 			// Motion during a breadcrumb press is not a
@@ -2769,6 +2844,15 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 
 	case tea.MouseReleaseMsg:
+		if msg.Button != tea.MouseLeft && msg.Button != tea.MouseNone {
+			return m, nil // right-click inert (R26)
+		}
+		if m.owner().modal() || m.help != nil {
+			if cmd, ok := m.fieldDragRelease(msg); ok {
+				return m, cmd
+			}
+			return m, nil
+		}
 		if m.ann.tipPress {
 			m.ann.tipPress = false
 			return m, nil
@@ -2782,9 +2866,6 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				return m, tea.ClearScreen
 			}
 			return m, nil
-		}
-		if m.saveAs != nil || (m.search != nil && m.search.editing) || m.sitePanelEdit != nil {
-			return m, nil // modal input (designs B16, B15; panel box v2.9.9)
 		}
 		if m.crumbPress {
 			if cmd, ok := m.crumbReleaseAt(msg.X, msg.Y); ok {
@@ -2801,11 +2882,16 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// viewport, which scrolls vertically. Bubbletea reports the
 	// shift modifier on the wheel message (Mouse.Mod).
 	case tea.MouseWheelMsg:
-		if m.overlayImage >= 0 || m.sitePanelEdit != nil {
-			return m, nil // scrolling blocked (v2.8.3; panel box v2.9.9)
-		}
-		if m.sourceView && !m.tsel.dragging {
-			m.clearTextSelection()
+		if m.owner().modal() || m.owner().overlay() {
+			if m.help != nil {
+				switch msg.Button {
+				case tea.MouseWheelDown:
+					m.help.scroll += 3
+				case tea.MouseWheelUp:
+					m.help.scroll = max(m.help.scroll-3, 0)
+				}
+			}
+			return m, nil // never scrolls behind (R7)
 		}
 		// The wheel over the BACK/FORWARD row or the
 		// breadcrumb bar does nothing: both are frozen,
@@ -2828,9 +2914,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				case msg.Button == tea.MouseWheelLeft ||
 					(msg.Mod&tea.ModShift != 0 && msg.Button == tea.MouseWheelUp):
 					m.notesPan = max(0, m.notesPan-step)
-				case m.notes.sidebar.focused && msg.Button == tea.MouseWheelDown:
+				case msg.Button == tea.MouseWheelDown:
 					m.notesMoveVisualRows(3, false)
-				case m.notes.sidebar.focused && msg.Button == tea.MouseWheelUp:
+				case msg.Button == tea.MouseWheelUp:
 					m.notesMoveVisualRows(-3, false)
 				}
 				return m, nil
@@ -2853,9 +2939,6 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			case msg.Button == tea.MouseWheelUp:
 				m.scrollTocPanel(-3)
 			}
-			if !m.tsel.dragging {
-				m.clearTextSelection()
-			}
 			return m, nil
 		}
 		if msg.Mod&tea.ModShift != 0 {
@@ -2865,10 +2948,21 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			case tea.MouseWheelLeft, tea.MouseWheelUp:
 				m.panStep(dirLeft)
 			}
-			if !m.tsel.dragging {
-				m.clearTextSelection()
-			}
 			return m, nil
+		}
+		// Body wheel, explicit (R6/R7): no library wheel,
+		// no second pan state. Falls through to the
+		// prune/panel re-anchor below; the text selection
+		// persists across the wheel (R22).
+		switch msg.Button {
+		case tea.MouseWheelDown:
+			m.viewport.ScrollDown(3)
+		case tea.MouseWheelUp:
+			m.viewport.ScrollUp(3)
+		case tea.MouseWheelRight:
+			m.panStep(dirRight)
+		case tea.MouseWheelLeft:
+			m.panStep(dirLeft)
 		}
 
 	// The file was changed on disk and we're reloading it. The
@@ -2920,28 +3014,24 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		m.state = pagerStateBrowse
 	}
 
-	m.viewport, cmd = m.viewport.Update(msg)
-	cmds = append(cmds, cmd)
+	// R6: no fallthrough to the library keymap. Unhandled
+	// keys/mouse are inert; body wheel is explicit above.
+	_ = cmd
 
 	// Any scroll the walk did not initiate can carry the selected link
-	// off the page; the selection then clears (design F1). A key
-	// press other than the copy key, or a wheel scroll, likewise
-	// dismisses a text selection.
+	// off the page; the link selection then clears (design F1).
+	// The text selection persists across keys and wheel (R22).
 	if !m.sourceView {
 		// In source view the scroll offset is the source's;
 		// pruning the rendered selection against it would
 		// destroy the position toggle-back restores (B19).
-		switch msg := msg.(type) {
+		switch msg.(type) {
 		case tea.KeyPressMsg:
-			if msg.String() != "y" && msg.String() != "Y" {
-				m.clearTextSelection()
-			}
+			// Selection persists (R22); scroll pruning below
+			// still applies.
 			m.pruneSelection()
 			m.syncTocAfterScroll(yBefore)
 		case tea.MouseWheelMsg:
-			if !m.tsel.dragging {
-				m.clearTextSelection()
-			}
 			m.pruneSelection()
 			m.syncTocAfterScroll(yBefore)
 		case tea.MouseMsg:
@@ -3012,10 +3102,6 @@ func (m pagerModel) View() string {
 	// Footer
 	m.statusBarView(&b)
 
-	if m.showHelp {
-		fmt.Fprint(&b, "\n"+m.helpView())
-	}
-
 	content := b.String()
 	content = m.paintNotesPanel(m.paintSitePanelEdit(m.paintAnnotations(m.paintNoteOverlays(m.paintTextSelection(m.paintRefHighlight(m.paintSelection(content)))))))
 	if m.overlayImage >= 0 &&
@@ -3025,6 +3111,14 @@ func (m pagerModel) View() string {
 		// it, closing restores the text underneath.
 		content = overlayModal(content, m.common.width,
 			m.common.height, m.imageFrameBox())
+	}
+	if m.help != nil {
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.helpBox())
+	}
+	if m.deleteNoteDlg != nil {
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.deleteNoteModal())
 	}
 	if m.saveAs != nil {
 		// Save As is a centred modal over the page
@@ -3143,10 +3237,7 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	if spin, ok := m.loads().spinnerText(time.Now()); ok {
 		percent := math.Max(minPercent, math.Min(maxPercent, m.viewport.ScrollPercent()))
 		scrollPercent := styles.statusBarScrollPosStyle(fmt.Sprintf(" %3.f%% ", percent*percentToStringMagnitude))
-		helpNote := ""
-		if !m.notesFocused() {
-			helpNote = styles.statusBarHelpStyle(" ? Help ")
-		}
+		helpNote := styles.statusBarHelpStyle(" " + m.escAction() + " ")
 		note := truncate.StringWithTail(" "+spin+" ", uint(max(0, //nolint:gosec
 			m.common.width-
 				ansi.PrintableRuneWidth(scrollPercent)-
@@ -3180,36 +3271,51 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		scrollPercent = styles.statusBarScrollPosStyle(scrollPercent)
 	}
 
-	// "Help" note — hidden while the docnote editor has
-	// focus, where ? types a letter (v2.13.3).
+	// Owner + Esc-next + true hints only (R25): the bar
+	// names the input owner and what Esc does next; hints
+	// show only where pressing the key does that thing.
+	// Contextual hints live here and nowhere else.
+	owner := m.owner()
+	if m.statusOwner != nil {
+		owner = *m.statusOwner
+	}
 	var helpNote string
-	if !m.notesFocused() {
+	if owner == ownerBody || owner == ownerTOC ||
+		owner == ownerExplore || owner == ownerBackForward {
 		if showStatusMessage {
 			helpNote = styles.statusBarMessageHelpStyle(" ? Help ")
 		} else {
 			helpNote = styles.statusBarHelpStyle(" ? Help ")
 		}
 	}
-
-	// zogg: history-navigation hint, left-anchored after the logo
-	// (design F1). While the docnote editor has focus it is
-	// replaced by the editor's Esc hint (v2.13.3): b/f type
-	// letters there, and the hint says what Esc actually
-	// does — leave to the text, or, in Vim insert/visual
-	// mode, return to normal mode; a find/replace prompt
-	// cancels.
-	histHintText := " b - Back  f - Forward "
-	if m.notesFocused() {
-		switch {
-		case m.notes.promptKind != notesPromptNone:
-			histHintText = " Esc - Cancel "
-		case m.notesVimKeys() && m.notes.vimMode != vimNormal:
-			histHintText = " Esc - Normal mode "
-		default:
-			histHintText = " Esc - Leave editor to text "
+	histHintText := " " + owner.name() + " · " + m.escAction() + " "
+	switch owner {
+	case ownerBody, ownerTOC, ownerBackForward:
+		histHintText += "· b Back · f Forward "
+		if m.siteSearch != nil && owner == ownerBody {
+			histHintText += "· S Site search "
 		}
-	} else if m.siteSearch != nil {
-		histHintText += "S - Site search "
+	case ownerExplore:
+		histHintText += "· j/k move · Enter open · / find "
+	case ownerHelp:
+		histHintText += "· Tab next context · Shift+Tab previous · j/k scroll "
+	case ownerImage:
+		histHintText += "· z zoom · i info "
+	case ownerTooltip:
+		histHintText += "· ◀ ▶ page · Enter activate "
+	case ownerSaveAs, ownerSiteSearchDlg, ownerBookmarkDlg,
+		ownerAnnotationDlg:
+		histHintText += "· Tab fields/buttons · Alt+letter shortcut "
+	case ownerSearchInput, ownerExploreFind, ownerSitePanel:
+		histHintText += "· Enter confirm "
+	}
+	// Hints yield before the bar overflows (R27).
+	maxHint := max(m.common.width-ansi.PrintableRuneWidth(logo)-
+		ansi.PrintableRuneWidth(scrollPercent)-
+		ansi.PrintableRuneWidth(helpNote)-8, 0)
+	if ansi.PrintableRuneWidth(histHintText) > maxHint {
+		histHintText = truncate.StringWithTail(histHintText,
+			uint(maxHint), ellipsis)
 	}
 	var histHint string
 	if showStatusMessage {
@@ -3230,14 +3336,14 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		note = "BACK"
 	} else if m.navFocus == navFocusForward {
 		note = "FORWARD"
-	} else if m.navTab == navTabExplore && m.tocOpen() {
+	} else if m.navTab == navTabExplore && m.tocOpen() && m.navFocus == navFocusExplore {
 		note = m.exploreStatusLine()
 		if note == "" {
 			if n := m.exploreSelected(); n != nil {
 				note = n.label
 			}
 		}
-	} else if m.navTab == navTabContents && m.tocSel >= 0 && m.tocSel < len(m.toc) {
+	} else if m.navTab == navTabContents && m.navFocus == navFocusContents && m.tocSel >= 0 && m.tocSel < len(m.toc) {
 		// zogg: show the table-of-contents entry the walk is
 		// on (design B1), as the link note shows a selected link.
 		note = fmt.Sprintf("%d/%d  %s", m.tocSel+1, len(m.toc), m.toc[m.tocSel].text)
@@ -3287,73 +3393,6 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 		scrollPercent,
 		helpNote,
 	)
-}
-
-func (m pagerModel) helpView() (s string) {
-	col1 := []string{
-		"g/home  go to top",
-		"G/end   go to bottom",
-		"c       copy source contents",
-		"e       explore panel",
-		"r/F5    reload this document",
-		"esc/q   exit",
-		"q       exit",
-	}
-
-	s += "\n"
-	s += "k/↑      up                  " + col1[0] + "\n"
-	s += "j/↓      down                " + col1[1] + "\n"
-	s += "pgup     page up             " + col1[2] + "\n"
-	s += "pgdn     page down           " + col1[3] + "\n"
-	s += "u        ½ page up           " + col1[4] + "\n"
-	s += "d        ½ page down         "
-
-	if len(col1) > 5 {
-		s += col1[5]
-	}
-
-	s += "\n"
-	s += "↑↓←→    move between links   " + "enter   follow link" + "\n"
-	s += "b        back                " + "f       forward" + "   " + "esc/q   exit" + "\n"
-	s += "mouse    wheel scrolls       " + "click   follow link" + "\n"
-	s += "drag     select text         " + "y       copy source selection" + "\n"
-	s += "t        toc panel           " + "h       history section" + "\n"
-	s += "m        notes panel         " + "M       notes index" + "\n"
-	s += "ctrl+alt+d  delete Joplin zogg note (to trash)" + "\n"
-	s += "tab      explore/toc         " + "shift+wheel pan sideways" + "\n"
-	s += "B        bookmarks section   " + "ctrl+b  bookmark document" + "\n"
-	s += "a        annotate selection  " + "ctrl+r  reference (write)" + "\n"
-	s += "ctrl+R   reference (collect) " + "A annotation links · annotations: EXPLORE, space layer\n"
-	s += "explore  j/k walk · enter/click open/expand · → body · / find · ? help\n"
-	s += "         s sort · . hidden · u unsupported · r refresh · alt+←/→ pan\n"
-	s += "bookmarks n new folder · F2 rename · del delete · ctrl+x/v move\n"
-	s += "         alt+↑/↓ reorder · folder field ↑/↓ picks, type new path\n"
-	s += "v        view source         " + "esc      cancel loading" + "\n"
-	s += "s        save as             " + "tab      toggle save form" + "\n"
-	s += "/        search              " + "S       site search" + "\n"
-	s += "         " + "n/N      next/previous match" + "\n"
-	s += "o        open path or URL    " + "tab      complete (in dialog)" + "\n"
-	s += "p        pin sidenote        " + "enter   image frame · z zoom" + "\n"
-	s += "i        page info           " + "enter    copy source (in dialog)" + "\n"
-	s += "Y        copy rendered selection " + "shift+drag-release copy rendered" + "\n"
-	s += "x/z      expand/collapse in section  " + "X/Z  expand/collapse level in parent\n" +
-		"E/C      expand/collapse all folds" + "\n"
-
-	s = indent(s, 2)
-
-	// Fill up empty cells with spaces for background coloring
-	if m.common.width > 0 {
-		lines := strings.Split(s, "\n")
-		for i := 0; i < len(lines); i++ {
-			l := runewidth.StringWidth(lines[i])
-			n := max(m.common.width-l, 0)
-			lines[i] += strings.Repeat(" ", n)
-		}
-
-		s = strings.Join(lines, "\n")
-	}
-
-	return m.common.styles.helpViewStyle(s)
 }
 
 // COMMANDS

@@ -31,22 +31,36 @@ func TestSourceViewSelectionCopy(t *testing.T) {
 	if !strings.Contains(m.View(), revVideoOn) {
 		t.Error("source selection not painted reverse video")
 	}
-	m, cmd := m.update(tea.MouseReleaseMsg{X: 20, Y: 2, Button: tea.MouseLeft})
-	if cmd == nil {
-		t.Error("release in source view returned no copy command")
+	// R22: release copies nothing; selection persists.
+	lastCopy = "copied earlier"
+	m, _ = m.update(tea.MouseReleaseMsg{X: 20, Y: 2, Button: tea.MouseLeft})
+	if !m.tsel.active {
+		t.Error("release dropped the source selection")
+	}
+	if lastCopy != "copied earlier" {
+		t.Errorf("release overwrote the register: %q", lastCopy)
 	}
 	got := m.selectedText(buildPlainMap(m.sourceContent))
 	if got != "Some **bold** source" {
 		t.Errorf("selected source text = %q, want %q", got, "Some **bold** source")
 	}
-	// y re-copies the source selection.
-	if _, cmd := m.update(tea.KeyPressMsg{Code: 'y', Text: "y"}); cmd == nil {
-		t.Error("y in source view returned no copy command")
+	// y copies the source selection explicitly.
+	m, cmd := m.update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	if cmd == nil || m.statusMessage != "Copied selection" {
+		t.Errorf("y in source view: cmd=%v status=%q", cmd, m.statusMessage)
 	}
-	// Shift-release copies the same source text as shown.
+	if lastCopy == "copied earlier" || lastCopy == "" {
+		t.Errorf("y did not record the copy: %q", lastCopy)
+	}
+	// Shift-release likewise copies nothing; the same
+	// source text as shown is selected.
+	lastCopy = "copied earlier"
 	m, _ = m.update(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseMotionMsg{X: 6, Y: 0, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseReleaseMsg{X: 6, Y: 0, Button: tea.MouseLeft, Mod: tea.ModShift})
+	if lastCopy != "copied earlier" {
+		t.Errorf("shift-release overwrote the register: %q", lastCopy)
+	}
 	if got := m.selectedText(buildPlainMap(m.sourceContent)); got != "# Title" {
 		t.Errorf("shift-release selection = %q, want %q", got, "# Title")
 	}

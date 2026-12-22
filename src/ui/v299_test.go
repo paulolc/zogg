@@ -50,9 +50,9 @@ func TestNavButtonsRightAligned299(t *testing.T) {
 	if got := cellSlice(line0, fwdX, fwdX+navButtonWidth); got != "  FORWARD >" {
 		t.Errorf("FORWARD at %d = %q", fwdX, got)
 	}
-	if !strings.Contains(m.View(), "\x1b[2;7m< \x1b[4mB") ||
-		!strings.Contains(m.View(), "\x1b[2;7m  \x1b[4mF") {
-		t.Error("buttons not dimmed reverse unselected")
+	if !strings.Contains(m.View(), "\x1b[2m< \x1b[4mB") ||
+		!strings.Contains(m.View(), "\x1b[2m  \x1b[4mF") {
+		t.Error("buttons not dim unselected (R13)")
 	}
 	// Click geometry follows the rects; the blank cell
 	// and the old top-left spot claim no button.

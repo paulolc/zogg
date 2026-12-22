@@ -100,12 +100,18 @@ func TestSourceViewLogicalCopyExact(t *testing.T) {
 	m.hoff = 60
 	m, _ = m.update(tea.MouseClickMsg{X: 0, Y: 2, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseMotionMsg{X: 39, Y: 2, Button: tea.MouseLeft})
-	m, cmd := m.update(tea.MouseReleaseMsg{X: 39, Y: 2, Button: tea.MouseLeft})
-	if cmd == nil {
-		t.Error("release over source returned no copy command")
+	// R22: release copies nothing; y copies explicitly.
+	lastCopy = "copied earlier"
+	m, _ = m.update(tea.MouseReleaseMsg{X: 39, Y: 2, Button: tea.MouseLeft})
+	if lastCopy != "copied earlier" {
+		t.Errorf("release overwrote the register: %q", lastCopy)
 	}
 	if got, want := m.selectedSourceText(), long[60:100]; got != want {
-		t.Errorf("panned drag copy = %q, want %q", got, want)
+		t.Errorf("panned drag selection = %q, want %q", got, want)
+	}
+	m, cmd := m.update(key('y'))
+	if cmd == nil || lastCopy != long[60:100] {
+		t.Errorf("y copy: cmd=%v register=%q, want the exact slice", cmd, lastCopy)
 	}
 }
 

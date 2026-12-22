@@ -43,17 +43,29 @@ func TestSaveAsDefaultsAndToggle(t *testing.T) {
 	if view := plainOf(m.View()); !strings.Contains(view, "SAVE RENDERED") {
 		t.Errorf("dialog modal missing from view: %q", view)
 	}
-	// Tab toggles to source, extension following.
+	// R12/R18: Tab moves focus to the form radio, it does
+	// not toggle; Space/Right there toggles, extension
+	// following.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.saveAs.focus != saveFocusForm || !m.saveAs.rendered {
+		t.Errorf("Tab: focus=%d rendered=%v, want form focus, still rendered",
+			m.saveAs.focus, m.saveAs.rendered)
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeySpace})
 	if m.saveAs.rendered {
-		t.Error("Tab did not toggle to source form")
+		t.Error("Space on the form radio did not toggle to source form")
 	}
 	if got, want := m.saveAs.input.Value(), filepath.Join(dir, "doc.md"); got != want {
 		t.Errorf("source target = %q, want %q", got, want)
 	}
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyRight})
 	if !m.saveAs.rendered || !strings.HasSuffix(m.saveAs.input.Value(), "doc.txt") {
-		t.Errorf("Tab back: rendered=%v target=%q", m.saveAs.rendered, m.saveAs.input.Value())
+		t.Errorf("Right back: rendered=%v target=%q", m.saveAs.rendered, m.saveAs.input.Value())
+	}
+	// Tab onward reaches the buttons, never the form toggle.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.saveAs.focus != saveFocusButtons || !m.saveAs.rendered {
+		t.Errorf("Tab to buttons: focus=%d rendered=%v", m.saveAs.focus, m.saveAs.rendered)
 	}
 	// Esc cancels, writing nothing.
 	m, _ = m.update(kEsc)
@@ -126,7 +138,9 @@ func TestSaveAsSourceAndOverwrite(t *testing.T) {
 	target := filepath.Join(dir, "copy.md")
 
 	m, _ = m.update(key('s'))
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab}) // source form
+	// Tab to the form radio, Space toggles to source (R18).
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeySpace})
 	m.saveAs.input.SetValue(target)
 	m, _ = m.update(kEnter)
 	data, err := os.ReadFile(target)
@@ -144,6 +158,7 @@ func TestSaveAsSourceAndOverwrite(t *testing.T) {
 	}
 	m, _ = m.update(key('s'))
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeySpace})
 	m.saveAs.input.SetValue(target)
 	m, _ = m.update(kEnter)
 	if m.saveAs == nil || !m.saveAs.overwrite {
@@ -195,17 +210,34 @@ func TestSaveAsRemoteAndPipedDefaults(t *testing.T) {
 	}
 }
 
-func TestSaveAsWriteError(t *testing.T) {
+func TestSaveAsWriteErrorStaysOpen(t *testing.T) {
 	m := renderCrumbPager(t, saveBody, 100, 24)
 	m, _ = m.update(key('s'))
 	m.saveAs.input.SetValue(filepath.Join(m.common.cwd, "no-such-dir", "x.txt"))
 	m, _ = m.update(kEnter)
-	if m.saveAs != nil {
-		t.Error("failed write should close the dialog")
+	// R18/R20: the error stays inline in the dialog,
+	// focus back on the field; nothing closes.
+	if m.saveAs == nil {
+		t.Fatal("failed write closed the dialog")
 	}
-	if m.state != pagerStateStatusMessage ||
-		!strings.Contains(m.statusMessage, "Cannot save") {
-		t.Errorf("status = %q, want a Cannot save error", m.statusMessage)
+	if !strings.Contains(m.saveAs.err, "no such directory") {
+		t.Errorf("inline error = %q, want no-such-directory", m.saveAs.err)
+	}
+	if m.saveAs.focus != saveFocusInput {
+		t.Errorf("focus = %d, want the path field", m.saveAs.focus)
+	}
+	if view := plainOf(m.View()); !strings.Contains(view, "⚠") {
+		t.Errorf("inline ⚠ missing from dialog:\n%s", view)
+	}
+	// Correcting the path and saving works from there.
+	target := filepath.Join(m.common.cwd, "fixed.txt")
+	m.saveAs.input.SetValue(target)
+	m, _ = m.update(kEnter)
+	if m.saveAs != nil {
+		t.Error("dialog still open after corrected save")
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Errorf("corrected save did not write: %v", err)
 	}
 }
 

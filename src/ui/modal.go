@@ -61,24 +61,37 @@ func (b dialogButton) shortcut() string {
 // input text area in reverse video (v2.9.4) — the whole
 // area, padding included, so the field reads as a field.
 func inputPillRows(input *textinput.Model, inner int) []modalRow {
-	// One cell short of the area: the cursor cell rides
-	// on top of the text width. SetCursor at the same
-	// position recomputes the horizontal-scroll window
-	// for the new width (a prefilled long value).
-	input.SetWidth(max(inner-5, 1))
-	input.SetCursor(input.Position())
+	return inputPillRowsFE(input, nil, inner, true)
+}
+
+// inputPillRowsFE is inputPillRows through the shared
+// field editor (v2.16.0): selection, cursor and ghost
+// render from fieldEdit, and a focused pill (reverse
+// area) is visibly distinct from an unfocused one (plain
+// area), so exactly one field reads as owning the
+// keyboard (R13).
+func inputPillRowsFE(input *textinput.Model, fe *fieldEdit, inner int, focused bool) []modalRow {
 	top := "╭" + strings.Repeat("─", max(inner-2, 0)) + "╮"
 	bot := "╰" + strings.Repeat("─", max(inner-2, 0)) + "╯"
 	if inner < 2 {
 		top, bot = "╭", "╰"
 	}
-	view := input.View()
 	area := max(inner-4, 1)
-	pad := max(area-ansi.PrintableRuneWidth(view), 0)
+	var view string
+	if fe != nil {
+		view = fe.viewInput(input, area, focused)
+	} else {
+		// One cell short of the area: the cursor cell
+		// rides on top of the text width.
+		input.SetWidth(max(inner-5, 1))
+		input.SetCursor(input.Position())
+		v := input.View()
+		pad := max(area-ansi.PrintableRuneWidth(v), 0)
+		view = revVideoOn + v + strings.Repeat(" ", pad) + revVideoOff
+	}
 	return []modalRow{
 		modalRow(top),
-		modalRow("│ " + revVideoOn + view +
-			strings.Repeat(" ", pad) + revVideoOff + " │"),
+		modalRow("│ " + view + " │"),
 		modalRow(bot),
 	}
 }
@@ -244,6 +257,7 @@ func dialogButtonAtN(box []string, width, height, x, y, n int) int {
 	if len(box) == 0 || width <= 0 || height <= 0 {
 		return -1
 	}
+	box = capModalBox(box, height)
 	boxW := ansi.PrintableRuneWidth(box[0])
 	boxX, boxY := dialogOrigin(box, width, height)
 	row := y - boxY
@@ -264,6 +278,7 @@ func dialogButtonAtN(box []string, width, height, x, y, n int) int {
 // dialogOrigin is where overlayModal places box over a
 // width×height frame.
 func dialogOrigin(box []string, width, height int) (x, y int) {
+	box = capModalBox(box, height)
 	boxW := ansi.PrintableRuneWidth(box[0])
 	x = max(0, (width-boxW)/2)
 	y = max(0, (height-len(box))/2)
@@ -308,10 +323,34 @@ func modalInnerWidth(screenWidth, desired int, title string) int {
 // after it, so the background to the right keeps its
 // colours. A frame taller than the screen (the help view)
 // centres the box within the screen height.
+// capModalBox caps a dialog box to the terminal height
+// (R27): title bar and buttons pinned, body windowed with
+// an ellipsis row where rows are hidden.
+func capModalBox(box []string, height int) []string {
+	if height <= 0 || len(box) <= height {
+		return box
+	}
+	if height < 7 {
+		return box[:height]
+	}
+	// top border + blank, body window, ellipsis, blank,
+	// 3 button rows, bottom border = height.
+	bodyRows := height - 8
+	out := []string{box[0], box[1]}
+	out = append(out, box[2:2+bodyRows]...)
+	inner := ansi.PrintableRuneWidth(box[0]) - 4
+	ellipsisRow := "\x1b[0m│ " + "…" +
+		strings.Repeat(" ", max(inner-1, 0)) + " │\x1b[0m"
+	out = append(out, ellipsisRow, box[len(box)-5])
+	out = append(out, box[len(box)-4:]...)
+	return out
+}
+
 func overlayModal(content string, width, height int, box []string) string {
 	if width <= 0 || height <= 0 || len(box) == 0 {
 		return content
 	}
+	box = capModalBox(box, height)
 	boxW := ansi.PrintableRuneWidth(box[0])
 	x, y := dialogOrigin(box, width, height)
 	lines := strings.Split(content, "\n")

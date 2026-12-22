@@ -359,7 +359,8 @@ func TestToc191EscDismissRestoresInOverlay(t *testing.T) {
 
 func TestToc191EscInOverlayWithWalkInTextKeepsSelection(t *testing.T) {
 	m := renderTocPager(t, tocBody, 100, 24)
-	m, _ = m.update(key('t')) // open the overlay; the walk stays in the text
+	m, _ = m.update(key('t')) // open+focus overlay (R10)
+	m, _ = m.update(kRight)   // back to body, panel open
 	m, _ = m.update(kDown)    // select a text link
 	link := m.selIdx
 	if link < 0 {

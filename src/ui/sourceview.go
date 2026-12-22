@@ -294,17 +294,11 @@ func (m *pagerModel) exitSourceView() {
 func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
 	// As in the rendered view, any key other than the copy
 	// keys dismisses a text selection (v2.4.7).
-	if msg.String() != "y" && msg.String() != "Y" && msg.String() != "c" {
-		m.clearTextSelection()
-	}
+	// Selection persists (R22).
 	switch msg.String() {
 	case keyEsc:
-		// Esc precedence (design B15): an active search
-		// clears before Esc exits the source view.
-		if m.search != nil {
-			m.clearSearch()
-			return nil
-		}
+		// Esc precedence (R15/R17): source mode peels
+		// before the clear-search layer beneath it.
 		m.exitSourceView()
 	case "v":
 		m.exitSourceView()
@@ -319,14 +313,57 @@ func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.search != nil {
 			return m.stepSearch(-1)
 		}
-	case "pgdown", "f", " ":
+	case "pgdown", "pgdn", "space":
 		m.viewport.PageDown()
-	case "pgup", "b":
+	case "pgup":
 		m.viewport.PageUp()
-	case "d":
+	case "ctrl+d":
 		m.viewport.HalfPageDown()
-	case "u":
+	case "ctrl+u":
 		m.viewport.HalfPageUp()
+	case "b":
+		m.exitSourceView()
+		if cmd, ok := m.historyMove(-1); ok {
+			return cmd
+		}
+	case "f":
+		m.exitSourceView()
+		if cmd, ok := m.historyMove(1); ok {
+			return cmd
+		}
+	case "q":
+		return func() tea.Msg { return exitDialogMsg{} }
+	case "o":
+		return func() tea.Msg { return openDialogMsg{} }
+	case "i":
+		return func() tea.Msg { return pageInfoMsg{imageIdx: -1} }
+	case "ctrl+c":
+		if m.tsel.active {
+			return m.copySelectionSource()
+		}
+		return func() tea.Msg { return exitDialogMsg{} }
+	case "ctrl+z":
+		return tea.Suspend
+	case "delete", "d", "u", "l":
+		// inert (R5/R6)
+	case "e":
+		m.exitSourceView()
+		return m.openExploreTab()
+	case "B":
+		m.exitSourceView()
+		return m.openExploreSection(sectionBookmarks)
+	case "h":
+		m.exitSourceView()
+		return m.openHistoryTab()
+	case "t":
+		m.exitSourceView()
+		m.toggleTocPanel()
+	case "m":
+		return m.toggleNotesPanel()
+	case "tab":
+		return m.cycleFocusRegion(1)
+	case "shift+tab":
+		return m.cycleFocusRegion(-1)
 	case "down", "j":
 		m.viewport.ScrollDown(1)
 	case "up", "k":
@@ -336,7 +373,12 @@ func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "end", "G":
 		m.viewport.GotoBottom()
 	case "left":
-		m.panStep(dirLeft)
+		if m.hoff == 0 && m.navAvailable() {
+			m.exitSourceView()
+			m.enterTocPanel()
+		} else {
+			m.panStep(dirLeft)
+		}
 	case "right":
 		m.panStep(dirRight)
 	case "y", "Y":
@@ -357,7 +399,7 @@ func (m *pagerModel) sourceViewKey(msg tea.KeyPressMsg) tea.Cmd {
 		// here.
 		m.openSaveAs()
 	case "?":
-		m.toggleHelp()
+		m.openHelp()
 	case "shift+left":
 		m.exitSourceView()
 		if cmd, ok := m.historyMove(-1); ok {

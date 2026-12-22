@@ -41,16 +41,7 @@ func TestLocalHTMLConversionRoute(t *testing.T) {
 				name, body)
 		}
 	}
-	// The listing patterns carry the HTML extensions.
-	for _, pat := range []string{"*.html", "*.htm", "*.xhtml"} {
-		found := false
-		for _, p := range markdownExtensions {
-			found = found || p == pat
-		}
-		if !found {
-			t.Errorf("listing patterns %v missing %s", markdownExtensions, pat)
-		}
-	}
+	// (Listing patterns removed with the stash, v2.16.0.)
 	// An external converter wins, as on the web route.
 	script := filepath.Join(dir, "conv.sh")
 	if err := os.WriteFile(script,
@@ -251,7 +242,7 @@ func TestExitRestartShellOnly(t *testing.T) {
 	}
 }
 
-func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
+func TestBoxTabsNotWalkableTabCyclesRegions(t *testing.T) {
 	m := renderTocPager(t,
 		"# Title\n\n## Alpha\n\nText.\n\n## Beta\n\nMore.\n", 200, 40)
 	m.hist = []histEntry{
@@ -309,26 +300,39 @@ func TestBoxTabsNotWalkableTabToggles(t *testing.T) {
 		t.Fatalf("right from history entries: focus=%v tab=%v, want body/explore",
 			m.navFocus, m.navTab)
 	}
-	// Tab cycles the two tabs (B37), walk landing on the
-	// entries; EXPLORE keeps its HISTORY section.
+	// R12: Tab cycles regions BACK/FORWARD -> navbar ->
+	// body, wrapping; it never switches the navbar tab.
+	// From body: BACK, then navbar EXPLORE/HISTORY, then
+	// body again.
 	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.navFocus != navFocusBack || m.navTab != navTabExplore {
+		t.Fatalf("tab: focus=%v tab=%v, want BACK/EXPLORE",
+			m.navFocus, m.navTab)
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.navFocus != navFocusExplore || m.navTab != navTabExplore ||
+		m.explore.section != sectionHistory {
+		t.Fatalf("tab again: focus=%v tab=%v section=%q, want EXPLORE/HISTORY",
+			m.navFocus, m.navTab, m.explore.section)
+	}
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.navFocus != navFocusBody || m.navTab != navTabExplore {
+		t.Fatalf("tab thrice: focus=%v tab=%v, want body/EXPLORE",
+			m.navFocus, m.navTab)
+	}
+	// Shift+Tab reverses; ]/[ switch tabs in the navbar.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if m.navFocus != navFocusExplore {
+		t.Fatalf("shift+tab: focus=%v, want EXPLORE", m.navFocus)
+	}
+	m, _ = m.update(key(']'))
 	if m.navTab != navTabContents || m.navFocus != navFocusContents {
-		t.Fatalf("tab: tab=%v focus=%v, want TOC entries",
-			m.navTab, m.navFocus)
+		t.Fatalf("]: tab=%v focus=%v, want TOC entries", m.navTab, m.navFocus)
 	}
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if m.navTab != navTabExplore || m.navFocus != navFocusExplore {
-		t.Fatalf("tab again: tab=%v focus=%v, want EXPLORE entries",
-			m.navTab, m.navFocus)
-	}
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if m.navTab != navTabContents {
-		t.Fatalf("tab thrice: tab=%v, want TOC", m.navTab)
-	}
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m, _ = m.update(key('['))
 	if m.navTab != navTabExplore || m.navFocus != navFocusExplore ||
 		m.explore.section != sectionHistory {
-		t.Fatalf("tab thrice: tab=%v focus=%v section=%q, want EXPLORE/HISTORY",
+		t.Fatalf("[: tab=%v focus=%v section=%q, want EXPLORE/HISTORY",
 			m.navTab, m.navFocus, m.explore.section)
 	}
 }

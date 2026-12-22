@@ -296,7 +296,8 @@ func TestToc192ManualToggleSurvivesResize(t *testing.T) {
 	// `t` closed in a roomy margin: widening and narrowing
 	// alike leave it closed.
 	m := renderTocPager(t, tocBody, 300, 24)
-	m, _ = m.update(key('t'))
+	m, _ = m.update(key('t')) // focus TOC (R10)
+	m, _ = m.update(key('t')) // focused: collapse
 	m = resizeTocPager(t, m, 320, 24)
 	if m.tocOpen() {
 		t.Error("a resize overrode the manual (`t`) close")
@@ -396,42 +397,56 @@ func TestToc192HandleRestoresEntrySelection(t *testing.T) {
 	}
 }
 
-// --- item 6: empty-area click collapse ---
+// --- item 6: empty-area click (R26: focuses, never collapses) ---
 
-func TestToc192EmptyAreaClickCollapses(t *testing.T) {
-	// A blank row below the last entry, inside the box.
+func TestToc192EmptyAreaClickFocuses(t *testing.T) {
+	// A blank row below the last entry, inside the box:
+	// the panel stays open and takes keyboard focus.
 	m := renderTocPager(t, tocBody, 300, 24)
 	m = clickAt(m, 10, 15)
-	if m.tocOpen() {
-		t.Error("a click on a blank panel row did not collapse the panel (margin mode)")
+	if !m.tocOpen() {
+		t.Error("a click on a blank panel row collapsed the panel (margin mode)")
+	}
+	if m.navFocus != navFocusContents {
+		t.Errorf("blank-row click focus = %v, want TOC", m.navFocus)
 	}
 	// The border column of an entry's row is empty area too.
 	m = renderTocPager(t, tocBody, 300, 24)
 	m = clickAt(m, 0, 3)
-	if m.tocOpen() {
-		t.Error("a click on the box's border did not collapse the panel")
+	if !m.tocOpen() || m.navFocus != navFocusContents {
+		t.Errorf("border click: open=%v focus=%v, want open+TOC",
+			m.tocOpen(), m.navFocus)
 	}
-	// Overlay mode, with selection restore.
+	// Right-click is inert (R26): no collapse, no focus move.
+	m = renderTocPager(t, tocBody, 300, 24)
+	m, _ = m.update(tea.MouseClickMsg{X: 10, Y: 15, Button: tea.MouseRight})
+	m, _ = m.update(tea.MouseReleaseMsg{X: 10, Y: 15, Button: tea.MouseRight})
+	if !m.tocOpen() || m.navFocus != navFocusBody {
+		t.Errorf("right-click: open=%v focus=%v, want open+body",
+			m.tocOpen(), m.navFocus)
+	}
+	// Overlay mode: blank click focuses, panel stays.
 	n := renderTocPager(t, tocBody, 100, 24)
 	n, _ = n.update(kDown)
-	link := n.selIdx
 	n, _ = n.update(kLeft) // enter the overlay panel
 	if n.tocSel < 0 {
 		t.Fatal("the walk did not enter the overlay panel")
 	}
 	n = clickAt(n, 10, 15)
-	if n.tocOpen() {
-		t.Error("a click on a blank panel row did not collapse the overlay")
+	if !n.tocOpen() || n.navFocus != navFocusContents {
+		t.Errorf("overlay blank click: open=%v focus=%v, want open+TOC",
+			n.tocOpen(), n.navFocus)
 	}
-	if n.selIdx != link {
-		t.Errorf("selIdx = %d after the empty-area dismissal, want the entry link %d restored", n.selIdx, link)
-	}
-	// A press dragged out of the panel cancels the collapse.
+	// A press dragged out of the panel neither collapses
+	// nor focuses it.
 	o := renderTocPager(t, tocBody, 300, 24)
 	o, _ = o.update(tea.MouseClickMsg{X: 10, Y: 15, Button: tea.MouseLeft})
 	o, _ = o.update(tea.MouseReleaseMsg{X: 120, Y: 15, Button: tea.MouseLeft})
 	if !o.tocOpen() {
-		t.Error("a blank-area press released outside the panel still collapsed it")
+		t.Error("a blank-area press released outside the panel collapsed it")
+	}
+	if o.navFocus == navFocusContents {
+		t.Error("a blank-area press released outside the panel focused it")
 	}
 }
 

@@ -25,17 +25,17 @@ import (
 // after a mermaid block falls back to section scope.
 
 type refDef struct {
-	label   string // matchable text: the label as authored, whitespace-normalised
-	dest    string // destination as authored
-	first   int    // first line of the definition
-	last    int    // last line the definition consumes (destination/title lines)
+	label string // matchable text: the label as authored, whitespace-normalised
+	dest  string // destination as authored
+	first int    // first line of the definition
+	last  int    // last line the definition consumes (destination/title lines)
 }
 
 // refDefBlock is a run of definitions sharing one scope.
 type refDefBlock struct {
 	defs        []refDef
-	first       int // first definition line of the block
-	lo, hi      int // inclusive line range the block's labels bind in
+	first       int  // first definition line of the block
+	lo, hi      int  // inclusive line range the block's labels bind in
 	blockScoped bool // scoped to a code block or figure, not the section
 	figure      bool // the block it scopes to is a figure
 }
@@ -147,7 +147,7 @@ func parseRefDefAt(a *sourceAnalysis, i int, defLines map[int]bool) (refDef, boo
 		def.dest, def.last = dest, j
 		return def, true
 	case j+1 < len(a.lines) && !a.codeLn[j+1] && isTitleText(a.lines[j+1]):
-		def.dest, def.last = dest, j + 1
+		def.dest, def.last = dest, j+1
 		return def, true
 	}
 	return refDef{}, false

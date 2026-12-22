@@ -130,6 +130,7 @@ type exploreFindState struct {
 	section string
 	query   string
 	cursor  int // rune cursor in query
+	fe      fieldEdit
 	gen     int
 	// scope is the FILES search root (current directory).
 	scope string
@@ -831,8 +832,9 @@ func (m *pagerModel) onExploreSearch(msg exploreSearchMsg) tea.Cmd {
 }
 
 // exploreKey handles keys while EXPLORE has focus. It
-// reports whether the key was consumed. `?` is not
-// consumed: it is help, everywhere (B37).
+// reports whether the key was consumed. `?` is consumed
+// opening help (R9 delegation); only the named
+// delegations report unconsumed.
 func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.explore.find != nil {
 		return m.exploreFindKey(msg), true
@@ -858,11 +860,14 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.moveExploreSelection(1), true
 	case "k", "up", "ctrl+p":
 		return m.moveExploreSelection(-1), true
-	case "pgdown", "ctrl+f", "space":
+	case "pgdown", "space":
 		return m.pageExploreSelection(1), true
 	case "pgup":
-		// Ctrl+B is bookmark now, not page-up (B37).
 		return m.pageExploreSelection(-1), true
+	case "ctrl+d":
+		return m.moveExploreSelection(max(1, m.exploreContentVisibleRows()/2)), true
+	case "ctrl+u":
+		return m.moveExploreSelection(-max(1, m.exploreContentVisibleRows()/2)), true
 	case "g", "home":
 		m.tocSel = 0
 		m.clampExploreOffset()
@@ -870,12 +875,6 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "G", "end":
 		m.tocSel = max(0, len(m.explore.rows)-1)
 		m.clampExploreOffset()
-		return nil, true
-	case "alt+left":
-		m.panExplorePanel(-m.panCfg().step)
-		return nil, true
-	case "alt+right":
-		m.panExplorePanel(m.panCfg().step)
 		return nil, true
 	case "alt+up":
 		return m.reorderSelectedBookmark(-1), true
@@ -906,9 +905,10 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, true
 	case "h":
 		if m.explore.section == sectionHistory {
-			// `h` again closes the panel (v2.13.3
-			// semantics): fall through to the global key.
-			return nil, false
+			// `h` again while focused there collapses (R10).
+			m.collapseTocPanel()
+			m.restoreTocSelection()
+			return nil, true
 		}
 		n := m.exploreSelected()
 		if n != nil && n.kind == exploreSection {
@@ -956,18 +956,25 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "/":
 		return m.startExploreFind(), true
 	case "?":
-		return nil, false // help, everywhere
+		m.openHelp()
+		return nil, true
 	case "n":
 		if m.explore.section == sectionBookmarks {
 			return m.newBookmarkFolder(), true
 		}
-		return nil, false
+		return nil, true // inert outside BOOKMARKS (R9)
 	case "f2":
 		if m.explore.section == sectionBookmarks {
 			return m.renameSelectedBookmark(), true
 		}
 		return nil, true
 	case "delete":
+		if n := m.exploreSelected(); n != nil &&
+			n.kind == exploreAnnLayer {
+			// Layer removal (R24): confirm when it
+			// has annotations, immediate when empty.
+			return m.requestRemoveAnnLayer(n.annLayer), true
+		}
 		if m.explore.section == sectionBookmarks {
 			return m.deleteSelectedBookmark(), true
 		}
@@ -990,22 +997,21 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.reloadExploreFiles(), true
 	case "r":
 		return m.refreshExplore(), true
-	case "t", "e", "m", "M", "q", "o", "i", "b", "f", "B":
-		return nil, false
+	case "t", "e", "q", "o", "i", "B", "shift+left", "shift+right", "ctrl+c", "ctrl+z", "tab", "shift+tab", "[", "]":
+		return nil, false // R9 delegations only
 	}
-	if msg.Text != "" {
-		return nil, true
-	}
-	return nil, false
+	// R6: unhandled input is inert in EXPLORE.
+	return nil, true
 }
 
 // exploreFindKey handles the `/` find input: typing
 // updates live results, Up/Down walk them, Enter loads
-// the selected result, Esc restores the tree and walk.
-// Text keys edit the query (Ctrl+B is cursor-left here).
+// the selected result, Esc restores the tree and walk
+// (non-modal prompt, never confirms, R16). Editing goes
+// through the shared field core (R21): Ctrl+C/X/V/A/Z/Y
+// and selection mean their text meanings here.
 func (m *pagerModel) exploreFindKey(msg tea.KeyPressMsg) tea.Cmd {
 	f := m.explore.find
-	runes := []rune(f.query)
 	switch msg.String() {
 	case keyEsc:
 		m.cancelExploreFind()
@@ -1024,45 +1030,11 @@ func (m *pagerModel) exploreFindKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.pageExploreSelection(1)
 	case "pgup":
 		return m.pageExploreSelection(-1)
-	case "backspace":
-		if f.cursor > 0 {
-			runes = append(runes[:f.cursor-1], runes[f.cursor:]...)
-			f.cursor--
-			f.query = string(runes)
-			return m.updateExploreFind()
-		}
-	case "delete":
-		if f.cursor < len(runes) {
-			runes = append(runes[:f.cursor], runes[f.cursor+1:]...)
-			f.query = string(runes)
-			return m.updateExploreFind()
-		}
-	case "left", "ctrl+b":
-		if f.cursor > 0 {
-			f.cursor--
-		}
-	case "right", "ctrl+f":
-		if f.cursor < len(runes) {
-			f.cursor++
-		}
-	case "home", "ctrl+a":
-		f.cursor = 0
-	case "end", "ctrl+e":
-		f.cursor = len(runes)
-	case "ctrl+u":
-		f.query = string(runes[f.cursor:])
-		f.cursor = 0
-		return m.updateExploreFind()
-	case "ctrl+k":
-		f.query = string(runes[:f.cursor])
-		return m.updateExploreFind()
-	default:
-		if msg.Text != "" {
-			text := []rune(msg.Text)
-			runes = append(runes[:f.cursor],
-				append(text, runes[f.cursor:]...)...)
-			f.cursor += len(text)
-			f.query = string(runes)
+	}
+	before := f.query
+	if v, c, handled := f.fe.key(f.query, f.cursor, msg); handled {
+		f.query, f.cursor = v, c
+		if f.query != before {
 			return m.updateExploreFind()
 		}
 	}
@@ -1080,8 +1052,19 @@ func (m *pagerModel) exploreStatusLine() string {
 	if f := m.explore.find; f != nil {
 		runes := []rune(f.query)
 		cur := min(max(0, f.cursor), len(runes))
-		return "Find " + sectionLabel(f.section) + ": " +
-			string(runes[:cur]) + "▌" + string(runes[cur:])
+		shown := string(runes[:cur]) + "▌" + string(runes[cur:])
+		if f.fe.sel {
+			a, b := f.fe.selRange(cur)
+			a = clampOffset(a, len(runes))
+			b = clampOffset(b, len(runes))
+			shown = string(runes[:a]) + revVideoOn +
+				string(runes[a:b]) + revVideoOff +
+				string(runes[b:])
+			if cur >= a && cur <= b {
+				shown += "▌"
+			}
+		}
+		return "Find " + sectionLabel(f.section) + ": " + shown
 	}
 	parts := []string{}
 	if m.explore.status != "" {

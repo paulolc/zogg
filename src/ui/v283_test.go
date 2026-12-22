@@ -28,8 +28,14 @@ func TestImageOverlayFrame(t *testing.T) {
 		t.Fatal("overlay not open in frame mode")
 	}
 	view := plainish(m.View())
-	if !strings.Contains(view, "╭") || !strings.Contains(view, "z: zoom") {
-		t.Errorf("frame border/hint missing:\n%s", view)
+	// R25: frame border carries no hint; the status bar
+	// names the owner, Esc-next and true hints.
+	if !strings.Contains(view, "╭") ||
+		!strings.Contains(view, "IMAGE · Esc close · z zoom · i info") {
+		t.Errorf("frame border/status hint missing:\n%s", view)
+	}
+	if strings.Contains(view, "z: zoom") || strings.Contains(view, "? Help") {
+		t.Errorf("in-frame or false hint shown:\n%s", view)
 	}
 	rects := m.desiredSixelRects()
 	if len(rects) != 1 || rects[0].seq == "" {
@@ -70,7 +76,7 @@ func TestImageOverlayFrame(t *testing.T) {
 	if m.overlayImage != -1 {
 		t.Fatal("enter did not close overlay")
 	}
-	if strings.Contains(plainish(m.View()), "z: zoom") {
+	if strings.Contains(plainish(m.View()), "IMAGE · Esc close") {
 		t.Error("frame still in view after close")
 	}
 	if len(m.desiredSixelRects()) != 0 {

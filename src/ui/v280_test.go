@@ -153,8 +153,13 @@ func TestImagePlaceholderAndLoad(t *testing.T) {
 	if m.overlayImage != 0 || !strings.Contains(m.canonImages[0].overlay, "\x1bP") {
 		t.Fatal("overlay frame not opened / no sixel")
 	}
-	if !strings.Contains(plainish(m.View()), "z: zoom") {
-		t.Error("frame hint missing")
+	// R25: hints in the status bar only, none in the frame.
+	view := plainish(m.View())
+	if !strings.Contains(view, "IMAGE · Esc close · z zoom · i info") {
+		t.Errorf("status owner hint missing:\n%s", view)
+	}
+	if strings.Contains(view, "z: zoom") || strings.Contains(view, "? Help") {
+		t.Errorf("in-frame or false hint shown:\n%s", view)
 	}
 	m2, _ := m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m2.overlayImage != -1 {

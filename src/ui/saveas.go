@@ -18,9 +18,11 @@ import (
 // one-step dialog — a bottom input line as built, a centred
 // modal since v2.3.3 — that writes the current document
 // to a named file, as source Markdown or as rendered text.
-// Tab toggles the form — the pre-filled name's extension
-// follows — Enter writes, Esc cancels, and an existing target
-// confirms overwrite in the dialog. The rendered form strips
+// The form is a focusable radio control (R18, v2.16.0:
+// Tab moves focus, Left/Right/Space/click toggles, the
+// pre-filled name's extension follows), Enter writes,
+// Esc cancels under the dirty guard, and an existing
+// target confirms overwrite in the dialog. The rendered form strips
 // colour/style escapes only: every textual element remains as
 // rendered, table frames, box-drawing lines, section
 // indentation, uppercase headings and diagram art included
@@ -30,20 +32,38 @@ import (
 // the document view and the source view (defaulting to source
 // there), never in the file browser.
 
+// Focus stops in the Save As dialog (R18 ring order).
+const (
+	saveFocusInput = iota
+	saveFocusForm
+	saveFocusButtons
+)
+
 type saveAsState struct {
 	input     textinput.Model
+	fe        fieldEdit
 	rendered  bool // armed form: rendered text; false is source
 	overwrite bool // the overwrite confirmation is showing
 	// sourceExt is the extension the source form's default
-	// name carries, restored when Tab toggles back.
+	// name carries, restored when the form toggles back.
 	sourceExt string
-	// buttonsFocused is the focus (v2.4.5): the input by
-	// default, the buttons after Down (Up returns). button
-	// is the focused/default button in reverse video —
-	// 0 SAVE (OVERWRITE in the overwrite state), 1 CANCEL;
-	// CANCEL is the overwrite state's default.
+	// focus is the R18 focus stop; buttonsFocused mirrors
+	// focus == saveFocusButtons. button is the focused
+	// button — 0 SAVE (OVERWRITE in the overwrite state),
+	// 1 CANCEL; CANCEL is the overwrite state's default.
+	focus          int
 	buttonsFocused bool
 	button         int
+	// err is the inline validation/write error (R18):
+	// the dialog stays open with the reason.
+	err string
+	// sugg is the filename suggestion state (R19);
+	// confirm is the R16 dirty guard against the
+	// initial value/form snapshot.
+	sugg         suggState
+	confirm      discardConfirm
+	initValue    string
+	initRendered bool
 }
 
 // saveAsButtons are the dialog's buttons in its two states
@@ -55,17 +75,94 @@ func (st *saveAsState) buttons() [2]dialogButton {
 	return [2]dialogButton{{"SAVE"}, {"CANCEL"}}
 }
 
-// focusButtons moves focus from the input to the buttons,
-// blurring the input so its cursor leaves.
-func (st *saveAsState) focusButtons() {
-	st.buttonsFocused = true
-	st.input.Blur()
+func (st *saveAsState) setFocus(f int) {
+	st.focus = f
+	st.buttonsFocused = f == saveFocusButtons
+	if f == saveFocusInput {
+		st.input.Focus()
+	} else {
+		st.restoreTyped()
+		st.input.Blur()
+	}
 }
 
+// focusButtons moves focus to the buttons.
+func (st *saveAsState) focusButtons() { st.setFocus(saveFocusButtons) }
+
 // focusInput returns focus to the path input.
-func (st *saveAsState) focusInput() {
-	st.buttonsFocused = false
-	st.input.Focus()
+func (st *saveAsState) focusInput() { st.setFocus(saveFocusInput) }
+
+// baseValue is the typed path, not a suggestion preview.
+func (st *saveAsState) baseValue() string {
+	if st.sugg.sel >= 0 {
+		return st.sugg.typed
+	}
+	return st.input.Value()
+}
+
+func (st *saveAsState) restoreTyped() {
+	if st.sugg.sel >= 0 {
+		st.fe.setInputValue(&st.input, st.sugg.typed, false)
+	}
+	st.sugg.sel = -1
+}
+
+func (st *saveAsState) dirty() bool {
+	return st.baseValue() != st.initValue ||
+		st.rendered != st.initRendered
+}
+
+// suggestions are the filename completions of the typed
+// path (R19), from the filesystem.
+func (m *pagerModel) saveSuggestions() []string {
+	st := m.saveAs
+	if st.sugg.dismissed {
+		return nil
+	}
+	base := st.baseValue()
+	if base == "" {
+		return nil
+	}
+	cwd := m.common.cwd
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	matches := openPathMatches(m.common.cfg, cwd, expandSavePath(base))
+	// Display in the form typed: expandSavePath only
+	// rewrites a leading ~/, whose matches come back
+	// expanded; keep those, they name the same file.
+	var out []string
+	for _, match := range matches {
+		if match != base && len(out) < openCandidateRows {
+			out = append(out, match)
+		}
+	}
+	return out
+}
+
+func (m *pagerModel) saveRefreshGhost() {
+	st := m.saveAs
+	st.fe.ghost = ""
+	if st.focus != saveFocusInput || st.sugg.sel >= 0 ||
+		st.sugg.dismissed {
+		return
+	}
+	if st.input.Position() != len([]rune(st.input.Value())) {
+		return
+	}
+	st.fe.ghost = ghostSuffix(st.input.Value(), m.saveSuggestions())
+}
+
+// toggleSaveForm flips rendered/source; the name's
+// extension follows.
+func (m *pagerModel) toggleSaveForm() {
+	st := m.saveAs
+	st.restoreTyped()
+	st.rendered = !st.rendered
+	st.fe.setInputValue(&st.input,
+		swapSaveExt(st.input.Value(), st.rendered, st.sourceExt), true)
+	st.err = ""
+	m.saveRefreshGhost()
 }
 
 // openSaveAs arms the dialog with the settled defaults: the
@@ -86,7 +183,9 @@ func (m *pagerModel) openSaveAs() {
 	ti.SetValue(filepath.Join(dir, name))
 	ti.CursorEnd()
 	ti.Focus()
-	m.saveAs = &saveAsState{input: ti, rendered: rendered, sourceExt: ext}
+	m.saveAs = &saveAsState{input: ti, rendered: rendered,
+		sourceExt: ext, sugg: suggState{sel: -1},
+		initValue: ti.Value(), initRendered: rendered}
 }
 
 // saveAsDefaultName derives the default directory, file stem
@@ -127,81 +226,242 @@ func (m *pagerModel) saveAsDefaultName() (dir, stem, ext string) {
 	return filepath.Dir(m.currentDocument.localPath), stem, ext
 }
 
-// saveAsKey handles one key press while the dialog is open.
-// The dialog is modal (v2.4.5 dialog design): the input has
-// focus by default — keys edit the path, Tab toggles the
-// form, Enter saves (confirming overwrite first when the
-// target exists), Esc cancels, Down focuses the buttons.
-// With the buttons focused Left/Right and Tab/Shift+Tab
-// move, Enter activates, the shortcut letters (S/C, O/C in
-// the overwrite state) activate directly, and Up returns to
-// the input. The overwrite state defaults to CANCEL with
-// the buttons focused, so Enter there returns to editing
-// the path rather than overwriting; Esc closes the dialog.
+// saveAsKey handles one key press under the one dialog
+// grammar (R18/R19): Tab/Shift+Tab ring input -> form ->
+// SAVE -> CANCEL; Down/Up move between fields, claiming
+// the suggestion list first while it shows (previewing,
+// past the last on to the form); Enter saves — the
+// highlighted filename directly, a directory filling and
+// keeping suggesting — Space toggles the form or
+// activates a button and types in the field; Alt+S/Alt+C
+// activate from anywhere (neither is a word-edit letter),
+// plain S/C with the form or buttons focused; Esc
+// dismisses suggestions, leaves the overwrite state back
+// to editing with the filename intact (R17), else
+// cancels under the dirty guard (R16). Ctrl+S saves,
+// beside the visible SAVE button. The overwrite state
+// defaults to CANCEL with the buttons focused.
 func (m *pagerModel) saveAsKey(msg tea.KeyPressMsg) tea.Cmd {
 	st := m.saveAs
 	if st == nil {
 		return nil
 	}
-	if msg.String() == keyEsc {
-		m.saveAs = nil
+	if st.confirm.active {
+		if st.confirm.key(msg) == "discard" {
+			m.saveAs = nil
+		}
 		return nil
 	}
-	if st.buttonsFocused {
-		switch msg.String() {
-		case "up":
-			if !st.overwrite {
-				st.focusInput()
-			}
-		case "left", "right", "tab", "shift+tab":
+	buttons := st.buttons()
+	if i := altShortcut(msg, buttons[:], st.focus == saveFocusInput); i >= 0 {
+		return m.saveAsActivate(i)
+	}
+	if msg.String() == "ctrl+s" && !st.overwrite {
+		st.restoreTyped()
+		return m.saveAsActivate(0)
+	}
+	if msg.String() == keyEsc {
+		switch {
+		case st.overwrite:
+			// Back to editing, filename intact (R17).
+			st.overwrite = false
+			st.button = 0
+			st.focusInput()
+			m.saveRefreshGhost()
+		case st.focus == saveFocusInput &&
+			(st.sugg.sel >= 0 || st.fe.ghost != ""):
+			st.restoreTyped()
+			st.sugg.dismissed = true
+			st.fe.ghost = ""
+		default:
+			return m.saveAsCancel()
+		}
+		return nil
+	}
+	// Tab ring: input, form, then each button.
+	if msg.String() == "tab" || msg.String() == "shift+tab" {
+		if st.overwrite {
 			st.button = 1 - st.button
-		case keyEnter:
+			return nil
+		}
+		dir := 1
+		if msg.String() == "shift+tab" {
+			dir = -1
+		}
+		// Ring positions: 0 input, 1 form, 2 SAVE, 3 CANCEL.
+		pos := st.focus
+		if st.focus == saveFocusButtons {
+			pos = 2 + st.button
+		}
+		pos = (pos + dir + 4) % 4
+		switch pos {
+		case 0:
+			st.focusInput()
+		case 1:
+			st.setFocus(saveFocusForm)
+		default:
+			st.button = pos - 2
+			st.focusButtons()
+		}
+		m.saveRefreshGhost()
+		return nil
+	}
+	switch st.focus {
+	case saveFocusButtons:
+		switch msg.String() {
+		case "left", "right":
+			st.button = 1 - st.button
+		case "up":
+			if st.overwrite {
+				return nil
+			}
+			st.setFocus(saveFocusForm)
+		case "down":
+			if st.overwrite {
+				return nil
+			}
+			st.focusInput()
+			m.saveRefreshGhost()
+		case keyEnter, "space":
 			return m.saveAsActivate(st.button)
 		default:
-			// Shortcut letters activate their button.
-			for i, b := range st.buttons() {
-				if strings.ToLower(msg.String()) == b.shortcut() {
-					return m.saveAsActivate(i)
-				}
+			if i := plainShortcut(msg, buttons[:]); i >= 0 {
+				return m.saveAsActivate(i)
+			}
+			// Ctrl+C inert: no text field focused (R21).
+		}
+		return nil
+	case saveFocusForm:
+		switch msg.String() {
+		case "left", "right", "space":
+			m.toggleSaveForm()
+		case "up":
+			st.focusInput()
+			m.saveRefreshGhost()
+		case "down":
+			st.button = 0
+			st.focusButtons()
+		case keyEnter:
+			return m.saveAsActivate(0)
+		default:
+			if i := plainShortcut(msg, buttons[:]); i >= 0 {
+				return m.saveAsActivate(i)
 			}
 		}
 		return nil
 	}
+	// Input focused.
 	switch msg.String() {
-	case "down":
-		st.focusButtons()
-		return nil
-	case "tab", "shift+tab":
-		st.rendered = !st.rendered
-		st.input.SetValue(swapSaveExt(st.input.Value(), st.rendered, st.sourceExt))
-		st.input.CursorEnd()
-		return nil
 	case keyEnter:
+		if st.sugg.sel >= 0 {
+			sugg := m.saveSuggestions()
+			if st.sugg.sel < len(sugg) {
+				entry := sugg[st.sugg.sel]
+				st.sugg.sel = -1
+				st.fe.setInputValue(&st.input, entry, false)
+				if strings.HasSuffix(entry, "/") {
+					st.sugg.dismissed = false
+					m.saveRefreshGhost()
+					return nil
+				}
+			}
+		}
 		return m.saveAsActivate(0)
+	case "down", "up":
+		return m.saveAsUpDown(msg.String() == "down")
+	case "right", "end":
+		if st.fe.ghost != "" &&
+			st.input.Position() == len([]rune(st.input.Value())) {
+			st.fe.setInputValue(&st.input,
+				st.input.Value()+st.fe.ghost, true)
+			st.err = ""
+			m.saveRefreshGhost()
+			return nil
+		}
 	}
-	var cmd tea.Cmd
-	st.input, cmd = st.input.Update(msg)
-	return cmd
+	before := st.input.Value()
+	if st.fe.keyInput(&st.input, msg) {
+		if st.input.Value() != before {
+			st.sugg.reset()
+			st.err = ""
+		}
+		m.saveRefreshGhost()
+	}
+	return nil
 }
 
-// saveAsPaste inserts bracketed-paste text at the cursor
-// (v2.4.6), flattened to one line; ignored while the
-// buttons are focused, as typing is.
+// saveAsUpDown navigates the suggestion list previewing
+// (R19), past the last down to the form control; Up at
+// the first restores the typed text.
+func (m *pagerModel) saveAsUpDown(down bool) tea.Cmd {
+	st := m.saveAs
+	sugg := m.saveSuggestions()
+	preview := func(idx int) {
+		if st.sugg.sel < 0 {
+			st.sugg.typed = st.input.Value()
+		}
+		st.sugg.sel = idx
+		st.fe.ghost = ""
+		st.fe.setInputValue(&st.input, sugg[idx], false)
+	}
+	if down {
+		switch {
+		case st.sugg.sel >= 0 && st.sugg.sel < len(sugg)-1:
+			preview(st.sugg.sel + 1)
+		case st.sugg.sel >= 0:
+			st.setFocus(saveFocusForm)
+		case len(sugg) > 0:
+			preview(0)
+		default:
+			st.setFocus(saveFocusForm)
+		}
+		return nil
+	}
+	switch {
+	case st.sugg.sel > 0:
+		preview(st.sugg.sel - 1)
+	case st.sugg.sel == 0:
+		st.restoreTyped()
+		m.saveRefreshGhost()
+	}
+	return nil
+}
+
+// saveAsCancel is Esc/CANCEL under the dirty guard (R16).
+func (m *pagerModel) saveAsCancel() tea.Cmd {
+	st := m.saveAs
+	if st.dirty() {
+		st.confirm.open()
+		return nil
+	}
+	m.saveAs = nil
+	return nil
+}
+
+// saveAsPaste inserts bracketed paste flattened (R23),
+// replacing the selection; with the form/buttons focused
+// it routes to the path field, the first text field;
+// during the discard confirmation or overwrite state it
+// is inert.
 func (m *pagerModel) saveAsPaste(msg tea.PasteMsg) tea.Cmd {
 	st := m.saveAs
-	if st == nil || st.buttonsFocused {
+	if st == nil || st.confirm.active || st.overwrite {
 		return nil
 	}
-	var cmd tea.Cmd
-	st.input, cmd = st.input.Update(
-		tea.PasteMsg{Content: sanitizePaste(msg.Content)})
-	return cmd
+	st.restoreTyped()
+	st.fe.pasteInput(&st.input, msg.Content)
+	st.sugg.reset()
+	st.err = ""
+	m.saveRefreshGhost()
+	return nil
 }
 
-// saveAsActivate presses button i: SAVE writes (entering
-// the overwrite state first when the target exists),
-// OVERWRITE writes, CANCEL closes the dialog — or, in the
-// overwrite state, returns to editing the path.
+// saveAsActivate presses button i: SAVE validates, then
+// writes (entering the overwrite state first when the
+// target exists), OVERWRITE writes, CANCEL cancels under
+// the dirty guard — or, in the overwrite state, returns
+// to editing the path. Validation and write errors stay
+// in the dialog inline with focus on the field (R18).
 func (m *pagerModel) saveAsActivate(i int) tea.Cmd {
 	st := m.saveAs
 	if i == 1 {
@@ -209,35 +469,58 @@ func (m *pagerModel) saveAsActivate(i int) tea.Cmd {
 			st.overwrite = false
 			st.button = 0
 			st.focusInput()
+			m.saveRefreshGhost()
 			return nil
 		}
-		m.saveAs = nil
-		return nil
+		return m.saveAsCancel()
 	}
+	st.restoreTyped()
 	if st.overwrite {
 		return m.saveAsWrite()
 	}
 	target := expandSavePath(strings.TrimSpace(st.input.Value()))
-	if target == "" {
+	fail := func(format string, args ...any) tea.Cmd {
+		st.err = fmt.Sprintf(format, args...)
+		st.focusInput()
 		return nil
 	}
-	if _, err := os.Stat(target); err == nil {
-		// The overwrite state: CANCEL the default, buttons
-		// focused, so a stray Enter cannot overwrite.
+	if target == "" {
+		return fail("enter a file name")
+	}
+	if info, err := os.Stat(target); err == nil {
+		if info.IsDir() {
+			return fail("%s is a directory", target)
+		}
+		// The overwrite state: CANCEL the default,
+		// buttons focused, so a stray Enter cannot
+		// overwrite.
 		st.overwrite = true
 		st.button = 1
 		st.focusButtons()
 		return nil
 	}
+	if dir := filepath.Dir(target); dir != "" && dir != "." {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			return fail("no such directory: %s", dir)
+		}
+	}
 	return m.saveAsWrite()
 }
 
-// saveAsClick activates the button under a mouse click, or
-// refocuses the input when its row is clicked (v2.4.5). The
-// geometry mirrors overlayModal's centring of saveAsModal.
+// saveAsClick activates the button under a click, toggles
+// the form control, picks a suggestion, or focuses the
+// input placing the cursor and arming a drag (R18/R22).
+// Geometry mirrors saveAsModal's body rows: pill (3),
+// form row, optional error, suggestion rows.
 func (m *pagerModel) saveAsClick(x, y int) tea.Cmd {
 	st := m.saveAs
 	if st == nil {
+		return nil
+	}
+	if st.confirm.active {
+		if st.confirm.click(m.common.width, m.common.height, x, y) == "discard" {
+			m.saveAs = nil
+		}
 		return nil
 	}
 	box := m.saveAsModal()
@@ -245,11 +528,52 @@ func (m *pagerModel) saveAsClick(x, y int) tea.Cmd {
 		st.button = i
 		return m.saveAsActivate(i)
 	}
+	if st.overwrite {
+		return nil
+	}
 	boxX, boxY := dialogOrigin(box, m.common.width, m.common.height)
-	// The input row: top border, blank, then the body.
-	if !st.overwrite && y == boxY+2 &&
-		x > boxX && x < boxX+ansi.PrintableRuneWidth(box[0]) {
+	boxW := ansi.PrintableRuneWidth(box[0])
+	inner := boxW - 4
+	row := y - boxY - 2 // body row
+	if x < boxX+2 || x >= boxX+boxW-2 {
+		return nil
+	}
+	switch {
+	case row == 1: // pill text row
 		st.focusInput()
+		st.restoreTyped()
+		cur := armFieldDrag(&st.fe, st.input.Value(), 0, y,
+			boxX+4, max(inner-4, 1), x, y)
+		st.input.SetCursor(cur)
+	case row == 3: // form radio row
+		st.setFocus(saveFocusForm)
+		// Left half rendered, right half source; a
+		// click on the armed half keeps it.
+		wantRendered := x-boxX-2 < inner/2
+		if wantRendered != st.rendered {
+			m.toggleSaveForm()
+			st.setFocus(saveFocusForm)
+		}
+	default:
+		// Suggestion rows follow pill, form, error.
+		first := 4
+		if st.err != "" {
+			first++
+		}
+		sugg := m.saveSuggestions()
+		idx := row - first
+		if idx < 0 || idx >= len(sugg) {
+			return nil
+		}
+		st.focusInput()
+		entry := sugg[idx]
+		st.sugg.sel = -1
+		st.fe.setInputValue(&st.input, entry, true)
+		if strings.HasSuffix(entry, "/") {
+			m.saveRefreshGhost()
+			return nil
+		}
+		return m.saveAsActivate(0)
 	}
 	return nil
 }
@@ -275,12 +599,12 @@ func expandSavePath(p string) string {
 	return p
 }
 
-// saveAsWrite performs the write and closes the dialog either
-// way: success confirms in the status bar naming the path, a
-// failure shows the error there.
+// saveAsWrite performs the write: success closes the
+// dialog and confirms in the status bar naming the path;
+// a failure stays in the dialog with the inline error
+// and focus on the field (R18), nothing half-closed.
 func (m *pagerModel) saveAsWrite() tea.Cmd {
 	st := m.saveAs
-	m.saveAs = nil
 	target := expandSavePath(strings.TrimSpace(st.input.Value()))
 	var content string
 	if st.rendered {
@@ -289,9 +613,12 @@ func (m *pagerModel) saveAsWrite() tea.Cmd {
 		content = m.documentSource()
 	}
 	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
-		return m.showStatusMessage(pagerStatusMessage{
-			fmt.Sprintf("Cannot save %s: %v", target, err), true})
+		st.overwrite = false
+		st.err = fmt.Sprintf("cannot save %s: %v", target, err)
+		st.focusInput()
+		return nil
 	}
+	m.saveAs = nil
 	return m.showStatusMessage(pagerStatusMessage{"Saved " + target, false})
 }
 
@@ -322,17 +649,21 @@ func (m *pagerModel) renderedText() string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// saveAsModal renders the dialog in the v2.4.5 design: the
-// title SAVE RENDERED / SAVE SOURCE centred in CAPS in the
-// top border, the path input in the frame, SAVE/CANCEL
-// buttons, no help text. The overwrite state keeps the
-// title, shows the target (left-truncated so its tail — the
-// informative part — survives) and OVERWRITE/CANCEL buttons
-// with CANCEL the default. The box is sized to the path,
-// capped so a long path scrolls in the input instead of
-// widening the dialog across the screen.
+// saveAsModal renders the dialog: the title SAVE RENDERED
+// / SAVE SOURCE centred in CAPS in the top border, the
+// path pill, the form radio row (reversed while focused),
+// the inline error, filename suggestions with the
+// highlighted entry reversed, and SAVE/CANCEL buttons —
+// SAVE reversed only while focused or as the Enter
+// default from the field/form (R13). The overwrite state
+// keeps the title, states what overwriting discards
+// (R17/R24), and shows OVERWRITE/CANCEL with CANCEL the
+// focused default.
 func (m pagerModel) saveAsModal() []string {
 	st := m.saveAs
+	if st.confirm.active {
+		return st.confirm.modal(m.common.width)
+	}
 	title := "SAVE SOURCE"
 	if st.rendered {
 		title = "SAVE RENDERED"
@@ -340,7 +671,7 @@ func (m pagerModel) saveAsModal() []string {
 	if st.overwrite {
 		target := strings.TrimSpace(st.input.Value())
 		inner := modalInnerWidth(m.common.width,
-			max(min(runewidth.StringWidth(target)+len(" exists"), 64), 38),
+			max(min(runewidth.StringWidth(target)+len(" exists"), 64), 44),
 			title)
 		shown := target
 		if runewidth.StringWidth(shown)+len(" exists") > inner {
@@ -349,16 +680,44 @@ func (m pagerModel) saveAsModal() []string {
 		}
 		return modalBox(inner, title, []modalRow{
 			modalRow(shown + " exists"),
+			modalRow("Overwriting discards its current contents."),
 		}, st.buttons(), st.button)
 	}
 	inner := modalInnerWidth(m.common.width,
-		max(min(runewidth.StringWidth(st.input.Value())+1, 64), 38),
+		max(min(runewidth.StringWidth(st.input.Value())+1, 64), 44),
 		title)
-	// The input scrolls within the box: its display width is
-	// the box's inner width, whatever the path's length. One
-	// cell is reserved for the cursor at the value's end,
-	// which the input renders past its set width.
-	st.input.SetWidth(max(inner-1, 1))
-	return modalBox(inner, title,
-		[]modalRow{modalRow(st.input.View())}, st.buttons(), st.button)
+	body := inputPillRowsFE(&st.input, &st.fe, inner,
+		st.focus == saveFocusInput)
+	renderedMark, sourceMark := "(○)", "(●)"
+	if st.rendered {
+		renderedMark, sourceMark = "(●)", "(○)"
+	}
+	form := renderedMark + " Rendered text   " + sourceMark + " Source Markdown"
+	if st.focus == saveFocusForm {
+		form = revVideoOn + form +
+			strings.Repeat(" ", max(inner-runewidth.StringWidth(form), 0)) +
+			revVideoOff
+	}
+	body = append(body, modalRow(form))
+	if st.err != "" {
+		body = append(body, modalRow("⚠ "+fitModalText(st.err, max(inner-2, 1))))
+	}
+	if sugg := m.saveSuggestions(); len(sugg) > 0 &&
+		st.focus == saveFocusInput {
+		for i, entry := range sugg {
+			text := fitModalText(entry, max(inner-2, 1))
+			if i == st.sugg.sel {
+				pad := inner - 2 - runewidth.StringWidth(text)
+				body = append(body, modalRow(revVideoOn+"› "+text+
+					strings.Repeat(" ", max(pad, 0))+revVideoOff))
+			} else {
+				body = append(body, modalRow("  "+text))
+			}
+		}
+	}
+	focused := st.button
+	if st.focus != saveFocusButtons {
+		focused = 0 // SAVE is the Enter default
+	}
+	return modalBox(inner, title, body, st.buttons(), focused)
 }
