@@ -12,6 +12,8 @@ type ownerKind int
 const (
 	ownerBody ownerKind = iota
 	ownerBackForward
+	ownerBreadcrumbs
+	ownerDocnoteTitle
 	ownerTOC
 	ownerExplore
 	ownerExploreFind
@@ -72,6 +74,10 @@ func (o ownerKind) name() string {
 		return "BODY"
 	case ownerBackForward:
 		return "BACK/FORWARD"
+	case ownerBreadcrumbs:
+		return "BREADCRUMBS"
+	case ownerDocnoteTitle:
+		return "DOCNOTE"
 	case ownerTOC:
 		return "TOC"
 	case ownerExplore, ownerExploreFind:
@@ -128,6 +134,10 @@ func (m *pagerModel) owners() []ownerKind {
 		base = ownerSearchInput
 	case m.sitePanelEdit != nil:
 		base = ownerSitePanel
+	case m.navFocus == navFocusDocnoteTitle && m.notes.sidebar.open:
+		base = ownerDocnoteTitle
+	case m.navFocus == navFocusBreadcrumbs:
+		base = ownerBreadcrumbs
 	case m.navFocus == navFocusBack || m.navFocus == navFocusForward:
 		base = ownerBackForward
 	case m.navFocus == navFocusExplore && m.tocOpen():
@@ -200,7 +210,14 @@ func (m model) owner() ownerKind {
 // escAction names what Esc does next in the current state
 // (R15/R25), for the status bar.
 func (m *pagerModel) escAction() string {
-	switch m.owner() {
+	return m.escActionFor(m.owner())
+}
+
+// escActionFor is escAction for an explicit owner: the root
+// dialogs (Open/Page Info/Exit) stack above the pager, and
+// the status bar must name their Esc, not the pager's.
+func (m *pagerModel) escActionFor(owner ownerKind) string {
+	switch owner {
 	case ownerSaveAs, ownerSiteSearchDlg, ownerBookmarkDlg,
 		ownerAnnotationDlg, ownerOpen, ownerPageInfo:
 		return "Esc cancel"
@@ -228,13 +245,19 @@ func (m *pagerModel) escAction() string {
 		}
 		return "Esc leave editor to text"
 	}
-	// Document contexts: peel source, search, panels, Exit.
-	// Loading/status take Esc only when nothing above is open
-	// (R15) — here the owner is a document context, but a
-	// panel/source/search layer still outranks them.
+	// Document contexts: peel source, selection, search,
+	// panels, Exit. Loading/status take Esc only when
+	// nothing above is open (R15) — here the owner is a
+	// document context, but a panel/source/search layer
+	// still outranks them. A body text selection is the
+	// innermost document layer (v2.16.1): Esc clears it
+	// before any panel. Source view keeps its own
+	// selection and its Esc exits the view first.
 	switch {
 	case m.sourceView:
 		return "Esc rendered view"
+	case m.tsel.active:
+		return "Esc clear selection"
 	case m.search != nil:
 		return "Esc clear search"
 	case m.notes.sidebar.open:

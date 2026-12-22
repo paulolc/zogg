@@ -31,7 +31,7 @@ var (
 	// Version as provided by goreleaser; the source default identifies a
 	// build from source (semantic versioning — release
 	// tooling may override this via ldflags).
-	Version = "2.16.0"
+	Version = "2.16.1"
 	// CommitSHA as provided by goreleaser.
 	CommitSHA = ""
 

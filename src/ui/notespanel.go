@@ -308,6 +308,30 @@ func (m *pagerModel) focusNotesEditor() tea.Cmd {
 	return np.editor.Focus()
 }
 
+// focusDocnoteTitle opens the docnote panel and focuses
+// its title only (v2.16.1 Tab group cycle): the editor
+// is not entered and Tab is not grabbed; Down from the
+// title is the explicit step into the text.
+func (m *pagerModel) focusDocnoteTitle() tea.Cmd {
+	np := &m.notes
+	wasOpen := np.sidebar.open
+	np.sidebar.open = true
+	np.explicitOpen = true
+	np.rememberedOpen = true
+	if np.sidebar.focused {
+		m.flushNotes()
+		np.sidebar.focused = false
+		np.ensureEditor()
+		np.editor.Blur()
+	}
+	m.navFocus = navFocusDocnoteTitle
+	m.saveSession()
+	if !wasOpen && m.notesReservedWidth() > 0 {
+		return m.rerenderForNotes()
+	}
+	return nil
+}
+
 // documentIdentity resolves the current document's notes
 // identity: the final URL for a web document (fragment
 // stripped, query kept exactly), the absolute path for a
@@ -882,7 +906,8 @@ func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 	case r == 0:
 		title := m.docnoteFrameTitle(inner)
 		dashes := max(inner-frameTitleWidth(title), 0)
-		if m.notes.infoSelected && m.notes.sidebar.focused {
+		if (m.notes.infoSelected && m.notes.sidebar.focused) ||
+			m.navFocus == navFocusDocnoteTitle {
 			// The frame title is the selected unit
 			// (v2.13.3): reverse video over the arrow
 			// and title, Enter/Space toggles.

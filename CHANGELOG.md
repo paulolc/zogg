@@ -8,6 +8,34 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.16.1 — 2026-12-22
+
+- Robustness II patch (approved Dec 22, 2026), under the
+  consistency rule: classify a surface by its interaction
+  kind and inherit its bindings; Tab moves across
+  focusable groups, cursor keys within a group.
+- Status hints are state-conditional, one composition
+  everywhere: owner, Esc next action, most important
+  context keys, fixed `q quit · o open · i info` where
+  true (omitted in text contexts, where they type). A
+  text selection in the body replaces the standing hints
+  with `Ctrl+C/y copy source · Y copy rendered ·
+  a annotate · Ctrl+r reference`; editor and dialog-field
+  selections show `Ctrl+C copy · Ctrl+X cut`. Esc clears
+  a body selection as the innermost document layer before
+  panels. Help now lists Ctrl+C copy truthfully.
+- Help is a paging panel: Left/Right and PgUp/PgDn change
+  pages, Up/Down scroll within the page; Tab/Shift+Tab
+  are inert there (nothing is focusable).
+- Tab cycles focusable groups — BACK/FORWARD, BOOKMARKS,
+  FILES, NOTES, ANNOTATIONS, HISTORY (TOC in their place
+  while that tab shows), BREADCRUMBS, MAIN, DOCNOTE title
+  only — opening each group at its last position; cursor
+  keys walk within the group and stop at section
+  boundaries. Tab never enters the docnote editor and is
+  never grabbed; Down from the title steps into the text.
+  Breadcrumb segments walk with Left/Right, Enter jumps.
+
 ## v2.16.0 — 2026-12-21
 
 - UX robustness (grilled and approved Dec 21, 2026;

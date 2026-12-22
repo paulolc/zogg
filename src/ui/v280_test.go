@@ -155,7 +155,7 @@ func TestImagePlaceholderAndLoad(t *testing.T) {
 	}
 	// R25: hints in the status bar only, none in the frame.
 	view := plainish(m.View())
-	if !strings.Contains(view, "IMAGE · Esc close · z zoom · i info") {
+	if !strings.Contains(view, "IMAGE · Esc close · z zoom · q quit · i info") {
 		t.Errorf("status owner hint missing:\n%s", view)
 	}
 	if strings.Contains(view, "z: zoom") || strings.Contains(view, "? Help") {

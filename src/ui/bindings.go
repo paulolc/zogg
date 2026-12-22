@@ -53,7 +53,8 @@ var bindingTable = []binding{
 	{helpBody, "x/z  X/Z  C/E", "x z X Z C E", "fold / unfold"},
 	{helpBody, "v", "v", "source view"},
 	{helpBody, "s  r", "s r", "save as / reload"},
-	{helpBody, "y / Y", "y Y", "copy selection source / rendered"},
+	{helpBody, "Ctrl+C / y / Y", "ctrl+c y Y", "copy selection source / rendered"},
+	{helpBody, "Esc", "esc", "clear selection, then peel one layer"},
 	{helpBody, "a  A", "a A", "annotate / annotation links"},
 	{helpBody, "Ctrl+r / Ctrl+R", "ctrl+r ctrl+shift+r", "reference write / collect"},
 	{helpBody, "Ctrl+B", "ctrl+b", "bookmark"},
@@ -85,17 +86,21 @@ var bindingTable = []binding{
 	{helpExplore, "Ctrl+B", "ctrl+b", "bookmark current document"},
 	{helpExplore, "o  i  q", "o i q", "open / info / exit"},
 	// EDITOR
+	{helpEditor, "Ctrl+C / Ctrl+X", "ctrl+c ctrl+x", "copy / cut selection"},
 	{helpEditor, "Ctrl+F/H/G", "ctrl+f ctrl+h ctrl+g", "find / replace / go to line"},
 	{helpEditor, "Ctrl+r / Ctrl+R", "ctrl+r ctrl+shift+r", "reference write / collect"},
 	{helpEditor, "Esc", "esc", "leave editor to text"},
 	// DIALOGS
 	{helpDialogs, "Tab / Shift+Tab", "tab shift+tab", "fields, then buttons"},
+	{helpDialogs, "Ctrl+C / Ctrl+X", "ctrl+c ctrl+x", "copy / cut field selection"},
 	{helpDialogs, "Enter", "enter", "primary button"},
 	{helpDialogs, "Alt+letter", "", "shortcut"},
 	{helpDialogs, "↓/↑", "down up", "suggestions / history"},
 	{helpDialogs, "→ / End", "right end", "accept suggested completion"},
 	{helpDialogs, "Esc", "esc", "cancel"},
 	// OVERLAYS
+	{helpOverlays, "←/→  PgUp/Dn", "left right pgup pgdown", "change help page"},
+	{helpOverlays, "↑/↓", "up down", "scroll within help page"},
 	{helpOverlays, "z", "z", "zoom image"},
 	{helpOverlays, "i", "i", "info about image / hyperlink"},
 	{helpOverlays, "→  ◀ ▶", "right", "tooltip controls / page"},
@@ -106,12 +111,14 @@ var bindingTable = []binding{
 	{helpGlobal, "o", "o", "open"},
 	{helpGlobal, "i", "i", "info"},
 	{helpGlobal, "?", "?", "help for current context"},
-	{helpGlobal, "Tab / Shift+Tab", "tab shift+tab", "move focus between regions"},
+	{helpGlobal, "Tab / Shift+Tab", "tab shift+tab", "move focus between groups"},
 	{helpGlobal, "Esc", "esc", "peel one layer"},
 }
 
 // helpState is the help overlay (R25): a transient owner
-// showing one context's bindings, Tab cycling all contexts.
+// showing one context's bindings. Help is a paging panel
+// (v2.16.1): Left/Right and PgUp/PgDn change pages,
+// cursor Up/Down scroll within the page; Tab is inert.
 type helpState struct {
 	ctx    helpContext
 	scroll int
@@ -227,28 +234,28 @@ func truncateCells(s string, w int) string {
 }
 
 // helpKey handles keys while help owns input (R4/R25):
-// Tab/Shift+Tab cycle contexts, j/k/arrows/PgUp/PgDn scroll,
-// ?/Esc close to the opener, q opens Exit. All else inert.
+// a paging panel (v2.16.1) — Left/Right and PgUp/PgDn
+// change pages wrapping, Up/Down (j/k, Space, g/G) scroll
+// within the page, ?/Esc close to the opener, q opens
+// Exit. Tab/Shift+Tab are inert: nothing here is focusable.
 func (m *pagerModel) helpKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case keyEsc, "?":
 		m.help = nil
 	case "q":
 		return func() tea.Msg { return exitDialogMsg{} }
-	case "tab":
+	case "right", "pgdown", "pgdn":
 		m.help.ctx = (m.help.ctx + 1) % helpContextCount
 		m.help.scroll = 0
-	case "shift+tab":
+	case "left", "pgup":
 		m.help.ctx = (m.help.ctx + helpContextCount - 1) % helpContextCount
 		m.help.scroll = 0
 	case "j", "down":
 		m.help.scroll++
 	case "k", "up":
 		m.help.scroll = max(m.help.scroll-1, 0)
-	case "pgdown", "pgdn", "space":
+	case "space":
 		m.help.scroll += 10
-	case "pgup":
-		m.help.scroll = max(m.help.scroll-10, 0)
 	case "g", "home":
 		m.help.scroll = 0
 	case "G", "end":

@@ -59,18 +59,24 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 	if m.navFocus != navFocusBody {
 		t.Fatalf("right from history entries: focus=%v, want body", m.navFocus)
 	}
-	// R12: Tab cycles focus regions BACK/FORWARD ->
-	// navbar -> body, never switching the navbar tab.
-	// From body it wraps to BACK/FORWARD.
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if m.navFocus != navFocusBack || m.navTab != navTabExplore {
-		t.Fatalf("tab from body: focus=%v tab=%v, want BACK/EXPLORE",
-			m.navFocus, m.navTab)
+	// v2.16.1: Tab cycles focusable groups (BACK/FORWARD,
+	// sections, MAIN, DOCNOTE title), never switching the
+	// navbar tab. Walk the cycle to BACK, then to HISTORY.
+	for i := 0; i < 10 && m.navFocus != navFocusBack &&
+		m.navFocus != navFocusForward; i++ {
+		m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
 	}
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if (m.navFocus != navFocusBack && m.navFocus != navFocusForward) ||
+		m.navTab != navTabExplore {
+		t.Fatalf("tab cycle to BACK/FORWARD: focus=%v tab=%v", m.navFocus, m.navTab)
+	}
+	for i := 0; i < 10 && !(m.navFocus == navFocusExplore &&
+		m.explore.section == sectionHistory); i++ {
+		m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyTab})
+	}
 	if m.navFocus != navFocusExplore || m.navTab != navTabExplore ||
 		m.explore.section != sectionHistory {
-		t.Fatalf("tab to navbar: focus=%v tab=%v section=%q",
+		t.Fatalf("tab cycle to HISTORY: focus=%v tab=%v section=%q",
 			m.navFocus, m.navTab, m.explore.section)
 	}
 	// [/] switch the navbar tab only while navbar focused.

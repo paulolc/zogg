@@ -332,6 +332,10 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 		}
 		w := runewidth.StringWidth(p.text)
 		switch {
+		case m.navFocus == navFocusBreadcrumbs && p.idx >= 0 &&
+			p.idx == m.crumbSel:
+			// The Tab walk stands on this segment.
+			b.WriteString(revVideoOn + p.text + revVideoOff)
 		case p.nearest:
 			b.WriteString(crumbNearestStyleOn + p.text + crumbStyleOff)
 		case p.idx >= 0 && p.idx == m.crumbHover:

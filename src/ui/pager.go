@@ -147,12 +147,15 @@ func (m pagerModel) textColumnLeft() int {
 }
 
 type pagerModel struct {
-	common        *commonModel
-	viewport      viewport.Model
-	state         pagerState
-	help          *helpState
-	statusOwner   *ownerKind
-	deleteNoteDlg *deleteNoteDialog
+	common      *commonModel
+	viewport    viewport.Model
+	state       pagerState
+	help        *helpState
+	statusOwner *ownerKind
+	// statusSelection: a root dialog's field selection,
+	// fed by the root model for the status hints.
+	statusSelection bool
+	deleteNoteDlg   *deleteNoteDialog
 
 	statusMessage      string
 	statusMessageTimer *time.Timer
@@ -256,6 +259,7 @@ type pagerModel struct {
 	crumbPressIdx int
 	crumbPressRow int // screen row the press landed on (v2.10.0)
 	crumbHover    int // breadcrumb segment under the mouse; -1 when none (v2.2.0)
+	crumbSel      int // breadcrumb segment the Tab walk stands on; -1 none (v2.16.1)
 
 	// Loading state (v1.10.0; ui/loading.go): the tracker is a
 	// pointer shared by every copy of the model. renderCtx is
@@ -383,6 +387,13 @@ type pagerModel struct {
 	// link enters the TOC. Empty = committed body.
 	exploreReturnSection string
 	exploreReturnSel     string
+	// Tab group cycle last positions (v2.16.1): each
+	// EXPLORE section's last row node ID, and the last
+	// BACK/FORWARD button stood on.
+	sectionSel        map[string]string
+	lastBackForward   navFocusKind
+	groupMainSel      int
+	groupMainSelValid bool
 
 	// Notes sidepanel (design B38; ui/notespanel.go).
 	notes notesPanel
@@ -432,6 +443,7 @@ func newPagerModel(common *commonModel) pagerModel {
 		tocCur:             -2,
 		crumbPressIdx:      -1,
 		crumbHover:         -1,
+		crumbSel:           -1,
 		hoverNote:          -1,
 		navSelContents:     -1,
 		overlayImage:       -1,
@@ -1120,7 +1132,9 @@ const (
 // a rightward pan could never be undone by keyboard, since
 // right pans only rightward.
 func (m *pagerModel) moveLink(dir linkDir) bool {
-	if m.navFocus != navFocusBody && m.tocOpen() {
+	if m.navFocus != navFocusBody &&
+		m.navFocus != navFocusBreadcrumbs &&
+		m.navFocus != navFocusDocnoteTitle && m.tocOpen() {
 		return m.moveNavSelection(dir)
 	}
 	// Any body-walk step but the Left that exits
@@ -2221,6 +2235,21 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 				return m, nil
 			}
 		}
+		// BREADCRUMBS / DOCNOTE title groups (v2.16.1):
+		// cursor keys walk within the group; the rest
+		// falls through to the shared switch (q/o/i,
+		// Tab cycle, Esc ladder).
+		if m.navFocus == navFocusBreadcrumbs {
+			if cmd, ok := m.breadcrumbKey(msg); ok {
+				return m, cmd
+			}
+		}
+		if m.navFocus == navFocusDocnoteTitle &&
+			m.notes.sidebar.open {
+			if cmd, ok := m.docnoteTitleKey(msg); ok {
+				return m, cmd
+			}
+		}
 		switch msg.String() {
 		case "q":
 			return m, func() tea.Msg { return exitDialogMsg{} }
@@ -2245,6 +2274,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			return m, nil
 		case keyEsc:
 			if m.annEsc() {
+				return m, nil
+			}
+			if m.tsel.active {
+				// Innermost document layer (v2.16.1):
+				// clear the selection before panels.
+				m.clearTextSelection()
 				return m, nil
 			}
 			if m.search != nil {
@@ -2385,7 +2420,8 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// Panel pan with panel focus (B37); in the
 			// body Alt+arrows keep any other meaning
 			// (none) and do nothing.
-			if m.navFocus != navFocusBody && m.tocOpen() &&
+			if (m.navFocus == navFocusContents ||
+				m.navFocus == navFocusExplore) && m.tocOpen() &&
 				(msg.String() == "alt+left" || msg.String() == "alt+right") {
 				delta := m.panCfg().step
 				if msg.String() == "alt+left" {
@@ -2401,12 +2437,16 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		case "shift+tab":
 			return m, m.cycleFocusRegion(-1)
 		case "]":
-			if m.navFocus != navFocusBody && m.tocOpen() {
+			if m.navFocus != navFocusBody &&
+				m.navFocus != navFocusBreadcrumbs &&
+				m.navFocus != navFocusDocnoteTitle && m.tocOpen() {
 				return m, m.cycleNavTab(1)
 			}
 			return m, nil
 		case "[":
-			if m.navFocus != navFocusBody && m.tocOpen() {
+			if m.navFocus != navFocusBody &&
+				m.navFocus != navFocusBreadcrumbs &&
+				m.navFocus != navFocusDocnoteTitle && m.tocOpen() {
 				return m, m.cycleNavTab(-1)
 			}
 			return m, nil
@@ -2477,7 +2517,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// With the walk in the table-of-contents panel,
 			// Enter follows the entry (design B1); otherwise
 			// it follows the selected link.
-			if m.navFocus != navFocusBody && m.tocOpen() {
+			if m.navFocus != navFocusBody &&
+				m.navFocus != navFocusBreadcrumbs &&
+				m.navFocus != navFocusDocnoteTitle && m.tocOpen() {
 				if cmd, ok := m.followNavSelection(); ok {
 					return m, cmd
 				}
@@ -2532,7 +2574,9 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			// PgUp/PgDn page within the navbar while
 			// walking it (v2.9.9), not the body; in the
 			// body they fall through to the viewport.
-			if m.navFocus != navFocusBody && m.tocOpen() {
+			if m.navFocus != navFocusBody &&
+				m.navFocus != navFocusBreadcrumbs &&
+				m.navFocus != navFocusDocnoteTitle && m.tocOpen() {
 				dir := 1
 				if msg.String() == "pgup" {
 					dir = -1
@@ -3213,6 +3257,188 @@ func tailToWidth(s string, w int) string {
 	return s
 }
 
+// textSelectionActive reports whether the current text
+// owner holds a selection Ctrl+C/Ctrl+X would act on
+// (v2.16.1): the editor, a dialog field, a prompt/find
+// field, or a root dialog field (statusSelection).
+func (m *pagerModel) textSelectionActive(owner ownerKind) bool {
+	switch owner {
+	case ownerEditor:
+		return m.notes.selActive
+	case ownerEditorPrompt:
+		return m.notes.promptFE.sel
+	case ownerExploreFind:
+		return m.explore.find != nil && m.explore.find.fe.sel
+	case ownerSitePanel:
+		return m.sitePanelEdit != nil && m.sitePanelEdit.fe.sel
+	case ownerSaveAs:
+		return m.saveAs != nil && !m.saveAs.buttonsFocused &&
+			m.saveAs.fe.sel
+	case ownerSiteSearchDlg:
+		return m.siteSearchDlg != nil &&
+			!m.siteSearchDlg.buttonsFocused && m.siteSearchDlg.fe.sel
+	case ownerBookmarkDlg:
+		if m.bookmarkDlg == nil {
+			return false
+		}
+		switch m.bookmarkDlg.focus {
+		case 0:
+			return m.bookmarkDlg.feTitle.sel
+		case 1:
+			return m.bookmarkDlg.feSecond.sel
+		}
+	case ownerAnnotationDlg:
+		if m.annDlg == nil {
+			return false
+		}
+		switch m.annDlg.focus {
+		case annFocusExplanation:
+			return m.annDlg.editor.sel
+		case annFocusHyperlink:
+			return m.annDlg.feLink.sel
+		case annFocusLayer:
+			return m.annDlg.layerCreating && m.annDlg.feLayer.sel
+		}
+	case ownerOpen:
+		return m.statusSelection
+	}
+	return false
+}
+
+// statusHintText is the status bar's hint segment
+// (v2.16.1): one composition everywhere — owner, Esc next
+// action, the most important keys for this owner and
+// state, then the fixed global segment q/o/i where those
+// keys are true. Hints follow state, not just owner: a
+// selection replaces the standing context keys with the
+// copy keys. No hint advertises a dead key: q/o/i type
+// in text contexts and are omitted there; overlays show
+// only the globals that act there (help: q; image: q/i).
+// statusHintParts is the hint composition in segments:
+// owner+Esc, context, globals.
+func (m *pagerModel) statusHintParts(owner ownerKind) (string, string, string) {
+	head := owner.name() + " · " + m.escActionFor(owner)
+	var context string
+	switch owner {
+	case ownerBody, ownerBreadcrumbs, ownerDocnoteTitle:
+		if m.tsel.active {
+			context = "Ctrl+C/y copy source · Y copy rendered" +
+				" · a annotate · Ctrl+r reference"
+		} else if owner == ownerBreadcrumbs {
+			context = "←/→ walk · Enter jump"
+		} else if owner == ownerDocnoteTitle {
+			context = "Enter info · ↓ edit"
+		} else if m.search != nil && !m.search.editing {
+			context = "n/N next/previous match"
+		} else {
+			context = "b Back · f Forward"
+			if m.siteSearch != nil {
+				context += " · S Site search"
+			}
+		}
+	case ownerTOC:
+		context = "Enter jump · j/k move"
+	case ownerBackForward:
+		context = "Enter go · ←/→ choose"
+	case ownerExplore:
+		context = "j/k move · Enter open · / find"
+	case ownerHelp:
+		context = "←/→ page · ↑/↓ scroll"
+	case ownerImage:
+		context = "z zoom"
+	case ownerTooltip:
+		context = "◀ ▶ page · Enter activate"
+	case ownerSaveAs, ownerSiteSearchDlg, ownerBookmarkDlg,
+		ownerAnnotationDlg, ownerOpen:
+		if m.textSelectionActive(owner) {
+			context = "Ctrl+C copy · Ctrl+X cut"
+		} else {
+			context = "Tab fields/buttons · Alt+letter shortcut"
+		}
+	case ownerEditor, ownerEditorPrompt, ownerExploreFind,
+		ownerSitePanel:
+		if m.textSelectionActive(owner) {
+			context = "Ctrl+C copy · Ctrl+X cut"
+		} else if owner != ownerEditor {
+			context = "Enter confirm"
+		}
+	case ownerSearchInput:
+		context = "Enter confirm"
+	case ownerPageInfo:
+		context = "Enter close"
+	case ownerExit, ownerReattach, ownerConflict,
+		ownerDeleteNote:
+		context = "←/→ choose · Enter confirm"
+	}
+	// The fixed global segment, only where true.
+	globals := ""
+	switch owner {
+	case ownerBody, ownerTOC, ownerExplore, ownerBackForward,
+		ownerBreadcrumbs, ownerDocnoteTitle, ownerTooltip:
+		globals = "q quit · o open · i info"
+	case ownerHelp:
+		globals = "q quit"
+	case ownerImage:
+		globals = "q quit · i info"
+	}
+	return head, context, globals
+}
+
+func (m *pagerModel) statusHintText(owner ownerKind) string {
+	head, context, globals := m.statusHintParts(owner)
+	parts := []string{head}
+	if context != "" {
+		parts = append(parts, context)
+	}
+	if globals != "" {
+		parts = append(parts, globals)
+	}
+	return " " + strings.Join(parts, " · ") + " "
+}
+
+// statusHintFit fits the hint segment to maxWidth cells:
+// the standing context segment yields first, preserving
+// owner, Esc and the globals; a selection's copy keys
+// outrank the globals, since they are the point of the
+// state. Truncation is the last resort (R27).
+func (m *pagerModel) statusHintFit(owner ownerKind, maxWidth int) string {
+	full := m.statusHintText(owner)
+	if runewidthOf(full) <= maxWidth {
+		return full
+	}
+	head, context, globals := m.statusHintParts(owner)
+	selection := m.tsel.active || m.textSelectionActive(owner)
+	var variants [][]string
+	if selection && context != "" {
+		variants = append(variants, []string{head, context})
+	}
+	if globals != "" {
+		variants = append(variants, []string{head, globals})
+	}
+	if context != "" {
+		variants = append(variants, []string{head, context})
+	}
+	fit := ""
+	for _, kept := range variants {
+		cand := " " + strings.Join(kept, " · ") + " "
+		if runewidthOf(cand) <= maxWidth {
+			fit = cand
+			break
+		}
+		if fit == "" {
+			fit = cand
+		}
+	}
+	if fit == "" {
+		fit = " " + head + " "
+	}
+	if runewidthOf(fit) > maxWidth {
+		fit = truncate.StringWithTail(fit,
+			uint(max(maxWidth, 0)), ellipsis)
+	}
+	return fit
+}
+
 func (m pagerModel) statusBarView(b *strings.Builder) {
 	const (
 		minPercent               float64 = 0.0
@@ -3281,42 +3507,30 @@ func (m pagerModel) statusBarView(b *strings.Builder) {
 	}
 	var helpNote string
 	if owner == ownerBody || owner == ownerTOC ||
-		owner == ownerExplore || owner == ownerBackForward {
+		owner == ownerExplore || owner == ownerBackForward ||
+		owner == ownerBreadcrumbs || owner == ownerDocnoteTitle {
 		if showStatusMessage {
 			helpNote = styles.statusBarMessageHelpStyle(" ? Help ")
 		} else {
 			helpNote = styles.statusBarHelpStyle(" ? Help ")
 		}
 	}
-	histHintText := " " + owner.name() + " · " + m.escAction() + " "
-	switch owner {
-	case ownerBody, ownerTOC, ownerBackForward:
-		histHintText += "· b Back · f Forward "
-		if m.siteSearch != nil && owner == ownerBody {
-			histHintText += "· S Site search "
-		}
-	case ownerExplore:
-		histHintText += "· j/k move · Enter open · / find "
-	case ownerHelp:
-		histHintText += "· Tab next context · Shift+Tab previous · j/k scroll "
-	case ownerImage:
-		histHintText += "· z zoom · i info "
-	case ownerTooltip:
-		histHintText += "· ◀ ▶ page · Enter activate "
-	case ownerSaveAs, ownerSiteSearchDlg, ownerBookmarkDlg,
-		ownerAnnotationDlg:
-		histHintText += "· Tab fields/buttons · Alt+letter shortcut "
-	case ownerSearchInput, ownerExploreFind, ownerSitePanel:
-		histHintText += "· Enter confirm "
+	// Hints yield before the bar overflows (R27), and
+	// yield to the note: reserve room for the destination
+	// or document name the bar also carries.
+	// A link destination is content and reserves its
+	// width; a document name yields to the hints.
+	noteReserve := min(max(len(m.currentDocument.Note)+2, 8), 12)
+	if m.selIdx >= 0 && m.selIdx < len(m.links) {
+		noteReserve = min(max(len(m.links[m.selIdx].dest)+8, 8), 48)
 	}
-	// Hints yield before the bar overflows (R27).
+	if showStatusMessage {
+		noteReserve = min(max(len(m.statusMessage)+2, 8), 48)
+	}
 	maxHint := max(m.common.width-ansi.PrintableRuneWidth(logo)-
 		ansi.PrintableRuneWidth(scrollPercent)-
-		ansi.PrintableRuneWidth(helpNote)-8, 0)
-	if ansi.PrintableRuneWidth(histHintText) > maxHint {
-		histHintText = truncate.StringWithTail(histHintText,
-			uint(maxHint), ellipsis)
-	}
+		ansi.PrintableRuneWidth(helpNote)-noteReserve, 0)
+	histHintText := m.statusHintFit(owner, maxHint)
 	var histHint string
 	if showStatusMessage {
 		histHint = styles.statusBarMessageStyle(histHintText)

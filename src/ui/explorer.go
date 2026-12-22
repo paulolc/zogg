@@ -947,6 +947,10 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case keyEnter:
 		return m.loadExploreSelection(), true
 	case keyEsc:
+		if m.tsel.active {
+			m.clearTextSelection()
+			return nil, true
+		}
 		if m.notes.sidebar.open {
 			return m.collapseNotesPanel(), true
 		}

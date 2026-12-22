@@ -31,7 +31,7 @@ func TestImageOverlayFrame(t *testing.T) {
 	// R25: frame border carries no hint; the status bar
 	// names the owner, Esc-next and true hints.
 	if !strings.Contains(view, "╭") ||
-		!strings.Contains(view, "IMAGE · Esc close · z zoom · i info") {
+		!strings.Contains(view, "IMAGE · Esc close · z zoom · q quit · i info") {
 		t.Errorf("frame border/status hint missing:\n%s", view)
 	}
 	if strings.Contains(view, "z: zoom") || strings.Contains(view, "? Help") {

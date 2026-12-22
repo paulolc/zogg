@@ -80,7 +80,7 @@ func TestTextSelectionClickSelectsNothing(t *testing.T) {
 	}
 }
 
-func TestTextSelectionPersistsAcrossEscAndWheel(t *testing.T) {
+func TestTextSelectionPersistsAcrossWheelEscClears(t *testing.T) {
 	m := selectionPager(t)
 	drag := func(m pagerModel) pagerModel {
 		m, _ = m.update(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
@@ -92,21 +92,20 @@ func TestTextSelectionPersistsAcrossEscAndWheel(t *testing.T) {
 	if !m.tsel.active {
 		t.Fatal("drag produced no selection")
 	}
-	// R22/R15: no selection-clear layer in the Esc ladder;
-	// the selection persists for explicit copy.
-	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	if !m.tsel.active {
-		t.Error("Esc cleared the selection")
-	}
-	// R7/R22: wheel scrolls spatially and likewise leaves
-	// the selection in place.
+	// R7/R22: wheel scrolls spatially and leaves the
+	// selection in place for explicit copy.
 	m, _ = m.update(tea.MouseWheelMsg{X: 10, Y: 2, Button: tea.MouseWheelDown})
 	if !m.tsel.active {
 		t.Error("wheel scroll cleared the selection")
 	}
 	start, end := m.tsel.ordered()
 	if start != (textPoint{2, 2}) || end != (textPoint{2, 8}) {
-		t.Errorf("range after Esc/wheel = %v..%v, want {2 2}..{2 8}", start, end)
+		t.Errorf("range after wheel = %v..%v, want {2 2}..{2 8}", start, end)
+	}
+	// v2.16.1: Esc clears the selection, innermost layer.
+	m, _ = m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.tsel.active {
+		t.Error("Esc did not clear the selection")
 	}
 }
 

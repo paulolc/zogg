@@ -55,10 +55,14 @@ func TestV2160HelpOverlayOwnsInput(t *testing.T) {
 	if m.pager.navTab == navTabExplore && m.pager.navFocus == navFocusExplore {
 		t.Error("e acted behind help")
 	}
-	// Tab cycles contexts.
+	// Right changes page (paging panel, v2.16.1); Tab inert.
 	m = send2160(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.pager.help.ctx != helpBody {
+		t.Errorf("Tab ctx = %v, want BODY (inert)", m.pager.help.ctx)
+	}
+	m = send2160(m, tea.KeyPressMsg{Code: tea.KeyRight})
 	if m.pager.help.ctx != helpTOC {
-		t.Errorf("Tab ctx = %v, want TOC", m.pager.help.ctx)
+		t.Errorf("Right ctx = %v, want TOC", m.pager.help.ctx)
 	}
 	// Wheel scrolls help, not body.
 	y := m.pager.viewport.YOffset()

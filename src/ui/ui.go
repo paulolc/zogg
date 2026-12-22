@@ -756,6 +756,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	} else {
 		nm.pager.statusOwner = nil
 	}
+	nm.pager.statusSelection = nm.openDlg != nil &&
+		!nm.openDlg.buttonsFocused && nm.openDlg.fe.sel
 	if len(nm.sixelPainted) > 0 ||
 		(nm.state == stateShowDocument &&
 			nm.pager.overlayImage >= 0) {
@@ -1021,6 +1023,8 @@ func (m model) View() tea.View {
 	} else {
 		m.pager.statusOwner = nil
 	}
+	m.pager.statusSelection = m.openDlg != nil &&
+		!m.openDlg.buttonsFocused && m.openDlg.fe.sel
 	var content string
 	switch {
 	case m.fatalErr != nil:

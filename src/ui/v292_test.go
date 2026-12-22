@@ -77,7 +77,7 @@ func TestZoomFrameAndHoleHeal(t *testing.T) {
 	// R25: no in-frame hint; status says Esc returns to
 	// the frame while zoomed.
 	if !strings.Contains(view, "╭") ||
-		!strings.Contains(view, "IMAGE · Esc frame · z zoom · i info") {
+		!strings.Contains(view, "IMAGE · Esc frame · z zoom · q quit · i info") {
 		t.Errorf("zoom frame/status missing:\n%s", view)
 	}
 	if strings.Contains(view, "z/esc: frame") {

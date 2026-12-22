@@ -51,8 +51,11 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   `B` at BOOKMARKS, `h` at HISTORY, `t` opens and focuses TOC;
   the same panel key while focused there collapses the panel,
   `[`/`]` switch EXPLORE/TOC while the navbar has focus, and
-  Tab/Shift+Tab move focus between regions (BACK/FORWARD,
-  navbar, body, docnote editor) —
+  Tab/Shift+Tab move focus between focusable groups
+  (BACK/FORWARD, each EXPLORE section or TOC, breadcrumbs,
+  body, docnote title — never into the editor), opening
+  each at its last position; cursor keys walk within a
+  group —
   the tabs themselves are not walk stops, the unselected tab is
   dim, and each tab's shortcut letter (e/t) is underlined;
   collapsed, the panel is a vertical line with a `>` handle).
@@ -67,9 +70,11 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   Shift+wheel / horizontal wheel pan it; wheel never steals
   keyboard focus. `/` is find in EXPLORE and search in the
   body. `?` opens contextual help for the current context
-  (Tab inside cycles BODY/TOC/EXPLORE/EDITOR/DIALOGS/
-  OVERLAYS/GLOBAL); the status bar names the input owner,
-  what Esc does next, and only hints that are true there —
+  (Left/Right and PgUp/PgDn inside change help pages,
+  Up/Down scroll within the page); the status bar names
+  the input owner, what Esc does next, the most important
+  keys for the current state (a selection shows its copy
+  keys), and the global q/o/i where they are true —
   contextual hints live in the status bar only. Walkable
   `< BACK` / `FORWARD >` buttons on their own row at the
   top-left edge, above the navbar (not on the breadcrumb bar),

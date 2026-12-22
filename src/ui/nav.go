@@ -42,6 +42,8 @@ const (
 	navFocusBack
 	navFocusForward
 	navFocusExplore
+	navFocusBreadcrumbs
+	navFocusDocnoteTitle
 )
 
 // navAvailable reports whether the navbar strip/panel
@@ -308,11 +310,15 @@ func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 				m.navFocus = navFocusBack
 			}
 		}
+		if m.navFocus == navFocusBack || m.navFocus == navFocusForward {
+			m.lastBackForward = m.navFocus
+		}
 	case dirRight:
 		switch m.navFocus {
 		case navFocusBack:
 			if m.forwardAvailable() {
 				m.navFocus = navFocusForward
+				m.lastBackForward = m.navFocus
 				return true
 			}
 			fallthrough
@@ -481,8 +487,8 @@ const (
 func (m pagerModel) navTabBoxRow(row, pw int) string {
 	label := func(text string, kind navTabKind) string {
 		under := "\x1b[4m" + text[:1] + "\x1b[24m" + text[1:]
-		if m.navTab == kind && m.navFocus != navFocusBody &&
-			m.navFocus != navFocusBack && m.navFocus != navFocusForward {
+		if m.navTab == kind && (m.navFocus == navFocusContents ||
+			m.navFocus == navFocusExplore) {
 			return "\x1b[1;38;2;255;255;255m" + under + tocStyleOff
 		}
 		if m.navTab == kind {
@@ -925,78 +931,259 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 	}
 }
 
-// cycleFocusRegion is Tab/Shift+Tab (R12): focus moves
-// between regions BACK/FORWARD -> navbar -> body -> docnote
-// editor, wrapping, skipping closed panels. Tab never
-// switches the navbar tab.
-func (m *pagerModel) cycleFocusRegion(dir int) tea.Cmd {
-	type region int
-	const (
-		regBackForward region = iota
-		regNavbar
-		regBody
-		regEditor
-	)
-	var regions []region
+// focusGroup is one Tab stop (v2.16.1): Tab moves focus
+// across focusable groups, cursor keys walk within a
+// group. Order: BACK/FORWARD, the EXPLORE sections (or
+// TOC while that tab shows), BREADCRUMBS, MAIN, DOCNOTE
+// title. Entering a group opens it and lands at its last
+// position within it.
+type focusGroup struct {
+	kind    string // backforward|section|toc|breadcrumbs|main|docnote
+	section string
+}
+
+func (m *pagerModel) focusGroups() []focusGroup {
+	var groups []focusGroup
 	if m.backAvailable() || m.forwardAvailable() {
-		regions = append(regions, regBackForward)
+		groups = append(groups, focusGroup{kind: "backforward"})
 	}
-	if m.tocOpen() {
-		regions = append(regions, regNavbar)
-	}
-	regions = append(regions, regBody)
-	if m.notes.sidebar.open {
-		regions = append(regions, regEditor)
-	}
-	cur := regBody
-	switch {
-	case m.notesFocused():
-		cur = regEditor
-	case m.navFocus == navFocusBack || m.navFocus == navFocusForward:
-		cur = regBackForward
-	case m.navFocus != navFocusBody:
-		cur = regNavbar
-	}
-	idx := 0
-	for i, r := range regions {
-		if r == cur {
-			idx = i
+	if m.navTab == navTabContents && len(m.toc) > 0 {
+		// TOC showing: it is the navbar group in place
+		// of the five EXPLORE sections. Tab never
+		// switches the navbar tab; [ ] keep that.
+		groups = append(groups, focusGroup{kind: "toc"})
+	} else {
+		for _, sec := range m.visibleSections() {
+			groups = append(groups,
+				focusGroup{kind: "section", section: sec})
 		}
 	}
-	next := regions[(idx+dir+len(regions))%len(regions)]
-	// Leave editor focus unless heading there.
-	if cur == regEditor && next != regEditor {
+	if m.breadcrumbVisible() && len(m.crumbChain()) > 0 {
+		groups = append(groups, focusGroup{kind: "breadcrumbs"})
+	}
+	groups = append(groups, focusGroup{kind: "main"})
+	if m.common.cfg.notesEnabled() && m.notes.hasIdentity &&
+		!m.sourceView {
+		groups = append(groups, focusGroup{kind: "docnote"})
+	}
+	return groups
+}
+
+// currentFocusGroup is the group the walk stands in.
+func (m *pagerModel) currentFocusGroup() focusGroup {
+	switch {
+	case m.notesFocused() || m.navFocus == navFocusDocnoteTitle:
+		return focusGroup{kind: "docnote"}
+	case m.navFocus == navFocusBreadcrumbs:
+		return focusGroup{kind: "breadcrumbs"}
+	case m.navFocus == navFocusBack || m.navFocus == navFocusForward:
+		return focusGroup{kind: "backforward"}
+	case m.navFocus == navFocusExplore && m.tocOpen():
+		sec := m.explore.section
+		if n := m.exploreSelected(); n != nil && n.section != "" {
+			sec = n.section
+		}
+		if sec == "" {
+			sec = m.explore.lastSection
+		}
+		return focusGroup{kind: "section", section: sec}
+	case m.navFocus == navFocusContents && m.tocOpen():
+		return focusGroup{kind: "toc"}
+	}
+	return focusGroup{kind: "main"}
+}
+
+// recordGroupPosition remembers the last position within
+// the group being left, for the next Tab entry.
+func (m *pagerModel) recordGroupPosition() {
+	switch m.navFocus {
+	case navFocusBack, navFocusForward:
+		m.lastBackForward = m.navFocus
+	case navFocusExplore:
+		if n := m.exploreSelected(); n != nil && n.section != "" {
+			if m.sectionSel == nil {
+				m.sectionSel = map[string]string{}
+			}
+			m.sectionSel[n.section] = n.id
+		}
+	case navFocusBody:
+		if !m.notesFocused() {
+			m.groupMainSel = m.selIdx
+			m.groupMainSelValid = true
+		}
+	}
+}
+
+// enterFocusGroup opens a group and focuses it at its
+// last position within it.
+func (m *pagerModel) enterFocusGroup(g focusGroup) tea.Cmd {
+	// Leaving the editor (only reachable when the cycle
+	// is invoked around it; Tab inside the editor is
+	// indent, never the cycle).
+	if m.notes.sidebar.focused && g.kind != "docnote" {
+		m.flushNotes()
 		m.notes.sidebar.focused = false
+		m.notes.ensureEditor()
 		m.notes.editor.Blur()
 	}
-	switch next {
-	case regBackForward:
-		if m.backAvailable() {
+	switch g.kind {
+	case "backforward":
+		if m.lastBackForward == navFocusForward &&
+			m.forwardAvailable() {
+			m.navFocus = navFocusForward
+		} else if m.backAvailable() {
 			m.navFocus = navFocusBack
 		} else {
 			m.navFocus = navFocusForward
 		}
-	case regNavbar:
-		if m.navTab == navTabExplore {
-			m.navFocus = navFocusExplore
-		} else {
-			m.navFocus = navFocusContents
-			if m.tocSel < 0 {
-				if idx := m.tocCursorEntry(); idx >= 0 {
-					m.tocSel = idx
-				} else if len(m.toc) > 0 {
-					m.tocSel = 0
+	case "section":
+		var cmd tea.Cmd
+		if m.navTab != navTabExplore {
+			cmd = m.switchNavTab(navTabExplore)
+		}
+		m.tocOverride = tocOvrOpen
+		m.navFocus = navFocusExplore
+		cmd = tea.Batch(cmd, m.setExploreSection(g.section))
+		restored := false
+		if id := m.sectionSel[g.section]; id != "" {
+			for i, row := range m.explore.rows {
+				if row.id == id && row.section == g.section {
+					m.tocSel = i
+					restored = true
+					break
 				}
 			}
 		}
-	case regBody:
+		if !restored {
+			m.selectExploreContext(g.section)
+		}
+		m.clampExploreOffset()
+		m.refreshContent()
+		return cmd
+	case "toc":
+		m.tocOverride = tocOvrOpen
+		m.navFocus = navFocusContents
+		if !m.restoreNavSelection(navTabContents) &&
+			(m.tocSel < 0 || m.tocSel >= len(m.toc)) {
+			m.tocSel = max(m.tocCursorEntry(), 0)
+		}
+		m.clampNavOffset()
+		m.refreshContent()
+	case "breadcrumbs":
+		chain := m.crumbChain()
+		found := false
+		for _, idx := range chain {
+			if idx == m.crumbSel {
+				found = true
+			}
+		}
+		if !found && len(chain) > 0 {
+			m.crumbSel = chain[0]
+		}
+		m.navFocus = navFocusBreadcrumbs
+	case "docnote":
+		return m.focusDocnoteTitle()
+	default: // main
 		m.focusBody()
-	case regEditor:
-		m.notes.sidebar.focused = true
-		m.notes.editor.Focus()
-		m.navFocus = navFocusBody
+		if m.groupMainSelValid &&
+			m.groupMainSel >= -1 && m.groupMainSel < len(m.links) {
+			m.selIdx = m.groupMainSel
+		}
 	}
 	return nil
+}
+
+// cycleFocusRegion is Tab/Shift+Tab (v2.16.1): focus
+// moves across focusable groups in order, wrapping;
+// entering a group opens it at its last position. The
+// DOCNOTE stop is the panel title only — Tab walking
+// never enters the editor, so Tab is never grabbed.
+func (m *pagerModel) cycleFocusRegion(dir int) tea.Cmd {
+	groups := m.focusGroups()
+	if len(groups) == 0 {
+		return nil
+	}
+	m.recordGroupPosition()
+	cur := m.currentFocusGroup()
+	idx := -1
+	for i, g := range groups {
+		if g == cur {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		// Current group not in the cycle (e.g. EXPLORE
+		// section while TOC shows): enter at the end
+		// the direction comes from.
+		if dir > 0 {
+			idx = -1
+		} else {
+			idx = 0
+		}
+	}
+	next := groups[(idx+dir+len(groups))%len(groups)]
+	return m.enterFocusGroup(next)
+}
+
+// breadcrumbKey walks the breadcrumb group: Left/Right
+// move between segments, Enter jumps as click does.
+// Returns handled=false for keys that fall through to
+// the shared document switch (q/o/i, Tab, Esc, ...).
+func (m *pagerModel) breadcrumbKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	chain := m.crumbChain()
+	pos := -1
+	for i, idx := range chain {
+		if idx == m.crumbSel {
+			pos = i
+		}
+	}
+	switch msg.String() {
+	case "left", "right":
+		if len(chain) == 0 {
+			return nil, true
+		}
+		if pos < 0 {
+			pos = 0
+		} else if msg.String() == "right" {
+			pos = min(pos+1, len(chain)-1)
+		} else {
+			pos = max(pos-1, 0)
+		}
+		m.crumbSel = chain[pos]
+		return nil, true
+	case "enter":
+		if pos < 0 {
+			return nil, true
+		}
+		m.tocSel = -1
+		m.clearTextSelection()
+		cmd, _ := m.followTocEntry(m.crumbSel)
+		return cmd, true
+	case "up", "down":
+		return nil, true
+	}
+	return nil, false
+}
+
+// docnoteTitleKey walks the DOCNOTE title group: the
+// title is the whole group. Enter/Space toggle the Info
+// fields (the title's click semantics); Down steps into
+// the editor text — the explicit entry Tab never makes.
+// Other keys fall through to the shared switch.
+func (m *pagerModel) docnoteTitleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	switch msg.String() {
+	case "enter", "space":
+		m.notes.infoExpanded = !m.notes.infoExpanded
+		m.notes.ensureCursorVisible(m)
+		return nil, true
+	case "down":
+		m.notes.infoSelected = false
+		return m.focusNotesEditor(), true
+	case "up", "left", "right":
+		return nil, true
+	}
+	return nil, false
 }
 
 // focusNavbar moves keyboard focus into the showing navbar
