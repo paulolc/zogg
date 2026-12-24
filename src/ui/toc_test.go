@@ -499,14 +499,15 @@ func TestTocOverlayCollapseTriggers(t *testing.T) {
 		t.Error("Esc moved in history instead of only collapsing the panel")
 	}
 
-	// R26: a click on the text acts on the body — focus
-	// moves there, the overlay stays open, nothing is
+	// R26 as amended by Robustness III (v2.16.4): a click
+	// on the text acts on the body — focus moves there and
+	// the overlay covering the text closes, nothing is
 	// followed on plain text.
 	m = open(m)
 	histBefore := len(m.hist)
 	m = click(m, 60, 3)
-	if !m.tocOpen() || !m.tocOverlay() {
-		t.Error("a text click collapsed the overlay")
+	if m.tocOpen() {
+		t.Error("a text click left the overlapping overlay open")
 	}
 	if m.navFocus != navFocusBody {
 		t.Errorf("text click focus = %v, want body", m.navFocus)

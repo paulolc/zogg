@@ -309,17 +309,128 @@ func (m *pagerModel) focusBody() tea.Cmd {
 	return m.fitPanelsForMainFocus()
 }
 
+// mainTextSpan is the main text area's [left, right) cell
+// span as the render lays it out at the current terminal
+// size and panel reservation (v2.16.4): the centring
+// margin, the two-cell gutter and the text column. It is
+// computed from the live geometry, not the last render's
+// margin, so a resize judges overlap at the new size
+// before the re-render lands. Source view paints no
+// panels; code and unrendered documents have no margin.
+func (m pagerModel) mainTextSpan() (int, int) {
+	term := m.viewport.Width()
+	if term <= 0 && m.common != nil {
+		term = m.common.width
+	}
+	area := m.bodyAreaWidth()
+	if m.common == nil || !m.common.cfg.GlamourEnabled ||
+		m.isCodeDocument() {
+		return 0, area
+	}
+	cfgW := int(m.common.cfg.GlamourMaxWidth) //nolint:gosec
+	if cfgW <= 0 {
+		cfgW = 80
+	}
+	width := max(1, min(cfgW, area-textGutter))
+	fullWidth := max(0, min(cfgW, term))
+	margin := centredIndent(term, fullWidth,
+		int(m.common.cfg.MaxIndent)) //nolint:gosec
+	margin = min(margin, max(area-width-textGutter, 0))
+	return margin, margin + textGutter + width
+}
+
+// navbarBoxWidth is the open navbar's box width judged
+// against a computed margin (v2.16.4): a dragged width
+// stands even when it reaches past the margin into the
+// text, which tocOverlay alone does not report.
+func (m pagerModel) navbarBoxWidth(margin int) int {
+	if m.navWidth > 0 {
+		return min(m.navWidth, max(10, m.viewport.Width()-10))
+	}
+	if margin >= m.tocMinMargin() {
+		return max(0, margin-1)
+	}
+	return min(m.tocMinMargin(), m.viewport.Width())
+}
+
+// navbarOpenForGeometry is tocOpen judged against a
+// computed margin, for the resize moment when the last
+// render's margin is stale (v2.16.4). An auto panel the
+// space rule is about to collapse needs no closing.
+func (m pagerModel) navbarOpenForGeometry(margin int) bool {
+	if !m.navAvailable() {
+		return false
+	}
+	switch m.tocOverride {
+	case tocOvrOpen:
+		return true
+	case tocOvrClosed:
+		return false
+	default:
+		// Roomy at the computed margin, or still open
+		// under the last render's stale margin at the
+		// resize moment before the space rule collapses
+		// it: either way it is covering now. A panel
+		// already collapsed by the rule is left auto, so
+		// widening can dock it again.
+		return len(m.toc) > 0 &&
+			(margin >= m.tocMinMargin() || m.tocOpen())
+	}
+}
+
+// closeOverlappingPanels is the Robustness III geometry
+// rule (v2.16.4): a panel covering part of the main text
+// area closes outright — navbar, docnote, or both, judged
+// geometrically against the text span as rendered, dragged
+// widths included. A panel beside the text, in the margin
+// or with the text reflowed clear of it, stays open.
+// Closing is for geometry, not the reader's choice:
+// remembered widths, selections and remembered open state
+// stand, and docnote edits flush first, so Tabbing back
+// reopens the panel where it was. Callers invoke it when
+// BREADCRUMBS or MAIN gains focus (any route), when a
+// resize creates the overlap under either, and when a
+// render lands under either. Source view paints no
+// panels, so nothing closes there.
+func (m *pagerModel) closeOverlappingPanels() {
+	if m.common == nil || m.common.width <= 0 || m.sourceView {
+		return
+	}
+	left, right := m.mainTextSpan()
+	navCovers := m.navbarOpenForGeometry(left) &&
+		m.navbarBoxWidth(left) > left
+	docCovers := m.notes.sidebar.open &&
+		m.common.width-m.notesPanelWidth() < right
+	if navCovers {
+		m.saveNavSelection()
+		m.tocOverride = tocOvrClosed
+	}
+	if docCovers {
+		m.flushNotes()
+		m.notes.sidebar.open = false
+		m.notes.fitWidth = 0
+		if m.notes.sidebar.focused {
+			m.notes.sidebar.focused = false
+			m.notes.ensureEditor()
+			m.notes.editor.Blur()
+		}
+	}
+}
+
 // fitPanelsForMainFocus is the MAIN-focus geometry rule
-// (v2.16.2): when the terminal cannot fit navbar + MAIN
-// + docnote, MAIN wins its minimum width — the navbar
-// closes first, the docnote panel adjusts to the space
-// left, and below its minimum width the docnote closes.
-// Remembered panel widths are never overwritten, so
-// reopening restores them.
+// (v2.16.2, overlap rule v2.16.4): a panel covering the
+// main text closes outright; short of overlap, when the
+// terminal cannot fit navbar + MAIN + docnote, MAIN wins
+// its minimum width — the navbar closes first, the
+// docnote panel adjusts to the space left, and below its
+// minimum width the docnote closes. Remembered panel
+// widths are never overwritten, so reopening restores
+// them.
 func (m *pagerModel) fitPanelsForMainFocus() tea.Cmd {
 	if m.common == nil || m.common.width <= 0 {
 		return nil
 	}
+	m.closeOverlappingPanels()
 	reservedBefore := m.notesReservedWidth()
 	navFoot := m.tocOcclusion()
 	docW := 0

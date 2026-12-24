@@ -57,10 +57,16 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   HISTORY, TOC, breadcrumbs, body, docnote title — never
   into the editor), opening each at its last position and
   selecting its navbar tab; cursor keys walk within a
-  group. When the body takes focus in a terminal too
-  narrow for navbar + body + docnote, the navbar closes,
-  the docnote adjusts to the space left, and below its
-  minimum width it closes —
+  group. A panel covering part of the main text area
+  closes as soon as the breadcrumbs or the body gains
+  focus (any route), or a resize creates the overlap
+  while either holds focus; a panel beside the text stays
+  open, and Tabbing back reopens a closed panel at its
+  remembered width and position. Short of overlap, when
+  the body takes focus in a terminal too narrow for
+  navbar + body + docnote, the navbar closes, the docnote
+  adjusts to the space left, and below its minimum width
+  it closes —
   the tabs themselves are not walk stops, the unselected tab is
   dim, and each tab's shortcut letter (e/t) is underlined;
   collapsed, the panel is a vertical line with a `>` handle).

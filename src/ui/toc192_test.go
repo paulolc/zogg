@@ -74,6 +74,9 @@ func renderTocPagerStyled(t *testing.T, body, style string, w, h int) pagerModel
 
 func resizeTocPager(t *testing.T, m pagerModel, w, h int) pagerModel {
 	t.Helper()
+	// The root model records the size on common before the
+	// pager sees the message; mirror that here.
+	m.common.width, m.common.height = w, h
 	m.setSize(w, h)
 	// The model the size update returns carries the panel's
 	// re-evaluation; it must be the one the render lands on.

@@ -3299,7 +3299,9 @@ func (m *pagerModel) jumpToAnnotation(id string) tea.Cmd {
 		}
 		for _, aid := range l.annIDs {
 			if aid == id {
-				m.navFocus = navFocusBody
+				// MAIN gains focus: overlapping panels
+				// close (v2.16.4), as on every route.
+				fit := m.focusBody()
 				m.tocSel = -1
 				m.selIdx = i
 				m.ann.tipKey = ""
@@ -3312,7 +3314,7 @@ func (m *pagerModel) jumpToAnnotation(id string) tea.Cmd {
 					l.line-m.viewport.Height()/2, maxOff))
 				m.refreshContent()
 				m.syncTocPanel()
-				return nil
+				return fit
 			}
 		}
 	}

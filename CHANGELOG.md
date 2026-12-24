@@ -8,6 +8,25 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.16.4 — 2026-12-23
+
+- Robustness III patch (approved Dec 23, 2026): a panel
+  covering part of the main text area — navbar, docnote,
+  or both — now closes as soon as the breadcrumbs or the
+  main text gains focus, by any route (Tab/Shift+Tab, Esc,
+  toggle keys, spatial keys, click), and when a resize
+  creates the overlap while either holds focus. Overlap is
+  judged geometrically against the text area as rendered,
+  dragged panel widths included, and means close outright,
+  superseding the v2.16.2 docnote shrink where the panel
+  overlaps; the v2.16.2 minimum-width fitting still
+  applies to a squeeze with no overlap. A panel beside
+  the text, in the margin or with the text reflowed clear
+  of it, stays open. The Tab cycle is unchanged: closed
+  panels remain Tab stops and reopen at their remembered
+  width and position; remembered open state is not
+  overwritten and docnote edits flush before closing.
+
 ## v2.16.3 — 2026-12-22
 
 - Robustness II patch (approved Dec 22, 2026): cancelling

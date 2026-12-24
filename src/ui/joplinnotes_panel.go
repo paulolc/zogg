@@ -62,6 +62,18 @@ func (m *pagerModel) onJoplinNoteLoad(msg joplinNoteLoadMsg) tea.Cmd {
 	if !np.hasIdentity || np.identity != msg.identity || np.backend != "joplin" {
 		return nil
 	}
+	// A remembered docnote landing open over the text
+	// while BREADCRUMBS or MAIN holds focus closes again
+	// (v2.16.4); an explicit open while loading stands.
+	defer func() {
+		if np.explicitOpen {
+			return
+		}
+		if o := m.owner(); o == ownerBody ||
+			o == ownerBreadcrumbs {
+			m.closeOverlappingPanels()
+		}
+	}()
 	np.loading = false
 	if (msg.err != nil || msg.found == nil || !msg.found.exists) &&
 		!np.dirty && !m.currentDocument.joplinIsZoggNote {

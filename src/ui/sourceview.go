@@ -283,6 +283,12 @@ func (m *pagerModel) exitSourceView() {
 		m.refreshContent()
 	}
 	m.syncTocPanel()
+	// The rendered view returns under BREADCRUMBS or MAIN
+	// focus: a panel covering the text closes (v2.16.4).
+	// Source view painted no panels, so none closed there.
+	if o := m.owner(); o == ownerBody || o == ownerBreadcrumbs {
+		m.closeOverlappingPanels()
+	}
 }
 
 // sourceViewKey handles one key press while the source shows.

@@ -871,6 +871,13 @@ func (m *pagerModel) onContentRendered(msg contentRenderedMsg) tea.Cmd {
 	if hadRestore || navigated {
 		m.applyRefReturn()
 	}
+	// A render landing under BREADCRUMBS or MAIN focus —
+	// navigation syncing a remembered docnote open, a
+	// resize's fresh margin — closes any panel covering
+	// the main text (v2.16.4).
+	if o := m.owner(); o == ownerBody || o == ownerBreadcrumbs {
+		m.closeOverlappingPanels()
+	}
 
 	// The rendered state is settled: persist the session (B11).
 	m.saveSession()
@@ -3064,6 +3071,13 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		m.tocResizeFollowsRule()
 		m.notes.fitWidth = 0
 		m.notes.syncEditorSize(&m)
+		// A resize creating panel overlap while
+		// BREADCRUMBS or MAIN holds focus closes the
+		// panel (v2.16.4); a focused panel stays.
+		if o := m.owner(); o == ownerBody ||
+			o == ownerBreadcrumbs {
+			m.closeOverlappingPanels()
+		}
 		if m.pendingRemoteResume != "" && m.renderedPath == "" {
 			// A startup or session-restore load is in flight
 			// and no document has rendered yet: rendering the

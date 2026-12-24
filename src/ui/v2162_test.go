@@ -110,6 +110,11 @@ func geometry2162(t *testing.T, width int) model {
 	return m
 }
 
+// At width 80 both panels cover the text, so MAIN focus
+// closes them outright (v2.16.4 overlap rule superseding
+// the v2.16.2 shrink in this scenario; the shrink still
+// applies to a non-overlap squeeze, covered in
+// v2164_test.go).
 func TestV2162MainFocusGeometryShrinksDocnote(t *testing.T) {
 	m := geometry2162(t, 80)
 	// Tab-route entry into MAIN.
@@ -117,11 +122,8 @@ func TestV2162MainFocusGeometryShrinksDocnote(t *testing.T) {
 	if m.pager.tocOpen() {
 		t.Error("navbar still open after MAIN focus at width 80")
 	}
-	if !m.pager.notes.sidebar.open {
-		t.Fatal("docnote closed, want adjusted open")
-	}
-	if got := m.pager.notesPanelWidth(); got != 36 {
-		t.Errorf("docnote width = %d, want 36 (80-4 strip-40 MAIN)", got)
+	if m.pager.notes.sidebar.open {
+		t.Fatal("overlapping docnote still open, want closed")
 	}
 	if m.pager.notes.sidebar.width != 42 {
 		t.Errorf("remembered width overwritten: %d",

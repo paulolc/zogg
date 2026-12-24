@@ -1089,6 +1089,9 @@ func (m *pagerModel) enterFocusGroup(g focusGroup) tea.Cmd {
 			m.crumbSel = chain[0]
 		}
 		m.navFocus = navFocusBreadcrumbs
+		// BREADCRUMBS taking focus closes any panel
+		// covering the main text (v2.16.4), as MAIN does.
+		m.closeOverlappingPanels()
 	case "docnote":
 		return m.focusDocnoteTitle()
 	default: // main
