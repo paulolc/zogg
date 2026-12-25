@@ -24,9 +24,10 @@ func TestNavTabOrderAndJunction(t *testing.T) {
 		"│ EXPLORE │ TOC │") {
 		t.Errorf("labels = %q", got)
 	}
-	// Shortcut letters underlined (e/t).
+	// Grammar (v2.16.5): showing tab fully underlined,
+	// other tab's shortcut letter underlined.
 	labels := m.navTabBoxRow(1, 60)
-	for _, want := range []string{"\x1b[4mE\x1b[24m", "\x1b[4mT\x1b[24m"} {
+	for _, want := range []string{"\x1b[4mE\x1b[24mXPLORE", "\x1b[4mTOC\x1b[24m"} {
 		if !strings.Contains(labels, want) {
 			t.Errorf("labels missing underline %q: %q", want, labels)
 		}

@@ -751,10 +751,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	reservedBefore := m.pager.notesReservedWidth()
+	navOpenBefore, navWidthBefore := m.pager.tocOpen(), m.pager.navWidth
 	next, cmd := m.update(msg)
 	nm, ok := next.(model)
 	if !ok {
 		return next, cmd
+	}
+	// The docnote's reserved cap depends on the navbar
+	// (v2.16.5): opening, closing or dragging the navbar
+	// while the docnote is open can change the text
+	// geometry, which only a re-render lands. Resize and
+	// docnote toggles already re-render on their own paths.
+	if _, isResize := msg.(tea.WindowSizeMsg); !isResize &&
+		nm.pager.notesReservedWidth() != reservedBefore &&
+		(nm.pager.tocOpen() != navOpenBefore ||
+			nm.pager.navWidth != navWidthBefore) {
+		cmd = tea.Batch(cmd, nm.pager.rerenderForNotes())
 	}
 	if o := nm.owner(); o.modal() {
 		nm.pager.statusOwner = &o
@@ -851,6 +864,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Modals/overlays claim the mouse everywhere (R4/R7).
 		switch m.owner() {
 		case ownerExit:
+			if motion, ok := msg.(tea.MouseMotionMsg); ok &&
+				motion.Button == tea.MouseNone {
+				m.rootModalHoverAt(motion.X, motion.Y)
+				return m, nil
+			}
 			if click, ok := msg.(tea.MouseClickMsg); ok &&
 				click.Button == tea.MouseLeft {
 				buttons := exitButtonsFor(m.common.cfg.ShellMode)
@@ -864,6 +882,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case ownerPageInfo:
+			if motion, ok := msg.(tea.MouseMotionMsg); ok &&
+				motion.Button == tea.MouseNone {
+				m.rootModalHoverAt(motion.X, motion.Y)
+				return m, nil
+			}
 			if click, ok := msg.(tea.MouseClickMsg); ok &&
 				click.Button == tea.MouseLeft {
 				m.pageInfoClick(click.X, click.Y)
@@ -882,6 +905,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case tea.MouseMotionMsg:
 				if m.openFieldDragMotion(msg) {
 					return m, nil
+				}
+				if msg.Button == tea.MouseNone {
+					m.rootModalHoverAt(msg.X, msg.Y)
 				}
 			case tea.MouseReleaseMsg:
 				if m.openFieldDragRelease() {
@@ -1026,6 +1052,9 @@ func (m model) View() tea.View {
 	}
 	m.pager.statusSelection = m.openDlg != nil &&
 		!m.openDlg.buttonsFocused && m.openDlg.fe.sel
+	if m.exitDlg || m.openDlg != nil || m.infoDlg != nil {
+		m.pager.clearBackgroundHover()
+	}
 	var content string
 	switch {
 	case m.fatalErr != nil:
@@ -1055,8 +1084,9 @@ func (m model) View() tea.View {
 		// Save As modal Ctrl+C may have interrupted.
 		content = overlayModal(content, m.common.width,
 			m.common.height,
-			exitModal(m.common.width, m.exitButton,
-				m.common.cfg.ShellMode))
+			exitModalHover(m.common.width, m.exitButton,
+				m.common.cfg.ShellMode,
+				m.pager.dlgButtonHover()))
 	}
 
 	v := tea.NewView(content)

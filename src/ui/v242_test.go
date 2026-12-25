@@ -28,20 +28,24 @@ func TestBreadcrumbSeparatorNotUnderlined(t *testing.T) {
 	if !strings.Contains(bar, crumbSepStyleOn+crumbSep+crumbStyleOff) {
 		t.Errorf("separator not dim-only: %q", bar)
 	}
-	if strings.Contains(bar, crumbAncestorStyleOn+crumbSep) ||
-		strings.Contains(bar, crumbHoverStyleOn+crumbSep) {
-		t.Errorf("separator underlined: %q", bar)
+	if strings.Contains(bar, gramUnderOn+crumbSep) ||
+		strings.Contains(bar, gramBoldOn+crumbSep) {
+		t.Errorf("separator styled: %q", bar)
 	}
-	// Ancestor text itself stays underlined; hover too.
-	if !strings.Contains(bar, crumbAncestorStyleOn+"Beta"+crumbStyleOff) {
-		t.Errorf("ancestor text not underlined: %q", bar)
+	// Grammar (v2.16.5): nearest underlined, ancestor
+	// plain, hover bold — separator untouched.
+	if !strings.Contains(bar, gramUnderOn+"Gamma"+gramUnderOff) {
+		t.Errorf("nearest text not underlined: %q", bar)
+	}
+	if strings.Contains(bar, gramUnderOn+"Beta") {
+		t.Errorf("ancestor text underlined: %q", bar)
 	}
 	m.crumbHover = spans[1].idx
 	bar, _ = m.breadcrumbView()
-	if !strings.Contains(bar, crumbHoverStyleOn+"Beta"+crumbStyleOff) {
-		t.Errorf("hover text not bold-default-colour-underlined: %q", bar)
+	if !strings.Contains(bar, gramBoldOn+"Beta"+gramBoldOff) {
+		t.Errorf("hover text not bold: %q", bar)
 	}
-	if strings.Contains(bar, crumbHoverStyleOn+crumbSep) {
-		t.Errorf("hover leaked underline onto separator: %q", bar)
+	if strings.Contains(bar, gramBoldOn+crumbSep) {
+		t.Errorf("hover leaked onto separator: %q", bar)
 	}
 }

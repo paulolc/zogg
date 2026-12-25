@@ -75,6 +75,7 @@ type exploreNode struct {
 	loadErr    string
 
 	unsupported bool
+	report      bool // enabled-with-report (v2.16.5 ruling 6)
 	ignored     bool
 	hidden      bool
 	broken      bool
@@ -391,6 +392,13 @@ func (m *pagerModel) rebuildExploreRows() {
 	if m.tocSel < 0 {
 		m.tocSel = 0
 	}
+	// Info rows are truly inert and walk-skipped
+	// (v2.16.5 ruling 6): never leave the walk on one.
+	if len(rows) > 0 && !m.exploreWalkable(m.tocSel) {
+		if i := m.nearestExploreWalkable(m.tocSel, 1); i >= 0 {
+			m.tocSel = i
+		}
+	}
 	m.clampExploreOffset()
 }
 
@@ -628,11 +636,61 @@ func (m *pagerModel) toggleExploreNode(n *exploreNode) tea.Cmd {
 	return nil
 }
 
+// exploreWalkable reports whether a walk row can hold
+// the walk: info rows cannot (v2.16.5 ruling 6).
+func (m pagerModel) exploreWalkable(i int) bool {
+	return i >= 0 && i < len(m.explore.rows) &&
+		m.explore.rows[i].kind != exploreInfo
+}
+
+// nearestExploreWalkable finds the nearest walkable row
+// from `from` in direction dir, then the other way.
+func (m pagerModel) nearestExploreWalkable(from, dir int) int {
+	if dir == 0 {
+		dir = 1
+	}
+	for i := from; i >= 0 && i < len(m.explore.rows); i += dir {
+		if m.exploreWalkable(i) {
+			return i
+		}
+	}
+	for i := from; i >= 0 && i < len(m.explore.rows); i -= dir {
+		if m.exploreWalkable(i) {
+			return i
+		}
+	}
+	return -1
+}
+
 func (m *pagerModel) moveExploreSelection(delta int) tea.Cmd {
-	if len(m.explore.rows) == 0 {
+	if len(m.explore.rows) == 0 || delta == 0 {
 		return nil
 	}
-	m.tocSel = min(max(0, m.tocSel+delta), len(m.explore.rows)-1)
+	target := min(max(0, m.tocSel+delta), len(m.explore.rows)-1)
+	dir := 1
+	if delta < 0 {
+		dir = -1
+	}
+	// Land on a walkable row: keep going the way the
+	// walk moved, else fall back toward where it was.
+	land := -1
+	for i := target; i >= 0 && i < len(m.explore.rows); i += dir {
+		if m.exploreWalkable(i) {
+			land = i
+			break
+		}
+	}
+	if land < 0 {
+		for i := target; i >= 0 && i < len(m.explore.rows); i -= dir {
+			if m.exploreWalkable(i) {
+				land = i
+				break
+			}
+		}
+	}
+	if land >= 0 {
+		m.tocSel = land
+	}
 	m.clampExploreOffset()
 	return nil
 }
@@ -869,11 +927,15 @@ func (m *pagerModel) exploreKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "ctrl+u":
 		return m.moveExploreSelection(-max(1, m.exploreContentVisibleRows()/2)), true
 	case "g", "home":
-		m.tocSel = 0
+		if i := m.nearestExploreWalkable(0, 1); i >= 0 {
+			m.tocSel = i
+		}
 		m.clampExploreOffset()
 		return nil, true
 	case "G", "end":
-		m.tocSel = max(0, len(m.explore.rows)-1)
+		if i := m.nearestExploreWalkable(len(m.explore.rows)-1, -1); i >= 0 {
+			m.tocSel = i
+		}
 		m.clampExploreOffset()
 		return nil, true
 	case "alt+up":
@@ -1054,21 +1116,9 @@ func (m *pagerModel) panExplorePanel(delta int) {
 // is showing: find prompt, status, sync state, context.
 func (m *pagerModel) exploreStatusLine() string {
 	if f := m.explore.find; f != nil {
-		runes := []rune(f.query)
-		cur := min(max(0, f.cursor), len(runes))
-		shown := string(runes[:cur]) + "▌" + string(runes[cur:])
-		if f.fe.sel {
-			a, b := f.fe.selRange(cur)
-			a = clampOffset(a, len(runes))
-			b = clampOffset(b, len(runes))
-			shown = string(runes[:a]) + revVideoOn +
-				string(runes[a:b]) + revVideoOff +
-				string(runes[b:])
-			if cur >= a && cur <= b {
-				shown += "▌"
-			}
-		}
-		return "Find " + sectionLabel(f.section) + ": " + shown
+		return gramBoldOn + "Find " + sectionLabel(f.section) +
+			":" + gramBoldOff + " " +
+			m.promptField(&f.fe, f.query, f.cursor)
 	}
 	parts := []string{}
 	if m.explore.status != "" {

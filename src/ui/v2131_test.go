@@ -173,8 +173,10 @@ func TestInsertionAboveCursorLine2131(t *testing.T) {
 func TestEscLadder2131(t *testing.T) {
 	body := "# Book\n\n## Chapter\n\nText here.\n"
 	// msedit: editor -> body -> panel closed -> navbar
-	// closed -> Exit dialog.
-	m, _ := notesPager(t, body, 160, 40)
+	// closed -> Exit dialog. Width 200 keeps both panels
+	// beside the text, so the ladder, not the v2.16.4
+	// overlap close, decides each Esc.
+	m, _ := notesPager(t, body, 200, 40)
 	m = typeNotesKeys(m, "m")
 	m = typeNotesKeys(m, "note")
 	m.tocOverride = tocOvrOpen
@@ -198,7 +200,7 @@ func TestEscLadder2131(t *testing.T) {
 		t.Errorf("Esc 4 produced %T, want exitDialogMsg", cmd())
 	}
 	// Vim: insert -> normal -> body -> panel -> navbar -> exit.
-	m, _ = notesPager(t, body, 160, 40)
+	m, _ = notesPager(t, body, 200, 40)
 	m.common.cfg.NotesEditorKeys = "vim"
 	m = typeNotesKeys(m, "m")
 	m = typeNotesKeys(m, "inote")

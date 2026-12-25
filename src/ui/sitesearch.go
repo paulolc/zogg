@@ -50,7 +50,7 @@ type siteSearchDialog struct {
 	buttonsFocused bool
 }
 
-var siteSearchButtons = [2]dialogButton{{"SEARCH"}, {"CANCEL"}}
+var siteSearchButtons = [2]dialogButton{{label: "SEARCH"}, {label: "CANCEL"}}
 
 // siteQueryHistory is the per-host remembered queries
 // (R20), most recent first, in memory for the session.
@@ -304,7 +304,7 @@ func (m pagerModel) siteSearchPanelLines(textWidth int) ([]string, int, int, int
 	lines := []string{
 		indent + "╭" + title + strings.Repeat("─", max(inner-runewidth.StringWidth(title), 0)) + "╮",
 		indent + "│ ╭" + strings.Repeat("─", pillW-2) + "╮ │",
-		indent + "│ │ " + revVideoOn + text + revVideoOff + " │ │",
+		indent + "│ │ " + m.inputBgOn() + text + inputBgOff + " │ │",
 		indent + "│ ╰" + strings.Repeat("─", pillW-2) + "╯ │",
 		indent + "╰" + strings.Repeat("─", inner) + "╯",
 		"",
@@ -504,14 +504,15 @@ func (m pagerModel) paintSitePanelEdit(content string) string {
 	for _, r := range plain {
 		w := runewidth.RuneWidth(r)
 		idx, known := runeAtCell[start+col]
+		// Field rendering (v2.16.5 ruling 2/5): input
+		// background, cursor/selection inverse blocks.
 		switch {
 		case col == cursorX:
-			b.WriteString(string(r)) // cursor: un-reversed
-		case known && fe.sel && idx >= selA && idx < selB:
-			b.WriteString(revVideoOn + "\x1b[1;4m" + string(r) +
-				"\x1b[24;22m" + revVideoOff)
-		default:
 			b.WriteString(revVideoOn + string(r) + revVideoOff)
+		case known && fe.sel && idx >= selA && idx < selB:
+			b.WriteString(revVideoOn + string(r) + revVideoOff)
+		default:
+			b.WriteString(m.inputBgOn() + string(r) + inputBgOff)
 		}
 		col += max(w, 1)
 	}
@@ -748,17 +749,24 @@ func (m pagerModel) siteSearchModal() []string {
 		body = append(body,
 			modalRow("This site's search uses POST; unsupported."))
 	}
-	body = append(body, inputPillRowsFE(&d.input, &d.fe, inner,
-		d.focus == 0)...)
+	body = append(body, m.pillRows(&d.input, &d.fe, inner,
+		d.focus == 0, "field:0")...)
 	if d.err != "" {
 		body = append(body, modalRow("⚠ "+fitModalText(d.err, max(inner-2, 1))))
 	}
-	focused := d.button
+	walk, def := d.button, -1
 	if d.focus == 0 {
-		focused = 0 // SEARCH is the Enter default
+		walk, def = -1, 0 // SEARCH is the Enter default
 	}
-	return modalBox(inner, "SITE SEARCH", body,
-		siteSearchButtons, focused)
+	buttons := siteSearchButtons
+	if d.form.Post {
+		// Enabled-with-report (v2.16.5 ruling 6):
+		// SEARCH stays walkable/clickable and reports
+		// the POST refusal.
+		buttons[0].report = true
+	}
+	return modalBoxButtonsState(inner, "SITE SEARCH", body,
+		buttons[:], m.buttonState(walk, def))
 }
 
 // defaultSearchTemplates are the Open-dialog search

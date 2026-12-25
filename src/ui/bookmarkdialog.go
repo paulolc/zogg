@@ -156,19 +156,19 @@ func bmInput(value string) textinput.Model {
 
 func (d *bookmarkDialog) buttons() []dialogButton {
 	if d.confirmRemove {
-		return []dialogButton{{"REMOVE"}, {"CANCEL"}}
+		return []dialogButton{{label: "REMOVE"}, {label: "CANCEL"}}
 	}
 	switch d.mode {
 	case bmDlgDelete:
-		return []dialogButton{{"DELETE"}, {"CANCEL"}}
+		return []dialogButton{{label: "DELETE"}, {label: "CANCEL"}}
 	case bmDlgRemoveLayer:
-		return []dialogButton{{"REMOVE"}, {"CANCEL"}}
+		return []dialogButton{{label: "REMOVE"}, {label: "CANCEL"}}
 	case bmDlgAdd:
 		if d.existing != nil {
-			return []dialogButton{{"SAVE"}, {"REMOVE"}, {"CANCEL"}}
+			return []dialogButton{{label: "SAVE"}, {label: "REMOVE"}, {label: "CANCEL"}}
 		}
 	}
-	return []dialogButton{{"SAVE"}, {"CANCEL"}}
+	return []dialogButton{{label: "SAVE"}, {label: "CANCEL"}}
 }
 
 func (d *bookmarkDialog) focusField(i int) {
@@ -971,10 +971,10 @@ func (m pagerModel) bookmarkModal() []string {
 		if d.existing != nil {
 			name = d.existing.name
 		}
-		return modalBoxButtons(inner, "REMOVE",
+		return modalBoxButtonsState(inner, "REMOVE",
 			[]modalRow{modalRow(fmt.Sprintf(
 				"Remove bookmark %q?", name))},
-			d.buttons(), d.removeButton)
+			d.buttons(), m.buttonState(d.removeButton, -1))
 	}
 	title := "BOOKMARK"
 	switch d.mode {
@@ -1007,25 +1007,25 @@ func (m pagerModel) bookmarkModal() []string {
 				"Delete bookmark %q?", d.target.name)))
 		}
 	case bmDlgNewFolder:
-		body = append(body, modalRow("Folder name"))
-		body = append(body, inputPillRowsFE(&d.title, &d.feTitle,
-			inner, d.focus == 0)...)
+		body = append(body, m.fieldLabel("Folder name", d.focus == 0, "field:0"))
+		body = append(body, m.pillRows(&d.title, &d.feTitle,
+			inner, d.focus == 0, "field:0")...)
 	case bmDlgRename:
-		body = append(body, modalRow("Name"))
-		body = append(body, inputPillRowsFE(&d.title, &d.feTitle,
-			inner, d.focus == 0)...)
+		body = append(body, m.fieldLabel("Name", d.focus == 0, "field:0"))
+		body = append(body, m.pillRows(&d.title, &d.feTitle,
+			inner, d.focus == 0, "field:0")...)
 		if d.target.kind == bmBookmark {
-			body = append(body, modalRow("Destination"))
-			body = append(body, inputPillRowsFE(&d.second, &d.feSecond,
-				inner, d.focus == 1)...)
+			body = append(body, m.fieldLabel("Destination", d.focus == 1, "field:1"))
+			body = append(body, m.pillRows(&d.second, &d.feSecond,
+				inner, d.focus == 1, "field:1")...)
 		}
 	default:
-		body = append(body, modalRow("Title"))
-		body = append(body, inputPillRowsFE(&d.title, &d.feTitle,
-			inner, d.focus == 0)...)
-		body = append(body, modalRow("Folder"))
-		body = append(body, inputPillRowsFE(&d.second, &d.feSecond,
-			inner, d.focus == 1)...)
+		body = append(body, m.fieldLabel("Title", d.focus == 0, "field:0"))
+		body = append(body, m.pillRows(&d.title, &d.feTitle,
+			inner, d.focus == 0, "field:0")...)
+		body = append(body, m.fieldLabel("Folder", d.focus == 1, "field:1"))
+		body = append(body, m.pillRows(&d.second, &d.feSecond,
+			inner, d.focus == 1, "field:1")...)
 		if sugg := m.folderSuggestions(); len(sugg) > 0 &&
 			d.focus == 1 {
 			for i, entry := range sugg {
@@ -1033,11 +1033,14 @@ func (m pagerModel) bookmarkModal() []string {
 				if entry == "" {
 					text = "(root)"
 				}
+				mark := "  "
 				if i == d.sugg.sel {
-					body = append(body, modalRow(revVideoOn+"› "+text+revVideoOff))
-				} else {
-					body = append(body, modalRow("  "+text))
+					mark = "› "
 				}
+				body = append(body, modalRow(gramWrap(mark+text, gramState{
+					walk:  i == d.sugg.sel,
+					hover: m.dlgOptHover == suggHoverKey(i),
+				})))
 			}
 		}
 		body = append(body, modalRow(fitModalText(d.dest, inner)))
@@ -1045,9 +1048,10 @@ func (m pagerModel) bookmarkModal() []string {
 	if d.err != "" {
 		body = append(body, modalRow("⚠ "+fitModalText(d.err, max(inner-2, 1))))
 	}
-	focused := d.button
+	walk, def := d.button, -1
 	if d.focus != 2 {
-		focused = 0 // SAVE is the Enter default
+		walk, def = -1, 0 // SAVE is the Enter default
 	}
-	return modalBoxButtons(inner, title, body, d.buttons(), focused)
+	return modalBoxButtonsState(inner, title, body, d.buttons(),
+		m.buttonState(walk, def))
 }

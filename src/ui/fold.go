@@ -331,6 +331,7 @@ func (m *pagerModel) applyFolds() {
 			continue
 		}
 		nl := l
+		nl.report = m.linkReport(nl)
 		nl.frags = frags
 		nl.line, nl.col = frags[0].line, frags[0].cstart
 		links = append(links, nl)

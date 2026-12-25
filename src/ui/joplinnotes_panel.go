@@ -236,9 +236,9 @@ func (m *pagerModel) conflictModal() []string {
 		modalRow("OVERWRITE discards the Joplin change."),
 		modalRow("KEEP BOTH keeps both."),
 	}
-	return modalBoxButtons(inner, "Note conflict", body,
-		[]dialogButton{{"RELOAD"}, {"OVERWRITE"}, {"KEEP BOTH"}},
-		m.notes.conflictFocus)
+	return modalBoxButtonsState(inner, "Note conflict", body,
+		[]dialogButton{{label: "RELOAD"}, {label: "OVERWRITE"}, {label: "KEEP BOTH"}},
+		m.buttonState(m.notes.conflictFocus, -1))
 }
 
 func (m *pagerModel) conflictKey(msg tea.KeyPressMsg) tea.Cmd {
@@ -341,8 +341,9 @@ func (m *pagerModel) deleteNoteModal() []string {
 		modalRow(fitModalText(m.notes.title, inner) + "?"),
 		modalRow("It moves to Joplin trash, not permanent deletion."),
 	}
-	return modalBox(inner, "Delete note", body,
-		[2]dialogButton{{"DELETE"}, {"CANCEL"}}, m.deleteNoteDlg.focus)
+	return modalBoxButtonsState(inner, "Delete note", body,
+		[]dialogButton{{label: "DELETE"}, {label: "CANCEL"}},
+		m.buttonState(m.deleteNoteDlg.focus, -1))
 }
 
 func (m *pagerModel) deleteNoteKey(msg tea.KeyPressMsg) tea.Cmd {

@@ -157,8 +157,8 @@ func TestLinkUnderlineStyleRespected(t *testing.T) {
 		t.Errorf("resting underline painted despite style: %q", out)
 	}
 	out = applyFragStyles("x", linkFragStyles(links, 0, false))
-	if !strings.Contains(out, revVideoOn) || strings.Contains(out, "\x1b[4m") {
-		t.Errorf("selected mark should be reverse only: %q", out)
+	if !strings.Contains(out, gramWalkOn) || strings.Contains(out, "\x1b[4m") {
+		t.Errorf("selected mark should be bold inverse only: %q", out)
 	}
 }
 

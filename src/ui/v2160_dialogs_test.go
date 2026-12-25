@@ -492,8 +492,8 @@ func TestV2160DragClippingAndDoubleClick(t *testing.T) {
 	b := selectionPager(t)
 	lastCopy = "earlier"
 	for i := 0; i < 2; i++ {
-		b, _ = b.update(tea.MouseClickMsg{X: 8, Y: 2, Button: tea.MouseLeft})
-		b, _ = b.update(tea.MouseReleaseMsg{X: 8, Y: 2, Button: tea.MouseLeft})
+		b, _ = b.update(tea.MouseClickMsg{X: 8, Y: 3, Button: tea.MouseLeft})
+		b, _ = b.update(tea.MouseReleaseMsg{X: 8, Y: 3, Button: tea.MouseLeft})
 	}
 	if !b.tsel.active {
 		t.Fatal("double-click selected nothing")
@@ -506,8 +506,8 @@ func TestV2160DragClippingAndDoubleClick(t *testing.T) {
 		t.Error("double-click copied")
 	}
 	// Triple-click paragraph.
-	b, _ = b.update(tea.MouseClickMsg{X: 8, Y: 2, Button: tea.MouseLeft})
-	b, _ = b.update(tea.MouseReleaseMsg{X: 8, Y: 2, Button: tea.MouseLeft})
+	b, _ = b.update(tea.MouseClickMsg{X: 8, Y: 3, Button: tea.MouseLeft})
+	b, _ = b.update(tea.MouseReleaseMsg{X: 8, Y: 3, Button: tea.MouseLeft})
 	start, end = b.tsel.ordered()
 	if start.line != 2 || end.line != 3 {
 		t.Errorf("triple-click range = %v..%v, want paragraph lines 2-3",

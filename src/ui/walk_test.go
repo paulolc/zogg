@@ -227,8 +227,8 @@ func TestStyleLinksUnderline(t *testing.T) {
 		t.Errorf("styling changed the text: %q", buildPlainMap(out).plain)
 	}
 	out = styleLinks(content, links, 1)
-	if !strings.Contains(out, revVideoOn) {
-		t.Errorf("selected link not reverse-video: %q", out)
+	if !strings.Contains(out, gramWalkOn) {
+		t.Errorf("selected link not bold-inverse: %q", out)
 	}
 }
 
@@ -259,7 +259,7 @@ func TestPagerMouseClickFollows(t *testing.T) {
 		t.Fatal("Other link not found")
 	}
 	fr := m.links[idx].frags[0]
-	click := tea.MouseClickMsg{X: fr.cstart + 1, Y: fr.line - m.viewport.YOffset(), Button: tea.MouseLeft}
+	click := tea.MouseClickMsg{X: fr.cstart + 1, Y: fr.line - m.viewport.YOffset() + m.topChromeHeight(), Button: tea.MouseLeft}
 	release := tea.MouseReleaseMsg{X: click.X, Y: click.Y, Button: tea.MouseLeft}
 
 	// A click on empty space does nothing.
@@ -295,7 +295,7 @@ func TestPagerMouseMotionBitPress(t *testing.T) {
 		t.Fatal("Other link not found")
 	}
 	fr := m.links[idx].frags[0]
-	motion := tea.MouseMotionMsg{X: fr.cstart + 1, Y: fr.line - m.viewport.YOffset(), Button: tea.MouseLeft}
+	motion := tea.MouseMotionMsg{X: fr.cstart + 1, Y: fr.line - m.viewport.YOffset() + m.topChromeHeight(), Button: tea.MouseLeft}
 	release := tea.MouseReleaseMsg{X: motion.X, Y: motion.Y, Button: tea.MouseLeft}
 
 	// The motion event is the press; the follow belongs to the
@@ -600,8 +600,8 @@ func TestPagerStatusBarShowsDestination(t *testing.T) {
 	}
 	// The view must show the selected link in reverse video
 	// (painted as a View overlay since v2.9.0).
-	if !strings.Contains(view, revVideoOn) {
-		t.Errorf("selected link not reverse-video highlighted")
+	if !strings.Contains(view, gramWalkOn) {
+		t.Errorf("selected link not bold-inverse highlighted")
 	}
 	_ = tea.KeyDown
 }

@@ -171,13 +171,13 @@ func TestTocNarrowMarginStrip(t *testing.T) {
 		// beside it on the vertically middle row.
 		view := strings.Split(plainOf(m.View()), "\n")
 		h := m.viewport.Height()
-		if got := view[0]; !strings.HasPrefix(got, "│  ") {
-			t.Errorf("width %d: view line 0 = %q, want the strip line, no box", w, got)
+		if got := view[1]; !strings.HasPrefix(got, "│  ") {
+			t.Errorf("width %d: view line 1 = %q, want the strip line, no box", w, got)
 		}
-		if got := view[h-1]; !strings.HasPrefix(got, "│  ") {
-			t.Errorf("width %d: view line %d = %q, want the strip line, no box", w, h-1, got)
+		if got := view[h]; !strings.HasPrefix(got, "│  ") {
+			t.Errorf("width %d: view line %d = %q, want the strip line, no box", w, h, got)
 		}
-		if got := view[h/2]; !strings.HasPrefix(got, "│> ") {
+		if got := view[h/2+1]; !strings.HasPrefix(got, "│> ") {
 			t.Errorf("width %d: middle view line = %q, want the strip's `>`", w, got)
 		}
 	}
@@ -249,7 +249,7 @@ func TestTocHighlightTracksScrolling(t *testing.T) {
 	// and underlined in v1.9.1) at its panel row — two rows
 	// below its entry index, past the box's border and title
 	// row.
-	row := cur - m.tocOffset + 3 // border, title, empty row (v2.4.6)
+	row := cur - m.tocOffset + 4 // buttons/breadcrumb row + tab rows
 	line := strings.Split(m.View(), "\n")[row]
 	if !strings.Contains(line, "\x1b[4m") {
 		t.Errorf("panel row %d lacks the current-section underline: %q", row, line)
@@ -518,7 +518,7 @@ func TestTocOverlayCollapseTriggers(t *testing.T) {
 
 	// Following an entry collapses the overlay.
 	m = open(m)
-	m = click(m, 3, 4) // entry row 1 (Alpha), below border, title and empty rows
+	m = click(m, 3, 5) // entry row 1 (Alpha), below the tab rows
 	if m.tocOpen() {
 		t.Error("following an entry did not collapse the overlay")
 	}

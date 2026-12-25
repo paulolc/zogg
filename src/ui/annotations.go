@@ -80,14 +80,15 @@ type annState struct {
 	// Tooltip state for the active segment, keyed by
 	// tipKey so a new segment starts on its first
 	// page and first layer.
-	tipKey      string
-	tipLayer    string
-	tipPage     int
-	tipFocus    int // annCtl* the walk is on
-	tipListOpen bool
-	tipListIdx  int
-	tipHoverCtl int
-	tipPress    bool // a press the tooltip claimed
+	tipKey           string
+	tipLayer         string
+	tipPage          int
+	tipFocus         int // annCtl* the walk is on
+	tipListOpen      bool
+	tipListIdx       int
+	tipHoverCtl      int
+	tipListHoverPlus int  // layer-list row under mouse, +1 (v2.16.5)
+	tipPress         bool // a press the tooltip claimed
 }
 
 type annLoadedMsg struct {
@@ -1010,14 +1011,14 @@ func (m pagerModel) annTooltip() (annTipLayout, bool) {
 		hoverCtl = m.ann.tipHoverCtl
 	}
 	ctlStyle := func(ctl int, glyph string, available bool) string {
-		switch {
-		case !available:
-			return "\x1b[2m" + glyph + "\x1b[22m"
-		case ctl == focus || ctl == hoverCtl:
-			return revVideoOn + glyph + revVideoOff
-		default:
-			return glyph
-		}
+		// Grammar (v2.16.5): unavailable dimmed inert,
+		// hover bold, walk bold inverse — never two
+		// inverses.
+		return gramWrap(glyph, gramState{
+			disabled: !available,
+			walk:     ctl == focus && available,
+			hover:    ctl == hoverCtl && available,
+		})
 	}
 
 	lay = annTipLayout{
@@ -1066,8 +1067,11 @@ func (m pagerModel) annTooltip() (annTipLayout, bool) {
 			}
 			label = annTruncate(label, max(selW-2, 1))
 			styledLabel := label
-			if multiLayer && (focus == annCtlLayer || hoverCtl == annCtlLayer) {
-				styledLabel = revVideoOn + label + revVideoOff
+			if multiLayer {
+				styledLabel = gramWrap(label, gramState{
+					walk:  focus == annCtlLayer,
+					hover: hoverCtl == annCtlLayer,
+				})
 			}
 			row = "│ " + annArrowsRow(text, area, paging,
 				page, len(pages), ctlStyle) + " │ " +
@@ -1112,10 +1116,14 @@ func (m pagerModel) annTooltip() (annTipLayout, bool) {
 		listIdx := min(max(m.ann.tipListIdx, 0), len(cands)-1)
 		for i, c := range cands {
 			label := annTruncate(c.layer, max(boxW-selX-4, 4))
-			styled := label
-			if i == listIdx {
-				styled = revVideoOn + label + revVideoOff
-			}
+			// Shown layer underlined (current, no
+			// glyph), list walk bold inverse, hover
+			// bold (v2.16.5 ruling 3/7).
+			styled := gramWrap(label, gramState{
+				walk:    i == listIdx,
+				hover:   m.ann.tipListHoverPlus-1 == i,
+				current: i == shownIdx,
+			})
 			row := strings.Repeat(" ", selX+4) + styled
 			row += strings.Repeat(" ",
 				max(boxW-ansi.PrintableRuneWidth(row), 0))
@@ -1251,24 +1259,69 @@ func (m pagerModel) paintAnnotations(content string) string {
 				continue
 			}
 			for _, f := range l.frags {
-				on := "\x1b[4m"
-				if m.linkStyleOn != "" {
-					on = m.linkStyleOn + "\x1b[4m"
+				// Shown segment at rest: stylesheet
+				// link appearance; underline only
+				// when the stylesheet allows it
+				// (v2.16.5 audit).
+				on := m.linkStyleOn
+				off := m.linkStyleOff
+				if m.linkUnderline {
+					on += "\x1b[4m"
+					off = "\x1b[24m" + off
 				}
-				off := "\x1b[24m"
-				if m.linkStyleOff != "" {
-					off += m.linkStyleOff
+				if on != "" {
+					paintFrag(f, on, off)
 				}
+			}
+		}
+	}
+	// Active segment per grammar (v2.16.5): walk bold
+	// inverse, hover bold (never inverse), remembered
+	// underlined (never inverse), hover+remembered
+	// bold+underline — including while a tooltip control
+	// is walked (remembered) and when links are globally
+	// hidden (invisible at rest, ruling 4).
+	if link, ok := m.activeAnnLink(); ok && m.annDlg == nil {
+		selAnn := m.selIdx >= 0 && m.selIdx < len(m.links) &&
+			m.links[m.selIdx].kind == kindAnnotation &&
+			m.links[m.selIdx].line == link.line &&
+			m.links[m.selIdx].col == link.col
+		hoverAnn := m.ann.hoverIdx >= 0 &&
+			m.ann.hoverIdx < len(m.links) &&
+			m.links[m.ann.hoverIdx].kind == kindAnnotation &&
+			m.links[m.ann.hoverIdx].line == link.line &&
+			m.links[m.ann.hoverIdx].col == link.col
+		st := gramState{hover: hoverAnn}
+		switch {
+		case selAnn && m.owner() == ownerBody &&
+			m.ann.tipFocus == annCtlNone && !m.ann.tipListOpen:
+			st.walk = true
+		case selAnn:
+			st.current = true
+		}
+		on, off := gramStyle(st)
+		if m.linkUnderline && !st.current {
+			on += "\x1b[4m"
+			off = "\x1b[24m" + off
+		}
+		if on != "" {
+			for _, f := range link.frags {
 				paintFrag(f, on, off)
 			}
 		}
 	}
-	// Active segment: reverse+underlined on walk/hover,
-	// including while a tooltip control is walked and
-	// when links are globally hidden.
-	if link, ok := m.activeAnnLink(); ok && m.annDlg == nil {
-		for _, f := range link.frags {
-			paintFrag(f, revVideoOn+"\x1b[4m", "\x1b[24m"+revVideoOff)
+	// A hovered segment distinct from the remembered
+	// one still bolds (hover moves no selection).
+	if m.ann.hoverIdx >= 0 && m.ann.hoverIdx < len(m.links) &&
+		m.links[m.ann.hoverIdx].kind == kindAnnotation &&
+		m.ann.hoverIdx != m.selIdx && m.annDlg == nil {
+		on, off := gramStyle(gramState{hover: true})
+		if m.linkUnderline {
+			on += "\x1b[4m"
+			off = "\x1b[24m" + off
+		}
+		for _, f := range m.links[m.ann.hoverIdx].frags {
+			paintFrag(f, on, off)
 		}
 	}
 	if lay, ok := m.annTooltip(); ok {
@@ -1564,12 +1617,16 @@ func (m *pagerModel) annMousePress(x, y int) (tea.Cmd, bool) {
 		if !r.contains(x, y) {
 			continue
 		}
-		// Dimmed arrows are not click targets.
+		// Unavailable arrows are inert and claim the
+		// press: no fall-through to the text under
+		// them (v2.16.5 audit).
 		if ctl == annCtlPrev && lay.page == 0 {
-			return nil, false
+			m.ann.tipPress = true
+			return nil, true
 		}
 		if ctl == annCtlNext && lay.page >= lay.pages-1 {
-			return nil, false
+			m.ann.tipPress = true
+			return nil, true
 		}
 		m.ann.tipPress = true
 		return m.annActivateControl(ctl), true
@@ -1584,18 +1641,34 @@ func (m *pagerModel) annMouseHover(x, y int) bool {
 	lay, ok := m.annTooltip()
 	if !ok {
 		m.ann.tipHoverCtl = annCtlNone
+		m.ann.tipListHoverPlus = 0
 		return false
 	}
 	if x < lay.x || x >= lay.x+lay.width ||
 		y < lay.y || y >= lay.y+len(lay.rows) {
 		m.ann.tipHoverCtl = annCtlNone
+		m.ann.tipListHoverPlus = 0
 		return false
 	}
 	m.ann.tipHoverCtl = annCtlNone
-	for ctl, r := range lay.controls {
+	m.ann.tipListHoverPlus = 0
+	for i, r := range lay.listRects {
 		if r.contains(x, y) {
-			m.ann.tipHoverCtl = ctl
+			m.ann.tipListHoverPlus = i + 1
 		}
+	}
+	for ctl, r := range lay.controls {
+		if !r.contains(x, y) {
+			continue
+		}
+		// Unavailable arrows are hover-inert.
+		if ctl == annCtlPrev && lay.page == 0 {
+			continue
+		}
+		if ctl == annCtlNext && lay.page >= lay.pages-1 {
+			continue
+		}
+		m.ann.tipHoverCtl = ctl
 	}
 	return true
 }
@@ -1990,9 +2063,9 @@ type annDialog struct {
 
 func (d *annDialog) buttons() []dialogButton {
 	if d.editID != "" {
-		return []dialogButton{{"SAVE"}, {"REMOVE"}, {"CANCEL"}}
+		return []dialogButton{{label: "SAVE"}, {label: "REMOVE"}, {label: "CANCEL"}}
 	}
-	return []dialogButton{{"SAVE"}, {"CANCEL"}}
+	return []dialogButton{{label: "SAVE"}, {label: "CANCEL"}}
 }
 
 func (d *annDialog) setFocus(i int) {
@@ -2447,7 +2520,7 @@ func (m *pagerModel) annotationDialogKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (d *annDialog) confirmButtons() []dialogButton {
-	return []dialogButton{{"REMOVE"}, {"CANCEL"}}
+	return []dialogButton{{label: "REMOVE"}, {label: "CANCEL"}}
 }
 
 func (m *pagerModel) annConfirmActivate(i int) tea.Cmd {
@@ -2876,11 +2949,9 @@ func (m pagerModel) annDialogBody(inner int) annDialogLayout {
 	d := m.annDlg
 	var lay annDialogLayout
 	lay.listFirst = -1
-	label := func(text string, focus int) modalRow {
-		if d.focus == focus {
-			return modalRow("\x1b[1;4m" + text + "\x1b[24;22m")
-		}
-		return modalRow(text)
+	// Focused label bold only (v2.16.5 audit).
+	label := func(text string, focus int, hoverKey string) modalRow {
+		return m.fieldLabel(text, d.focus == focus, hoverKey)
 	}
 	// Snippet shown, wrapped to at most two rows.
 	snippet := "“" + strings.Join(strings.Fields(d.snippet), " ") + "”"
@@ -2893,19 +2964,19 @@ func (m pagerModel) annDialogBody(inner int) annDialogLayout {
 		lay.body = append(lay.body, modalRow(r))
 	}
 	lay.body = append(lay.body, modalRow(""))
-	lay.body = append(lay.body, label("Explanation", annFocusExplanation))
+	lay.body = append(lay.body, label("Explanation", annFocusExplanation, "field:expl"))
 	lay.editorRows = m.annEditorRows()
 	lay.editorFirst = len(lay.body) + 1 // past the pill top
 	lay.body = append(lay.body, m.annEditorPillRows(inner)...)
-	lay.body = append(lay.body, label("Hyperlink", annFocusHyperlink))
+	lay.body = append(lay.body, label("Hyperlink", annFocusHyperlink, "field:link"))
 	lay.hyperlinkRow = len(lay.body)
-	lay.body = append(lay.body, inputPillRowsFE(&d.hyperlink,
-		&d.feLink, inner, d.focus == annFocusHyperlink)...)
-	lay.body = append(lay.body, label("Layer", annFocusLayer))
+	lay.body = append(lay.body, m.pillRows(&d.hyperlink,
+		&d.feLink, inner, d.focus == annFocusHyperlink, "field:link")...)
+	lay.body = append(lay.body, label("Layer", annFocusLayer, "field:layer"))
 	lay.layerFirst = len(lay.body)
 	if d.layerCreating {
-		lay.body = append(lay.body, inputPillRowsFE(&d.layerInput,
-			&d.feLayer, inner, d.focus == annFocusLayer)...)
+		lay.body = append(lay.body, m.pillRows(&d.layerInput,
+			&d.feLayer, inner, d.focus == annFocusLayer, "field:layer")...)
 		if sugg := m.layerSuggestions(); len(sugg) > 0 {
 			lay.listFirst = len(lay.body)
 			lay.listCount = len(sugg)
@@ -2913,13 +2984,16 @@ func (m pagerModel) annDialogBody(inner int) annDialogLayout {
 			for i, entry := range sugg {
 				text := "  " + annTruncate(entry, inner-2)
 				if i == d.layerSugg.sel {
-					text = revVideoOn + annPad(text, inner) + revVideoOff
+					text = annPad(text, inner)
 				}
-				lay.body = append(lay.body, modalRow(text))
+				lay.body = append(lay.body, modalRow(gramWrap(text, gramState{
+					walk:  i == d.layerSugg.sel,
+					hover: m.dlgOptHover == suggHoverKey(i),
+				})))
 			}
 		}
 	} else {
-		lay.body = append(lay.body, annLayerPillRows(d, inner)...)
+		lay.body = append(lay.body, m.annLayerPillRows(inner)...)
 		if d.layerOpen {
 			options := append(append([]string(nil), d.options...),
 				annCreateLayer)
@@ -2933,22 +3007,32 @@ func (m pagerModel) annDialogBody(inner int) annDialogLayout {
 			for i := lay.listOffset; i < lay.listOffset+lay.listCount; i++ {
 				text := "  " + annTruncate(options[i], inner-2)
 				if i == d.layerIdx {
-					text = revVideoOn + annPad(text, inner) + revVideoOff
+					text = annPad(text, inner)
 				}
-				lay.body = append(lay.body, modalRow(text))
+				// Walk bold inverse, chosen layer
+				// underlined, hover bold (ruling 3/7).
+				lay.body = append(lay.body, modalRow(gramWrap(text, gramState{
+					walk:    i == d.layerIdx,
+					hover:   m.dlgOptHover == suggHoverKey(i),
+					current: options[i] == d.layer,
+				})))
 			}
 		}
 	}
-	lay.body = append(lay.body, label("Scope", annFocusScope))
+	lay.body = append(lay.body, label("Scope", annFocusScope, ""))
 	lay.scopeRow = len(lay.body)
-	every, this := "(○)", "(●)"
+	chosen := 1
 	if d.global {
-		every, this = "(●)", "(○)"
+		chosen = 0
 	}
-	scope := every + " Every occurrence   " + this + " This occurrence"
-	if d.focus == annFocusScope {
-		scope = revVideoOn + annPad(scope, inner) + revVideoOff
+	hover := -1
+	if m.dlgOptHover == "scope:0" {
+		hover = 0
+	} else if m.dlgOptHover == "scope:1" {
+		hover = 1
 	}
+	scope := radioRowText([]string{"Every occurrence", "This occurrence"},
+		chosen, d.focus == annFocusScope, hover)
 	lay.body = append(lay.body, modalRow(scope))
 	if d.err != "" {
 		lay.body = append(lay.body,
@@ -2958,9 +3042,11 @@ func (m pagerModel) annDialogBody(inner int) annDialogLayout {
 }
 
 // annLayerPillRows renders the closed layer dropdown
-// as a pill field: selected layer and ▼, reverse
-// video while focused.
-func annLayerPillRows(d *annDialog, inner int) []modalRow {
+// as a pill field on the input background (v2.16.5
+// ruling 2): selected layer and ▼, hover bold, the
+// focused label above it bold.
+func (m pagerModel) annLayerPillRows(inner int) []modalRow {
+	d := m.annDlg
 	top := "╭" + strings.Repeat("─", max(inner-2, 0)) + "╮"
 	bot := "╰" + strings.Repeat("─", max(inner-2, 0)) + "╯"
 	area := max(inner-4, 1)
@@ -2970,8 +3056,10 @@ func annLayerPillRows(d *annDialog, inner int) []modalRow {
 		text = annTruncate(text, area)
 	}
 	text = annPad(text, area)
-	if d.focus == annFocusLayer {
-		text = revVideoOn + text + revVideoOff
+	if m.dlgOptHover == "field:layer" && d.focus != annFocusLayer {
+		text = m.inputBgOn() + gramBoldOn + text + gramBoldOff + inputBgOff
+	} else {
+		text = m.inputBgOn() + text + inputBgOff
 	}
 	return []modalRow{modalRow(top),
 		modalRow("│ " + text + " │"), modalRow(bot)}
@@ -3004,7 +3092,7 @@ func (m pagerModel) annEditorPillRows(inner int) []modalRow {
 			row = rows[e.scroll+i]
 		}
 		out = append(out, modalRow("│ "+
-			annEditorRowText(row, area, e, selA, selB, focused)+
+			m.annEditorRowText(row, area, e, selA, selB, focused)+
 			" │"))
 	}
 	out = append(out, modalRow("╰"+
@@ -3012,17 +3100,25 @@ func (m pagerModel) annEditorPillRows(inner int) []modalRow {
 	return out
 }
 
-// annEditorRowText styles one editor row's area.
-func annEditorRowText(row annEditorRow, area int, e *annEditor,
+// annEditorRowText styles one editor row's area in
+// the field grammar (v2.16.5 ruling 2): plain input
+// background focused or not, cursor an inverse block
+// only while focused, focused selection an inverse
+// block without bold, unfocused selection underlined
+// on the input background, hover bold.
+func (m pagerModel) annEditorRowText(row annEditorRow, area int, e *annEditor,
 	selA, selB int, focused bool) string {
 	runes := []rune(row.text)
 	var b strings.Builder
-	b.WriteString(revVideoOn)
+	base := m.inputBgOn()
+	if m.dlgOptHover == "field:expl" && !focused {
+		base += gramBoldOn
+	}
 	cells := 0
-	style := ""
+	style := "\x00"
 	setStyle := func(want string) {
 		if want != style {
-			b.WriteString("\x1b[0m" + revVideoOn + want)
+			b.WriteString("\x1b[0m" + want)
 			style = want
 		}
 	}
@@ -3036,15 +3132,13 @@ func annEditorRowText(row annEditorRow, area int, e *annEditor,
 		}
 		switch {
 		case focused && offset == e.cursor:
-			// Cursor: normal video hole in the field.
-			if style != "cursor" {
-				b.WriteString(revVideoOff + "\x1b[4m")
-				style = "cursor"
-			}
+			setStyle(revVideoOn)
+		case e.sel && offset >= selA && offset < selB && focused:
+			setStyle(revVideoOn)
 		case e.sel && offset >= selA && offset < selB:
-			setStyle("\x1b[1;4m")
+			setStyle(base + gramUnderOn)
 		default:
-			setStyle("")
+			setStyle(base)
 		}
 		b.WriteString(ch)
 		cells += w
@@ -3054,7 +3148,7 @@ func annEditorRowText(row annEditorRow, area int, e *annEditor,
 		}
 	}
 	if cells < area {
-		setStyle("")
+		setStyle(base)
 		b.WriteString(strings.Repeat(" ", area-cells))
 	}
 	b.WriteString("\x1b[0m")
@@ -3071,9 +3165,9 @@ func (m pagerModel) annotationModal() []string {
 	if d.confirmDelete {
 		title, body := "REMOVE", "Remove this annotation?"
 		inner := modalInnerWidth(m.common.width, 44, title)
-		return modalBoxButtons(inner, title,
+		return modalBoxButtonsState(inner, title,
 			[]modalRow{modalRow(body)}, d.confirmButtons(),
-			d.confirmButton)
+			m.buttonState(d.confirmButton, -1))
 	}
 	title := "ANNOTATE"
 	if d.editID != "" {
@@ -3081,12 +3175,12 @@ func (m pagerModel) annotationModal() []string {
 	}
 	inner := m.annDialogInner()
 	lay := m.annDialogBody(inner)
-	focused := d.button
+	walk, def := d.button, -1
 	if d.focus != annFocusButtons {
-		focused = 0 // SAVE is the default
+		walk, def = -1, 0 // SAVE is the Enter default
 	}
-	return modalBoxButtons(inner, title, lay.body,
-		d.buttons(), focused)
+	return modalBoxButtonsState(inner, title, lay.body,
+		d.buttons(), m.buttonState(walk, def))
 }
 
 // annotationDialogClick handles mouse in the dialog:
@@ -3236,7 +3330,7 @@ func (m *pagerModel) annotationNodes() []*exploreNode {
 			section: sectionAnnotations, kind: exploreAnnLayer,
 			label:    label,
 			annLayer: layer, expandable: true, expanded: expanded,
-			loaded: true,
+			loaded: true, report: !m.annLayerEnabled(layer),
 		}
 		if expanded {
 			for _, a := range m.annotationsInLayerDocOrder(layer) {
@@ -3251,6 +3345,7 @@ func (m *pagerModel) annotationNodes() []*exploreNode {
 					section: sectionAnnotations, kind: exploreAnnotation,
 					label: label,
 					annID: a.ID, parent: n, depth: 1, loaded: true,
+					report: !m.annLayerEnabled(layer),
 				})
 			}
 		}

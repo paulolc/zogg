@@ -280,6 +280,11 @@ func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 		if dir == dirUp {
 			delta = -1
 		}
+		if m.navTab == navTabExplore && m.navFocus == navFocusExplore {
+			m.moveExploreSelection(delta)
+			m.tocFree = false
+			return true
+		}
 		m.tocSel += delta
 		if m.tocSel < 0 {
 			m.tocSel = 0
@@ -370,6 +375,11 @@ func (m *pagerModel) pageNavSelection(dir int) {
 			}
 		}
 	}
+	if m.navTab == navTabExplore {
+		m.pageExploreSelection(dir)
+		m.tocFree = false
+		return
+	}
 	m.tocSel += dir * max(m.tocVisibleRows(), 1)
 	if m.tocSel < 0 {
 		m.tocSel = 0
@@ -392,6 +402,11 @@ func (m *pagerModel) pageNavSelectionHalf(dir int) {
 	}
 	if m.tocSel < 0 {
 		m.tocSel = 0
+	}
+	if m.navTab == navTabExplore {
+		m.moveExploreSelection(dir * max(m.exploreContentVisibleRows()/2, 1))
+		m.tocFree = false
+		return
 	}
 	m.tocSel += dir * max(m.tocVisibleRows()/2, 1)
 	m.tocSel = min(max(m.tocSel, 0), n-1)
@@ -486,15 +501,15 @@ const (
 // focus, R13), others dim, shortcut letter underlined.
 func (m pagerModel) navTabBoxRow(row, pw int) string {
 	label := func(text string, kind navTabKind) string {
-		under := "\x1b[4m" + text[:1] + "\x1b[24m" + text[1:]
-		if m.navTab == kind && (m.navFocus == navFocusContents ||
-			m.navFocus == navFocusExplore) {
-			return "\x1b[1;38;2;255;255;255m" + under + tocStyleOff
-		}
-		if m.navTab == kind {
-			return "\x1b[38;2;255;255;255m" + under + tocStyleOff
-		}
-		return "\x1b[2m" + under + tocStyleOff
+		// Grammar (v2.16.5): showing tab fully underlined
+		// (current), other plain with its shortcut letter
+		// underlined, hover bold, headingless TOC
+		// disabled — dimmed, no shortcut underline.
+		return gramLabel(text, 0, gramState{
+			disabled: kind == navTabContents && len(m.toc) == 0,
+			hover:    m.tabHoverPlus-1 == int(kind),
+			current:  m.navTab == kind,
+		})
 	}
 	var plain, styled string
 	switch row {
@@ -608,7 +623,8 @@ func (m *pagerModel) navTabAtX(x, pw int) int {
 	switch {
 	case x >= 0 && x < navTabExploreWidth:
 		return int(navTabExplore)
-	case x >= navTabExploreWidth && x < navTabsWidth:
+	case x >= navTabExploreWidth && x < navTabsWidth &&
+		len(m.toc) > 0:
 		return int(navTabContents)
 	}
 	return -1
@@ -642,7 +658,7 @@ func panelPanSlice(text string, pan, w int) string {
 
 // backAvailable / forwardAvailable report whether a
 // previous/next history stop exists; without one its
-// button is hidden (v2.9.2, v2.9.8).
+// button stays visible but disabled (v2.16.5).
 func (m pagerModel) backAvailable() bool { return m.histIdx > 0 }
 func (m pagerModel) forwardAvailable() bool {
 	return m.histIdx >= 0 && m.histIdx < len(m.hist)-1
@@ -686,13 +702,12 @@ func (m pagerModel) navButtonRects() (backX, fwdX int) {
 }
 
 // navButtonsRowHeight is the row the BACK/FORWARD pair
-// takes at the very top of the frame: present exactly
-// when a button shows and no breadcrumb bar carries
-// them (v2.12.2), absent in source view (where the
-// buttons never showed), taken from the text viewport
-// like the breadcrumb bar's row.
+// takes at the very top of the frame: always reserved
+// when no breadcrumb bar carries them (v2.16.5), absent
+// in source view (where the buttons never showed), taken
+// from the text viewport like the breadcrumb bar's row.
 func (m *pagerModel) navButtonsRowHeight() int {
-	if m.sourceView || m.navButtonsWidth() == 0 {
+	if m.sourceView {
 		return 0
 	}
 	// With the breadcrumb bar showing, the buttons
@@ -704,18 +719,12 @@ func (m *pagerModel) navButtonsRowHeight() int {
 	return 1
 }
 
-// navButtonsRight is the first cell past the shown
-// BACK/FORWARD pair (0 when neither shows): the
-// breadcrumb chain starts no further left than this.
+// navButtonsRight is the first cell past the
+// BACK/FORWARD pair: the breadcrumb chain starts no
+// further left than this.
 func (m pagerModel) navButtonsRight() int {
-	if m.navButtonsWidth() == 0 {
-		return 0
-	}
-	backX, fwdX := m.navButtonRects()
-	if m.forwardAvailable() {
-		return fwdX + navButtonWidth
-	}
-	return backX + navButtonWidth
+	_, fwdX := m.navButtonRects()
+	return fwdX + navButtonWidth
 }
 
 // topChromeHeight is every frozen row above the text
@@ -727,61 +736,79 @@ func (m *pagerModel) topChromeHeight() int {
 		m.crumbBlankHeight()
 }
 
-// navButtonsWidth is the shown buttons' total footprint,
-// the blank cell between them included when both show
-// (v2.9.9).
+// navButtonsWidth is the pair's total footprint, the
+// blank cell between them included: constant, both
+// buttons always visible (v2.16.5).
 func (m pagerModel) navButtonsWidth() int {
-	w := 0
-	if m.backAvailable() {
-		w += navButtonWidth
-	}
-	if m.forwardAvailable() {
-		if w > 0 {
-			w++ // the blank cell between the buttons
-		}
-		w += navButtonWidth
-	}
-	return w
+	return 2*navButtonWidth + 1
 }
 
-// navButtonText renders one button: its first letter —
-// the `b`/`f` key — underlined, reverse video dimmed
-// (faint) when not selected and bold reverse when the
-// walk stands on it (v2.9.8).
+// navButtonAvailable reports whether the button has a
+// stop behind it.
+func (m pagerModel) navButtonAvailable(focus navFocusKind) bool {
+	if focus == navFocusBack {
+		return m.backAvailable()
+	}
+	return m.forwardAvailable()
+}
+
+// navButtonHoverAt records the enabled button under a
+// no-button mouse motion on the pair's row (v2.16.5);
+// hover on a disabled button does nothing.
+func (m *pagerModel) navButtonHoverAt(x int) {
+	m.navButtonHover = navFocusBody
+	backX, fwdX := m.navButtonRects()
+	switch {
+	case x >= backX && x < backX+navButtonWidth && m.backAvailable():
+		m.navButtonHover = navFocusBack
+	case x >= fwdX && x < fwdX+navButtonWidth && m.forwardAvailable():
+		m.navButtonHover = navFocusForward
+	}
+}
+
+// navButtonText renders one button in the shared state
+// grammar (v2.16.5): disabled dimmed; resting plain with
+// its `b`/`f` shortcut letter underlined; hover bold;
+// remembered underlined; walk bold inverse. Precedence:
+// disabled, walk, hover, remembered, resting.
 func (m pagerModel) navButtonText(label string, focus navFocusKind) string {
+	pad := strings.Repeat(" ", max(navButtonWidth-len(label), 0))
+	plain := label + pad
+	if focus == navFocusForward {
+		// Only the text inside FORWARD is right-aligned
+		// within its button (v2.9.10).
+		plain = pad + label
+	}
+	if !m.navButtonAvailable(focus) {
+		return "\x1b[2m" + plain + "\x1b[22m"
+	}
 	// Underline the first letter of the word, after
 	// any leading "< ".
 	i := strings.IndexAny(label, "BF")
 	under := label[:i] + "\x1b[4m" + label[i:i+1] + "\x1b[24m" + label[i+1:]
-	pad := strings.Repeat(" ", max(navButtonWidth-len(label), 0))
 	if focus == navFocusForward {
-		// Only the text inside FORWARD is right-aligned
-		// within its button (v2.9.10).
 		under = pad + under
 	} else {
 		under += pad
 	}
-	if m.navFocus == focus {
+	switch {
+	case m.navFocus == focus:
 		return "\x1b[1;7m" + under + "\x1b[22;27m"
+	case m.navButtonHover == focus && m.lastBackForward == focus:
+		return "\x1b[1;4m" + plain + "\x1b[24;22m"
+	case m.navButtonHover == focus:
+		return "\x1b[1m" + under + "\x1b[22m"
+	case m.lastBackForward == focus:
+		return "\x1b[4m" + plain + "\x1b[24m"
 	}
-	return "\x1b[2m" + under + "\x1b[22m" // remembered, never inverse (R13)
+	return under
 }
 
-// navButtonsText renders the shown buttons as one string,
-// one blank cell between them when both show (v2.9.9).
-// A button with no stop behind it is hidden.
+// navButtonsText renders both buttons as one string,
+// one blank cell between them (v2.16.5).
 func (m pagerModel) navButtonsText() string {
-	out := ""
-	if m.backAvailable() {
-		out += m.navButtonText("< BACK", navFocusBack)
-	}
-	if m.forwardAvailable() {
-		if out != "" {
-			out += " "
-		}
-		out += m.navButtonText("FORWARD >", navFocusForward)
-	}
-	return out
+	return m.navButtonText("< BACK", navFocusBack) + " " +
+		m.navButtonText("FORWARD >", navFocusForward)
 }
 
 // paintNavButtons splices the shown buttons into the
@@ -790,29 +817,17 @@ func (m pagerModel) navButtonsText() string {
 // line is padded to the buttons' right edge first, so a
 // short line cannot shift them left.
 func (m pagerModel) paintNavButtons(line string) string {
-	if m.navButtonsWidth() == 0 {
-		return line
-	}
 	backX, fwdX := m.navButtonRects()
 	right := fwdX + navButtonWidth
-	if m.backAvailable() && !m.forwardAvailable() {
-		right = backX + navButtonWidth
-	}
 	if w := runewidth.StringWidth(buildPlainMap(line).plain); w < right {
 		line += strings.Repeat(" ", right-w)
 	}
-	if m.backAvailable() && m.forwardAvailable() {
-		line = replaceCells(line, backX+navButtonWidth,
-			backX+navButtonWidth+1, " ")
-	}
-	if m.backAvailable() {
-		line = replaceCells(line, backX, backX+navButtonWidth,
-			m.navButtonText("< BACK", navFocusBack))
-	}
-	if m.forwardAvailable() {
-		line = replaceCells(line, fwdX, fwdX+navButtonWidth,
-			m.navButtonText("FORWARD >", navFocusForward))
-	}
+	line = replaceCells(line, backX+navButtonWidth,
+		backX+navButtonWidth+1, " ")
+	line = replaceCells(line, backX, backX+navButtonWidth,
+		m.navButtonText("< BACK", navFocusBack))
+	line = replaceCells(line, fwdX, fwdX+navButtonWidth,
+		m.navButtonText("FORWARD >", navFocusForward))
 	return line
 }
 
@@ -859,14 +874,10 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 			glyph = "▾ "
 		}
 		plain := panelPanSlice(glyph+n.label, 0, w)
-		switch {
-		case m.navFocus == navFocusExplore && row == m.tocSel:
-			return revVideoOn + plain + revVideoOff
-		case n.expanded:
-			return "\x1b[1;38;2;255;255;255m" + plain + tocStyleOff
-		default:
-			return "\x1b[2m" + plain + "\x1b[0m"
-		}
+		// Section header per grammar+glyph (v2.16.5):
+		// plain at rest expanded or not, hover bold,
+		// walk bold inverse, remembered underlined.
+		return gramWrap(plain, m.exploreRowState(row, n))
 	}
 	current := n.documentPath() != "" &&
 		n.documentPath() == m.renderedPath
@@ -915,19 +926,23 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 		text += "  " + n.detail
 	}
 	plain := panelPanSlice(text, m.explore.pan, w)
-	switch {
-	case m.navFocus == navFocusExplore && row == m.tocSel:
-		return revVideoOn + plain + revVideoOff
-	case n.kind == exploreInfo || n.unsupported || n.ignored || n.broken:
-		return "\x1b[2m" + plain + "\x1b[0m"
-	case n.kind == exploreHistory && n.histIdx > m.histIdx:
-		return "\x1b[2m" + plain + "\x1b[0m"
-	case current:
-		return tocCurrentStyleOn + plain + tocStyleOff
-	case row == m.tocHover:
-		return tocHoverStyleOn + plain + tocStyleOff
-	default:
-		return plain
+	// Grammar (v2.16.5): info dimmed inert; unsupported/
+	// broken/disabled-layer strikethrough+faint report
+	// rows; forward history and ignored plain enabled;
+	// the current document's ● is its mark, no added
+	// underline; hover bold unsuppressed; remembered
+	// underlined; walk bold inverse.
+	return gramWrap(plain, m.exploreRowState(row, n))
+}
+
+// exploreRowState is one EXPLORE row's element state.
+func (m pagerModel) exploreRowState(row int, n *exploreNode) gramState {
+	return gramState{
+		disabled: n.kind == exploreInfo,
+		report:   n.report || n.unsupported || n.broken,
+		walk:     m.navFocus == navFocusExplore && row == m.tocSel,
+		hover:    row == m.tocHover && n.kind != exploreInfo,
+		current:  row == m.tocSel && m.navFocus != navFocusExplore,
 	}
 }
 
@@ -1000,6 +1015,8 @@ func (m *pagerModel) currentFocusGroup() focusGroup {
 // the group being left, for the next Tab entry.
 func (m *pagerModel) recordGroupPosition() {
 	switch m.navFocus {
+	case navFocusDocnoteTitle:
+		m.notes.titleRemembered = true
 	case navFocusBack, navFocusForward:
 		m.lastBackForward = m.navFocus
 	case navFocusExplore:

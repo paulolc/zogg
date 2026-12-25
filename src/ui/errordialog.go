@@ -19,7 +19,7 @@ type errorDialog struct {
 	message string
 }
 
-var errorButtons = []dialogButton{{"OK"}}
+var errorButtons = []dialogButton{{label: "OK"}}
 
 // showErrorDialog presents message modally.
 func (m *pagerModel) showErrorDialog(message string) tea.Cmd {
@@ -61,8 +61,8 @@ func (m pagerModel) errorModal() []string {
 	if len(body) > maxBody {
 		body = body[:maxBody]
 	}
-	return modalBoxButtons(inner, "ERROR", body,
-		errorButtons, 0)
+	return modalBoxButtonsState(inner, "ERROR", body,
+		errorButtons, m.buttonState(0, -1))
 }
 
 // botChallenge reports whether fetched HTML is a

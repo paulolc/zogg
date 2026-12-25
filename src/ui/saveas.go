@@ -69,9 +69,9 @@ type saveAsState struct {
 // (v2.4.5).
 func (st *saveAsState) buttons() [2]dialogButton {
 	if st.overwrite {
-		return [2]dialogButton{{"OVERWRITE"}, {"CANCEL"}}
+		return [2]dialogButton{{label: "OVERWRITE"}, {label: "CANCEL"}}
 	}
-	return [2]dialogButton{{"SAVE"}, {"CANCEL"}}
+	return [2]dialogButton{{label: "SAVE"}, {label: "CANCEL"}}
 }
 
 func (st *saveAsState) setFocus(f int) {
@@ -690,26 +690,29 @@ func (m pagerModel) saveAsModal() []string {
 			shown = ellipsis + tailToWidth(shown,
 				max(inner-len(" exists")-1, 0))
 		}
-		return modalBox(inner, title, []modalRow{
+		b := st.buttons()
+		return modalBoxButtonsState(inner, title, []modalRow{
 			modalRow(shown + " exists"),
 			modalRow("Overwriting discards its current contents."),
-		}, st.buttons(), st.button)
+		}, b[:], m.buttonState(st.button, -1))
 	}
 	inner := modalInnerWidth(m.common.width,
 		max(min(runewidth.StringWidth(st.input.Value())+1, 64), 44),
 		title)
-	body := inputPillRowsFE(&st.input, &st.fe, inner,
-		st.focus == saveFocusInput)
-	renderedMark, sourceMark := "(○)", "(●)"
+	body := m.pillRows(&st.input, &st.fe, inner,
+		st.focus == saveFocusInput, "field:0")
+	chosen := 1
 	if st.rendered {
-		renderedMark, sourceMark = "(●)", "(○)"
+		chosen = 0
 	}
-	form := renderedMark + " Rendered text   " + sourceMark + " Source Markdown"
-	if st.focus == saveFocusForm {
-		form = revVideoOn + form +
-			strings.Repeat(" ", max(inner-runewidth.StringWidth(form), 0)) +
-			revVideoOff
+	hover := -1
+	if m.dlgOptHover == "form:0" {
+		hover = 0
+	} else if m.dlgOptHover == "form:1" {
+		hover = 1
 	}
+	form := radioRowText([]string{"Rendered text", "Source Markdown"},
+		chosen, st.focus == saveFocusForm, hover)
 	body = append(body, modalRow(form))
 	if st.err != "" {
 		body = append(body, modalRow("⚠ "+fitModalText(st.err, max(inner-2, 1))))
@@ -718,18 +721,26 @@ func (m pagerModel) saveAsModal() []string {
 		st.focus == saveFocusInput {
 		for i, entry := range sugg {
 			text := fitModalText(entry, max(inner-2, 1))
+			mark := "  "
 			if i == st.sugg.sel {
-				pad := inner - 2 - runewidth.StringWidth(text)
-				body = append(body, modalRow(revVideoOn+"› "+text+
-					strings.Repeat(" ", max(pad, 0))+revVideoOff))
-			} else {
-				body = append(body, modalRow("  "+text))
+				mark = "› "
 			}
+			row := mark + text
+			if i == st.sugg.sel {
+				row += strings.Repeat(" ",
+					max(inner-2-runewidth.StringWidth(text), 0))
+			}
+			body = append(body, modalRow(gramWrap(row, gramState{
+				walk:  i == st.sugg.sel,
+				hover: m.dlgOptHover == suggHoverKey(i),
+			})))
 		}
 	}
-	focused := st.button
+	walk, def := st.button, -1
 	if st.focus != saveFocusButtons {
-		focused = 0 // SAVE is the Enter default
+		walk, def = -1, 0 // SAVE is the Enter default
 	}
-	return modalBox(inner, title, body, st.buttons(), focused)
+	b := st.buttons()
+	return modalBoxButtonsState(inner, title, body, b[:],
+		m.buttonState(walk, def))
 }

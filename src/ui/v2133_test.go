@@ -38,8 +38,8 @@ func TestInfoFrameTitle2133(t *testing.T) {
 	if !m.notes.infoSelected {
 		t.Fatal("Up from first line did not select frame title")
 	}
-	if !strings.Contains(m.View(), revVideoOn+"─ ▸ DOCNOTE:") {
-		t.Error("selected frame title not reverse video")
+	if !strings.Contains(m.View(), gramWalkOn+"─ ▸ DOCNOTE:") {
+		t.Error("selected frame title not bold inverse")
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: ' ', Text: " "})
 	if !m.notes.infoExpanded {
@@ -237,7 +237,7 @@ func TestReferenceRestingLinkStyle2133(t *testing.T) {
 	atoms := editorAtoms(m.notes.editor.Value())
 	m.notes.cursor = atoms[0].start
 	joined = strings.Join(m.notes.renderEditorLines(&m), "\n")
-	if !strings.Contains(joined, revVideoOn) ||
+	if !strings.Contains(joined, gramWalkOn) ||
 		!strings.Contains(joined, m.linkStyleOn) {
 		t.Errorf("selected reference not distinct:\n%q", joined)
 	}

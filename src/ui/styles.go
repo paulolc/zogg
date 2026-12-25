@@ -12,6 +12,7 @@ import (
 // a dark background.
 type Styles struct {
 	lightDark lipgloss.LightDarkFunc
+	isDark    bool
 
 	fuchsia color.Color
 
@@ -50,7 +51,7 @@ type Styles struct {
 
 // newStyles builds all styles for the given terminal background.
 func newStyles(isDark bool) Styles {
-	s := Styles{lightDark: lipgloss.LightDark(isDark)}
+	s := Styles{lightDark: lipgloss.LightDark(isDark), isDark: isDark}
 
 	// Colors
 	normalDim := s.adaptive("#A49FA5", "#777777")
@@ -159,3 +160,29 @@ func newStyles(isDark bool) Styles {
 func (s Styles) adaptive(light, dark string) color.Color {
 	return s.lightDark(lipgloss.Color(light), lipgloss.Color(dark))
 }
+
+// inputBgOn is the differentiated input background of a
+// resting or focused field (v2.16.5 ruling 2): a shade
+// off the panel/body background in either theme, so the
+// field reads as a field without inverse video. Explicit
+// RGB, as the logo style: palette colours resolve through
+// the terminal theme.
+func (s Styles) inputBgOn() string {
+	if s.isDark {
+		return "\x1b[48;2;46;46;46m"
+	}
+	return "\x1b[48;2;232;232;232m"
+}
+
+// inputBgMutedOn is a disabled field's muted background
+// (ruling 2): closer to the panel background than the
+// enabled input background, with dimmed text.
+func (s Styles) inputBgMutedOn() string {
+	if s.isDark {
+		return "\x1b[48;2;34;34;34m"
+	}
+	return "\x1b[48;2;242;242;242m"
+}
+
+// inputBgOff ends an input background.
+const inputBgOff = "\x1b[49m"

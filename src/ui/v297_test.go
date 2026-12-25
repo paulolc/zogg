@@ -74,9 +74,9 @@ func TestTextSelectionOverlayNoRestyle(t *testing.T) {
 	m := selectionPager(t)
 	key := m.refreshKey
 	// Drag across lines 2-3.
-	m, _ = m.update(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseMotionMsg{X: 10, Y: 2, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseMotionMsg{X: 9, Y: 3, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseClickMsg{X: 2, Y: 3, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseMotionMsg{X: 10, Y: 3, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseMotionMsg{X: 9, Y: 4, Button: tea.MouseLeft})
 	if m.refreshKey != key {
 		t.Error("drag motion changed refresh inputs: selection restyles the document")
 	}
@@ -126,10 +126,12 @@ func TestSourceSelectionOverlay(t *testing.T) {
 func TestPreviousEscStyling297(t *testing.T) {
 	m := pagerModel{hist: []histEntry{{}, {}}, histIdx: 1}
 	out := m.navButtonsText()
-	// R13: unselected is dim, never inverse.
-	if !strings.Contains(out, "\x1b[2m< \x1b[4mB\x1b[24mACK") ||
+	// Grammar: enabled resting plain, never inverse;
+	// disabled FORWARD dimmed, no shortcut underline.
+	if !strings.Contains(out, "< \x1b[4mB\x1b[24mACK") ||
+		!strings.Contains(out, "\x1b[2m  FORWARD >") ||
 		strings.Contains(out, "\x1b[2;7m") {
-		t.Errorf("unselected BACK not dim-without-inverse: %q", out)
+		t.Errorf("unselected BACK not plain-without-inverse: %q", out)
 	}
 	m.navFocus = navFocusBack
 	out = m.navButtonsText()

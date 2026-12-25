@@ -24,9 +24,12 @@ func TestZoomFillsScreen(t *testing.T) {
 func TestBackButtonStyling(t *testing.T) {
 	m := pagerModel{hist: []histEntry{{}, {}, {}}, histIdx: 1}
 	out := m.navButtonsText()
-	if !strings.Contains(out, "\x1b[2m< \x1b[4mB\x1b[24mACK") ||
-		!strings.Contains(out, "\x1b[2m  \x1b[4mF\x1b[24mORWARD >") {
-		t.Errorf("buttons missing/dim/underline: %q", out)
+	// Enabled resting: plain, shortcut underlined
+	// (v2.16.5 grammar).
+	if !strings.Contains(out, "< \x1b[4mB\x1b[24mACK") ||
+		!strings.Contains(out, "  \x1b[4mF\x1b[24mORWARD >") ||
+		strings.Contains(out, "\x1b[2m") {
+		t.Errorf("buttons missing/plain/underline: %q", out)
 	}
 	if strings.Contains(out, "\x1b[2;7m") || strings.Contains(out, revVideoOn) {
 		t.Errorf("unselected buttons carry inverse: %q", out)

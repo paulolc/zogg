@@ -50,9 +50,9 @@ func TestNavButtonsRightAligned299(t *testing.T) {
 	if got := cellSlice(line0, fwdX, fwdX+navButtonWidth); got != "  FORWARD >" {
 		t.Errorf("FORWARD at %d = %q", fwdX, got)
 	}
-	if !strings.Contains(m.View(), "\x1b[2m< \x1b[4mB") ||
-		!strings.Contains(m.View(), "\x1b[2m  \x1b[4mF") {
-		t.Error("buttons not dim unselected (R13)")
+	if !strings.Contains(m.View(), "< \x1b[4mB") ||
+		!strings.Contains(m.View(), "  \x1b[4mF") {
+		t.Error("enabled buttons not plain unselected")
 	}
 	// Click geometry follows the rects; the blank cell
 	// and the old top-left spot claim no button.
@@ -66,15 +66,15 @@ func TestNavButtonsRightAligned299(t *testing.T) {
 	if bx, _ := m.navButtonRects(); bx != backX {
 		t.Errorf("BACK moved to %d with FORWARD hidden, want %d", bx, backX)
 	}
-	if strings.Contains(plainOf(m.View()), "FORWARD >") {
-		t.Error("FORWARD shown with no forward stop")
+	if !strings.Contains(m.View(), "\x1b[2m  FORWARD >") {
+		t.Error("FORWARD not shown disabled with no forward stop")
 	}
 	m.histIdx = 0 // FORWARD only
 	if _, fx := m.navButtonRects(); fx != fwdX {
 		t.Errorf("FORWARD moved to %d with BACK hidden, want %d", fx, fwdX)
 	}
-	if strings.Contains(plainOf(m.View()), "< BACK") {
-		t.Error("BACK shown with no back stop")
+	if !strings.Contains(m.View(), "\x1b[2m< BACK") {
+		t.Error("BACK not shown disabled with no back stop")
 	}
 	// Walk order between the buttons is unchanged.
 	m.histIdx = 1

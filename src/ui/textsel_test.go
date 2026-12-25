@@ -28,13 +28,13 @@ func TestTextSelectionDragSelects(t *testing.T) {
 
 	// Press on the "a" of alpha (line 2, col 2), drag to line 3
 	// col 9, release there.
-	m, _ = m.update(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseClickMsg{X: 2, Y: 3, Button: tea.MouseLeft})
 	if m.tsel.active {
 		t.Fatal("press alone activated a selection")
 	}
-	m, _ = m.update(tea.MouseMotionMsg{X: 10, Y: 2, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseMotionMsg{X: 9, Y: 3, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseReleaseMsg{X: 9, Y: 3, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseMotionMsg{X: 10, Y: 3, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseMotionMsg{X: 9, Y: 4, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseReleaseMsg{X: 9, Y: 4, Button: tea.MouseLeft})
 
 	if !m.tsel.active {
 		t.Fatal("drag produced no selection")
@@ -57,9 +57,9 @@ func TestTextSelectionDragSelects(t *testing.T) {
 func TestTextSelectionBackwardDrag(t *testing.T) {
 	m := selectionPager(t)
 	// Press low, drag up: the range normalises.
-	m, _ = m.update(tea.MouseClickMsg{X: 9, Y: 3, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseMotionMsg{X: 4, Y: 2, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseReleaseMsg{X: 4, Y: 2, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseClickMsg{X: 9, Y: 4, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseMotionMsg{X: 4, Y: 3, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseReleaseMsg{X: 4, Y: 3, Button: tea.MouseLeft})
 	start, end := m.tsel.ordered()
 	if start != (textPoint{2, 4}) || end != (textPoint{3, 9}) {
 		t.Fatalf("range = %v..%v, want {2 4}..{3 9}", start, end)
@@ -83,9 +83,9 @@ func TestTextSelectionClickSelectsNothing(t *testing.T) {
 func TestTextSelectionPersistsAcrossWheelEscClears(t *testing.T) {
 	m := selectionPager(t)
 	drag := func(m pagerModel) pagerModel {
-		m, _ = m.update(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
-		m, _ = m.update(tea.MouseMotionMsg{X: 8, Y: 2, Button: tea.MouseLeft})
-		m, _ = m.update(tea.MouseReleaseMsg{X: 8, Y: 2, Button: tea.MouseLeft})
+		m, _ = m.update(tea.MouseClickMsg{X: 2, Y: 3, Button: tea.MouseLeft})
+		m, _ = m.update(tea.MouseMotionMsg{X: 8, Y: 3, Button: tea.MouseLeft})
+		m, _ = m.update(tea.MouseReleaseMsg{X: 8, Y: 3, Button: tea.MouseLeft})
 		return m
 	}
 	m = drag(m)
@@ -94,7 +94,7 @@ func TestTextSelectionPersistsAcrossWheelEscClears(t *testing.T) {
 	}
 	// R7/R22: wheel scrolls spatially and leaves the
 	// selection in place for explicit copy.
-	m, _ = m.update(tea.MouseWheelMsg{X: 10, Y: 2, Button: tea.MouseWheelDown})
+	m, _ = m.update(tea.MouseWheelMsg{X: 10, Y: 3, Button: tea.MouseWheelDown})
 	if !m.tsel.active {
 		t.Error("wheel scroll cleared the selection")
 	}
@@ -115,8 +115,8 @@ func TestTextSelectionPersistsAcrossWheelEscClears(t *testing.T) {
 func TestTextSelectionDoesNotCopyOnRelease(t *testing.T) {
 	m := selectionPager(t)
 	lastCopy = "copied earlier"
-	m, _ = m.update(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseMotionMsg{X: 10, Y: 2, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseClickMsg{X: 2, Y: 3, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseMotionMsg{X: 10, Y: 3, Button: tea.MouseLeft})
 	m, _ = m.update(tea.MouseReleaseMsg{X: 10, Y: 2, Button: tea.MouseLeft})
 	if !m.tsel.active {
 		t.Fatal("selection did not persist after release")
@@ -147,9 +147,9 @@ func TestTextSelectionConfinedToText(t *testing.T) {
 	m.refreshContent()
 
 	// Drag from the far left margin of line 0 to the end of line 3.
-	m, _ = m.update(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseMotionMsg{X: 20, Y: 3, Button: tea.MouseLeft})
-	m, _ = m.update(tea.MouseReleaseMsg{X: 20, Y: 3, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseClickMsg{X: 0, Y: 1, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseMotionMsg{X: 20, Y: 4, Button: tea.MouseLeft})
+	m, _ = m.update(tea.MouseReleaseMsg{X: 20, Y: 4, Button: tea.MouseLeft})
 	if !m.tsel.active {
 		t.Fatal("drag produced no selection")
 	}

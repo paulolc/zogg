@@ -157,6 +157,7 @@ type pagerModel struct {
 	statusSelection bool
 	deleteNoteDlg   *deleteNoteDialog
 	errDlg          *errorDialog
+	aboutDlg        *aboutDialog
 
 	statusMessage      string
 	statusMessageTimer *time.Timer
@@ -256,11 +257,24 @@ type pagerModel struct {
 	// Breadcrumb bar press (design B12): a press on the bar's
 	// row and the segment it landed on (-1 for none), completed
 	// on release like a panel press.
-	crumbPress    bool
-	crumbPressIdx int
-	crumbPressRow int // screen row the press landed on (v2.10.0)
-	crumbHover    int // breadcrumb segment under the mouse; -1 when none (v2.2.0)
-	crumbSel      int // breadcrumb segment the Tab walk stands on; -1 none (v2.16.1)
+	crumbPress     bool
+	crumbPressIdx  int
+	crumbPressRow  int          // screen row the press landed on (v2.10.0)
+	crumbHover     int          // breadcrumb segment under the mouse; -1 when none (v2.2.0)
+	crumbSel       int          // breadcrumb segment the Tab walk stands on; -1 none (v2.16.1)
+	navButtonHover navFocusKind // BACK/FORWARD button under the mouse; body = none (v2.16.5)
+
+	// Hover tracking (v2.16.5 ruling 7: hover-bold
+	// everywhere, moving neither focus nor selection).
+	// Indices are +1 encoded so the zero value is none.
+	linkHoverPlus     int    // body link under the mouse
+	tabHoverPlus      int    // navbar tab under the mouse
+	handleHover       bool   // navbar handle/strip under the mouse
+	notesStripHover   bool   // docnote strip/handle under the mouse
+	docnoteTitleHover bool   // docnote title under the mouse
+	atomHoverPlus     int    // docnote atom (start offset+1) under the mouse
+	dlgHoverPlus      int    // dialog button under the mouse
+	dlgOptHover       string // dialog option/field under the mouse ("sugg:2", "scope:0", "field:0", "copy")
 
 	// Loading state (v1.10.0; ui/loading.go): the tracker is a
 	// pointer shared by every copy of the model. renderCtx is
@@ -992,17 +1006,39 @@ func (m *pagerModel) refreshContent() {
 	m.viewport.SetYOffset(y)
 }
 
-// paintSelection overlays the selected link's reverse
-// video on the painted viewport lines (v2.9.0), so a
-// selection move never restyles or re-wraps the whole
-// document. content is the full View string; the
-// viewport rows start after the breadcrumb bar and its
-// blank row.
-func (m pagerModel) paintSelection(content string) string {
-	if m.sourceView || m.selIdx < 0 || m.selIdx >= len(m.links) {
+// linkReport reports whether a link is enabled-with-
+// report (v2.16.5 ruling 6): a broken passage reference,
+// or an external link shell mode cannot open. It stays
+// walkable/clickable; Enter/click reports why.
+func (m *pagerModel) linkReport(l docLink) bool {
+	switch l.kind {
+	case kindDocRef:
+		ref, ok := parseDocRefLine(strings.TrimPrefix(l.dest, "zoggref:"))
+		if !ok {
+			return true
+		}
+		return m.resolveDocRef(ref).broken != ""
+	case kindExternal:
+		if m.common == nil || !m.common.cfg.ShellMode {
+			return false
+		}
+		return !isRemoteURL(l.dest) || !m.common.cfg.webAllowed()
+	}
+	return false
+}
+
+// paintLinkState overlays one body link in its element
+// state (v2.16.5 grammar) on the painted viewport lines.
+// Annotation segments paint in paintAnnotations.
+func (m pagerModel) paintLinkState(content string, idx int, st gramState) string {
+	if m.sourceView || idx < 0 || idx >= len(m.links) {
 		return content
 	}
-	link := m.links[m.selIdx]
+	link := m.links[idx]
+	if link.kind == kindAnnotation {
+		return content
+	}
+	st.report = link.report
 	top := m.viewport.YOffset()
 	rowBase := m.topChromeHeight()
 	lines := strings.Split(content, "\n")
@@ -1014,7 +1050,7 @@ func (m pagerModel) paintSelection(content string) string {
 		}
 		x0, x1 := f.cstart-m.hoff, f.cend-m.hoff
 		if link.kind == kindSiteSearch {
-			// Reverse only the field text area, never
+			// Style only the field text area, never
 			// the pill frame (v2.9.10 bleed fix).
 			x0 += 2
 			x1 -= 2
@@ -1032,21 +1068,54 @@ func (m pagerModel) paintSelection(content string) string {
 			text = cellSlice(text, -x0, runewidth.StringWidth(text))
 			x0 = 0
 		}
-		on := revVideoOn
-		off := revVideoOff
-		if m.owner() != ownerBody {
-			// Remembered selection, weaker form (R13).
-			on = "\x1b[2;4m"
-			off = "\x1b[22;24m"
+		on, off := gramStyle(st)
+		if link.kind == kindSiteSearch && !st.walk {
+			// Hover/remembered on the input background
+			// (ruling 5); walk is bold inverse.
+			on = m.inputBgOn() + on
+			off += inputBgOff
 		}
 		if m.linkUnderline && link.kind != kindFold &&
-			link.kind != kindSiteSearch {
+			link.kind != kindSiteSearch &&
+			!strings.Contains(on, "\x1b[4m") &&
+			!strings.Contains(on, "1;4m") {
+			// The stylesheet rest underline joins walk
+			// and hover; remembered/current already
+			// carries the full underline.
 			on += "\x1b[4m"
 			off = "\x1b[24m" + off
 		}
 		lines[row] = replaceCells(lines[row], x0, x1, on+text+off)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// paintSelection overlays the selected link in its state
+// (v2.16.5): bold inverse while the body owns the walk,
+// underlined only while remembered, bold+underline when
+// hovered while remembered.
+func (m pagerModel) paintSelection(content string) string {
+	if m.selIdx < 0 {
+		return content
+	}
+	st := gramState{hover: m.linkHoverPlus-1 == m.selIdx}
+	if m.owner() == ownerBody {
+		st.walk = true
+	} else {
+		st.current = true
+	}
+	return m.paintLinkState(content, m.selIdx, st)
+}
+
+// paintLinkHover overlays the body link under the mouse
+// bold (v2.16.5 ruling 7), moving neither focus nor
+// selection. The selected link's hover is paintSelection's.
+func (m pagerModel) paintLinkHover(content string) string {
+	idx := m.linkHoverPlus - 1
+	if idx < 0 || idx == m.selIdx {
+		return content
+	}
+	return m.paintLinkState(content, idx, gramState{hover: true})
 }
 
 // handleLinkClick follows the link at screen cell (x, y), if there is
@@ -1061,7 +1130,7 @@ func (m *pagerModel) handleLinkClick(x, y int) (tea.Cmd, bool) {
 	}
 	m.selIdx = idx
 	fit := m.focusBody() // click moves focus and acts (R7)
-	m.tocSel = -1         // the walk is in the text now (design B1)
+	m.tocSel = -1        // the walk is in the text now (design B1)
 	if cmd, ok := m.followSelected(); ok {
 		return tea.Batch(fit, cmd), true
 	}
@@ -2022,7 +2091,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.PasteMsg:
-		if m.errDlg != nil || m.deleteNoteDlg != nil ||
+		if m.errDlg != nil || m.aboutDlg != nil || m.deleteNoteDlg != nil ||
 			m.notes.conflict != nil ||
 			m.notes.reattach != nil || m.help != nil ||
 			m.overlayImage >= 0 {
@@ -2106,11 +2175,15 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		m.clearDialogHover()
 		if m.errDlg != nil {
 			return m, m.errorDialogKey(msg)
 		}
 		if m.deleteNoteDlg != nil {
 			return m, m.deleteNoteKey(msg)
+		}
+		if m.aboutDlg != nil {
+			return m, m.aboutDialogKey(msg)
 		}
 		if m.help != nil {
 			return m, m.helpKey(msg)
@@ -2727,6 +2800,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	case tea.MouseClickMsg:
 		// Modal/overlay claiming (R4/R7): one decision at
 		// the owner-stack top.
+		if m.aboutDlg != nil {
+			if msg.Button == tea.MouseLeft {
+				return m, m.aboutDialogClick(msg.X, msg.Y)
+			}
+			return m, nil
+		}
 		if m.help != nil {
 			return m, nil
 		}
@@ -2843,9 +2922,13 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 		}
 		if m.owner().modal() || m.help != nil {
 			// Claimed; dialog-field drag handled by the
-			// dialog slice via fieldDragMotion.
+			// dialog slice via fieldDragMotion. No-button
+			// motion records dialog hover (v2.16.5).
 			if cmd, ok := m.fieldDragMotion(msg); ok {
 				return m, cmd
+			}
+			if msg.Button == tea.MouseNone {
+				m.modalHoverAt(msg.X, msg.Y)
 			}
 			return m, nil
 		}
@@ -2880,33 +2963,47 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 			if m.sourceView {
 				return m, nil // no panel or bar to hover (B19)
 			}
-			// No-button motion is hover (design B1, v1.9.2):
-			// it marks the table-of-contents entry under the
-			// pointer and does nothing else — no scroll, no
-			// selection pruning. Over the breadcrumb bar
-			// there is no panel entry to mark.
-			if m.breadcrumbVisible() && msg.Y == 0 {
+			// No-button motion is hover (v2.16.5 ruling
+			// 7): it bolds the element under the pointer
+			// and moves neither focus nor selection.
+			if msg.Y == 0 {
 				m.tocHover = -1
-				m.crumbHoverAt(msg.X)
+				m.tabHoverPlus = 0
+				m.handleHover = false
+				m.linkHoverPlus = 0
+				m.notesHoverAt(msg.X, msg.Y)
+				m.navButtonHoverAt(msg.X)
+				if m.breadcrumbVisible() {
+					m.crumbHoverAt(msg.X)
+				} else {
+					m.crumbHover = -1
+				}
 				return m, nil
 			}
+			m.navButtonHover = navFocusBody
 			m.crumbHover = -1
-			m.tocHoverAt(msg.X, msg.Y-m.breadcrumbHeight())
+			m.tocHoverAt(msg.X,
+				msg.Y-m.navButtonsRowHeight()-m.breadcrumbHeight())
+			overNotes := m.notesHoverAt(msg.X, msg.Y)
 			if m.annMouseHover(msg.X, msg.Y) {
+				m.linkHoverPlus = 0
 				return m, nil
 			}
 			m.hoverNote = -1
 			m.ann.hoverIDs = nil
 			m.ann.hoverIdx = -1
-			if idx := m.linkAt(msg.X, msg.Y-m.topChromeHeight()); idx >= 0 {
-				if m.links[idx].kind == kindNote {
-					m.hoverNote = m.links[idx].noteIdx
-				}
-				if m.links[idx].kind == kindAnnotation {
-					// Enabled layers always activate
-					// on hover (design B29).
-					m.ann.hoverIDs = m.links[idx].annIDs
-					m.ann.hoverIdx = idx
+			m.linkHoverPlus = 0
+			if !overNotes && m.tocHover < 0 &&
+				m.tabHoverPlus == 0 && !m.handleHover {
+				if idx := m.linkAt(msg.X, msg.Y-m.topChromeHeight()); idx >= 0 {
+					m.linkHoverPlus = idx + 1
+					if m.links[idx].kind == kindNote {
+						m.hoverNote = m.links[idx].noteIdx
+					}
+					if m.links[idx].kind == kindAnnotation {
+						m.ann.hoverIDs = m.links[idx].annIDs
+						m.ann.hoverIdx = idx
+					}
 				}
 			}
 			return m, nil
@@ -2952,7 +3049,7 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 	// shift modifier on the wheel message (Mouse.Mod).
 	case tea.MouseWheelMsg:
 		if m.owner().modal() || m.owner().overlay() {
-			if m.help != nil {
+			if m.help != nil && m.aboutDlg == nil {
 				switch msg.Button {
 				case tea.MouseWheelDown:
 					m.help.scroll += 3
@@ -3127,6 +3224,12 @@ func (m pagerModel) update(msg tea.Msg) (pagerModel, tea.Cmd) {
 }
 
 func (m pagerModel) View() string {
+	if o := m.owner(); o.modal() || o.overlay() && o != ownerTooltip {
+		// No stale hover paints behind a modal/overlay
+		// (v2.16.5 audit); dialog hover is the top
+		// layer's own.
+		m.clearBackgroundHover()
+	}
 	var b strings.Builder
 	// The BACK/FORWARD row (v2.10.0) is the frame's first
 	// row: the pair at the top-left edge, above the
@@ -3180,7 +3283,7 @@ func (m pagerModel) View() string {
 	m.statusBarView(&b)
 
 	content := b.String()
-	content = m.paintNotesPanel(m.paintSitePanelEdit(m.paintAnnotations(m.paintNoteOverlays(m.paintTextSelection(m.paintRefHighlight(m.paintSelection(content)))))))
+	content = m.paintNotesPanel(m.paintSitePanelEdit(m.paintAnnotations(m.paintNoteOverlays(m.paintTextSelection(m.paintRefHighlight(m.paintSelection(m.paintLinkHover(content))))))))
 	if m.overlayImage >= 0 &&
 		m.overlayImage < len(m.canonImages) {
 		// Image frame overlaying the text (v2.8.3; zoom
@@ -3192,6 +3295,10 @@ func (m pagerModel) View() string {
 	if m.help != nil {
 		content = overlayModal(content, m.common.width,
 			m.common.height, m.helpBox())
+	}
+	if m.aboutDlg != nil {
+		content = overlayModal(content, m.common.width,
+			m.common.height, m.aboutModal())
 	}
 	if m.deleteNoteDlg != nil {
 		content = overlayModal(content, m.common.width,
@@ -3401,7 +3508,7 @@ func (m *pagerModel) statusHintParts(owner ownerKind) (string, string, string) {
 		}
 	case ownerSearchInput:
 		context = "Enter confirm"
-	case ownerPageInfo, ownerError:
+	case ownerPageInfo, ownerError, ownerAbout:
 		context = "Enter OK"
 	case ownerExit, ownerReattach, ownerConflict,
 		ownerDeleteNote:
@@ -3414,7 +3521,7 @@ func (m *pagerModel) statusHintParts(owner ownerKind) (string, string, string) {
 		ownerBreadcrumbs, ownerDocnoteTitle, ownerTooltip:
 		globals = "q quit · o open · i info"
 	case ownerHelp:
-		globals = "q quit"
+		globals = "q quit · i about"
 	case ownerImage:
 		globals = "q quit · i info"
 	}
@@ -3760,8 +3867,11 @@ func glamourRender(m pagerModel, markdown string) (linkBuild, error) {
 	var subst []srcRange
 	markdown, subst = m.substituteMermaidDiagrams(markdown)
 	// The notes panel (design B38) takes the right margin
-	// first, then the column shrinks: the render area is
-	// the viewport less the panel's reserved width.
+	// first; the column may shift left into empty margin
+	// but never under the navbar and never narrower
+	// (v2.16.5): the render area is the viewport less the
+	// panel's reserved width, capped beside the column,
+	// and any excess panel width overlaps the text.
 	area := m.bodyAreaWidth()
 	width := max(0, min(int(m.common.cfg.GlamourMaxWidth), area)) //nolint:gosec
 	if !isCode {

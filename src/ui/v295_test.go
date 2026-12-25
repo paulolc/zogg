@@ -30,24 +30,25 @@ func TestCodeBackgroundBottomCorner(t *testing.T) {
 // white, bold only while the navbar owns input.
 func TestShowingTabTitleEmphasisFollowsFocus(t *testing.T) {
 	m := renderTocPager(t, "# Title\n\n## Alpha\n\nText.\n", 200, 40)
+	// Grammar (v2.16.5): showing tab fully underlined
+	// focused or not; other plain, shortcut underlined.
 	m.navTab = navTabExplore
 	m.navFocus = navFocusExplore
 	if row := m.navTabBoxRow(1, 40); !strings.Contains(row,
-		"\x1b[1;38;2;255;255;255m\x1b[4mE\x1b[24mXPLORE") {
-		t.Errorf("focused EXPLORE label not bold white: %q", row)
+		gramUnderOn+"EXPLORE"+gramUnderOff) ||
+		!strings.Contains(row, "\x1b[4mT\x1b[24mOC") {
+		t.Errorf("showing EXPLORE label wrong: %q", row)
 	}
 	m.navTab = navTabContents
 	m.navFocus = navFocusContents
 	if row := m.navTabBoxRow(1, 40); !strings.Contains(row,
-		"\x1b[1;38;2;255;255;255m\x1b[4mT\x1b[24mOC") {
-		t.Errorf("focused TOC label not bold white: %q", row)
+		gramUnderOn+"TOC"+gramUnderOff) ||
+		!strings.Contains(row, "\x1b[4mE\x1b[24mXPLORE") {
+		t.Errorf("showing TOC label wrong: %q", row)
 	}
-	// Showing but body focused: white, not bold.
 	m.navFocus = navFocusBody
 	row := m.navTabBoxRow(1, 40)
-	if !strings.Contains(row,
-		"\x1b[38;2;255;255;255m\x1b[4mT\x1b[24mOC") ||
-		strings.Contains(row, "\x1b[1;38;2;255;255;255m") {
+	if !strings.Contains(row, gramUnderOn+"TOC"+gramUnderOff) {
 		t.Errorf("unfocused showing TOC label wrong: %q", row)
 	}
 }

@@ -392,7 +392,8 @@ func (m *pagerModel) selectExploreContext(section string) {
 		if row.kind == exploreSection && row.section == section {
 			// Land on the first content row when there is one.
 			if i+1 < len(m.explore.rows) &&
-				m.explore.rows[i+1].kind != exploreSection {
+				m.explore.rows[i+1].kind != exploreSection &&
+				m.exploreWalkable(i+1) {
 				m.tocSel = i + 1
 			} else {
 				m.tocSel = i

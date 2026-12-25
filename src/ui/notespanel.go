@@ -163,6 +163,9 @@ type notesPanel struct {
 	// standing on the frame title as one unit (v2.13.3).
 	infoExpanded bool
 	infoSelected bool
+	// titleRemembered: the walk last stood on the title
+	// and focus is elsewhere (v2.16.5 remembered mark).
+	titleRemembered bool
 	// atomGoalCol is the cell column the cursor carried
 	// into a selected reference atom, restored when Down
 	// exits it to the next line (v2.13.3).
@@ -261,24 +264,60 @@ func (m pagerModel) notesPanelWidth() int {
 	return max(w, 10)
 }
 
-// notesOverlay reports whether the open panel overlays
-// the text instead of reflowing it: the terminal is too
-// narrow to leave a usable body beside it.
+// notesReservedCap is the most width the open panel may
+// take from the document's render area (v2.16.5): the
+// space right of the text column once the column has
+// shifted left as far as genuinely empty margin allows —
+// never past the open navbar's right edge, and never
+// narrower than its configured width. Panel width beyond
+// the cap overlaps the text instead of pushing or
+// reflowing it.
+func (m pagerModel) notesReservedCap() int {
+	term := m.viewport.Width()
+	if term <= 0 && m.common != nil {
+		term = m.common.width
+	}
+	if term <= 0 || m.common == nil {
+		return 0
+	}
+	cfgW := int(m.common.cfg.GlamourMaxWidth) //nolint:gosec
+	if cfgW <= 0 {
+		cfgW = 80
+	}
+	width := max(1, min(cfgW, term-textGutter))
+	centred := centredIndent(term, min(cfgW, term),
+		int(m.common.cfg.MaxIndent)) //nolint:gosec
+	floor := 0
+	if m.navbarOpenForGeometry(centred) {
+		box := m.navbarBoxWidth(centred)
+		gap := 1
+		if box >= centred {
+			gap = 0 // overlay: separation is text past the box
+		}
+		floor = min(centred, box+gap)
+	}
+	return max(term-(floor+textGutter+width), 0)
+}
+
+// notesOverlay reports whether the open panel overlaps
+// the text: its width exceeds the reserved cap, so the
+// excess paints over the text's right edge (v2.16.5).
 func (m pagerModel) notesOverlay() bool {
 	if !m.notes.sidebar.open || m.common == nil {
 		return false
 	}
-	return m.common.width-m.notesPanelWidth() < notesMinBodyWidth
+	return m.notesPanelWidth() > m.notesReservedWidth()
 }
 
 // notesReservedWidth is the width the open panel takes
-// from the document's render area: its full width, or
-// nothing when collapsed or overlaying.
+// from the document's render area: its width capped at
+// the space beside the text column (v2.16.5), or nothing
+// when collapsed.
 func (m pagerModel) notesReservedWidth() int {
-	if !m.notes.sidebar.open || m.notesOverlay() {
+	if !m.notes.sidebar.open {
 		return 0
 	}
-	return m.notesPanelWidth()
+	return min(m.notesPanelWidth(), m.notesReservedCap())
 }
 
 // bodyAreaWidth is the width available to the document
@@ -495,6 +534,7 @@ func (m *pagerModel) focusDocnoteTitle() tea.Cmd {
 		np.editor.Blur()
 	}
 	m.navFocus = navFocusDocnoteTitle
+	np.titleRemembered = false
 	m.saveSession()
 	if !wasOpen && m.notesReservedWidth() > 0 {
 		return m.rerenderForNotes()
@@ -913,7 +953,11 @@ func (m pagerModel) paintNotesPanel(content string) string {
 		for r := 0; r < h && y0+r < len(lines); r++ {
 			row := "\x1b[0m  │\x1b[0m"
 			if r == h/2 {
-				row = "\x1b[0m " + tocHandleStyleOn + "<" + tocStyleOff + "│\x1b[0m"
+				if m.notesStripHover {
+					row = "\x1b[0m " + gramBoldOn + "<" + gramBoldOff + "│\x1b[0m"
+				} else {
+					row = "\x1b[0m <│\x1b[0m"
+				}
 			}
 			lines[y0+r] = replaceCells(lines[y0+r], x, x+notesStripWidth, row)
 		}
@@ -965,8 +1009,11 @@ func (np *notesPanel) renderEditorLines(m *pagerModel) []string {
 			// resting underline when the stylesheet
 			// allows it. A broken reference keeps its
 			// struck-through presentation instead.
-			if m.resolveDocRef(a.ref).broken != "" {
-				text = "\x1b[9m" + text + "\x1b[29m"
+			broken := m.resolveDocRef(a.ref).broken != ""
+			if broken {
+				// Enabled-with-report (ruling 6):
+				// strikethrough+faint.
+				text = gramReportOn + text + "\x1b[22;29m"
 			} else {
 				on, off := m.linkStyleOn, m.linkStyleOff
 				if m.linkUnderline && !m.linkStyleUnderline {
@@ -975,10 +1022,18 @@ func (np *notesPanel) renderEditorLines(m *pagerModel) []string {
 				}
 				text = on + text + off
 			}
-			rev := np.sidebar.focused && hasAtom && selectedAtom.start == a.start ||
-				(selStart >= 0 && a.start >= selStart && a.end <= selEnd)
-			if rev {
+			// Walk-selected atom bold inverse; an atom
+			// inside a text selection plain inverse
+			// (content mark); hover bold.
+			switch {
+			case np.sidebar.focused && hasAtom &&
+				selectedAtom.start == a.start &&
+				!(selStart >= 0 && a.start >= selStart && a.end <= selEnd):
+				text = gramWalkOn + text + gramWalkOff
+			case selStart >= 0 && a.start >= selStart && a.end <= selEnd:
 				text = revVideoOn + text + revVideoOff
+			case m.atomHoverPlus-1 == a.start:
+				text = gramBoldOn + text + gramBoldOff
 			}
 			out = append(out, text)
 			continue
@@ -1073,16 +1128,37 @@ func frameTitleWidth(s string) int {
 // border. The left border is the drag handle.
 func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 	inner := max(w-2, 0)
+	border := "│"
+	if m.notesStripHover && r > 0 && r < h-1 {
+		border = gramBoldOn + "│" + gramBoldOff
+	}
 	switch {
 	case r == 0:
 		title := m.docnoteFrameTitle(inner)
 		dashes := max(inner-frameTitleWidth(title), 0)
-		if (m.notes.infoSelected && m.notes.sidebar.focused) ||
-			m.navFocus == navFocusDocnoteTitle {
-			// The frame title is the selected unit
-			// (v2.13.3): reverse video over the arrow
-			// and title, Enter/Space toggles.
-			title = revVideoOn + title + revVideoOff
+		// Title grammar (v2.16.5 ruling 2): walk bold
+		// inverse; editor focused shows the
+		// differentiated background on the title only
+		// (the editor area itself stays panel
+		// background); hover bold; remembered
+		// underlined.
+		walk := (m.notes.infoSelected && m.notes.sidebar.focused) ||
+			m.navFocus == navFocusDocnoteTitle
+		switch {
+		case walk:
+			title = gramWalkOn + title + gramWalkOff
+		case m.notes.sidebar.focused:
+			on := m.inputBgOn()
+			if m.docnoteTitleHover {
+				on += gramBoldOn
+			}
+			title = on + title + inputBgOff
+		default:
+			title = gramWrap(title, gramState{
+				hover: m.docnoteTitleHover,
+				current: m.notes.titleRemembered ||
+					m.notes.infoSelected,
+			})
 		}
 		return "\x1b[0m╭" + title + strings.Repeat("─", dashes) + "╮\x1b[0m"
 	case r == h-1:
@@ -1090,12 +1166,11 @@ func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 	case r == h-2:
 		head := m.notesStatusText()
 		head = cellSlice(head, 0, max(inner-2, 0))
-		pad := max(inner-2-runewidth.StringWidth(head), 0)
-		if m.notes.sidebar.focused {
-			return "\x1b[0m│" + revVideoOn + " " + head +
-				strings.Repeat(" ", pad) + " " + revVideoOff + "│\x1b[0m"
-		}
-		return "\x1b[0m│ " + head + strings.Repeat(" ", pad) + " │\x1b[0m"
+		pad := max(inner-2-plainWidth(head), 0)
+		// No inverse focus indicator here: the title
+		// carries it (ruling 2).
+		return "\x1b[0m" + border + " " + head + "\x1b[0m" +
+			strings.Repeat(" ", pad) + " │\x1b[0m"
 	default:
 		text := ""
 		if idx := r - 1; idx >= 0 && idx < len(editorLines) {
@@ -1106,10 +1181,10 @@ func (m pagerModel) notesPanelRow(r, h, w int, editorLines []string) string {
 			// line at the pan offset, … marking the cut.
 			plain := buildPlainMap(text).plain
 			window := panelPanSlice(plain, m.notesPan, max(inner-2, 0))
-			return "\x1b[0m│ " + window + " │\x1b[0m"
+			return "\x1b[0m" + border + " " + window + " │\x1b[0m"
 		}
 		pad := max(inner-2-plainWidth(text), 0)
-		return "\x1b[0m│ " + text + "\x1b[0m" +
+		return "\x1b[0m" + border + " " + text + "\x1b[0m" +
 			strings.Repeat(" ", pad) + " │\x1b[0m"
 	}
 }
@@ -1127,17 +1202,8 @@ func (m pagerModel) notesStatusText() string {
 			notesPromptGoto:        "Go to line: ",
 			notesPromptVimSearch:   "/",
 		}[np.promptKind]
-		runes := []rune(np.promptInput)
-		cur := clampOffset(np.promptCursor, len(runes))
-		if np.promptFE.sel {
-			a, b := np.promptFE.selRange(cur)
-			a = clampOffset(a, len(runes))
-			b = clampOffset(b, len(runes))
-			return label + string(runes[:a]) + revVideoOn +
-				string(runes[a:b]) + revVideoOff +
-				string(runes[b:]) + "▌"
-		}
-		return label + string(runes[:cur]) + "▌" + string(runes[cur:])
+		return gramBoldOn + label + gramBoldOff +
+			m.promptField(&np.promptFE, np.promptInput, np.promptCursor)
 	}
 	if np.editorMsg != "" {
 		return np.editorMsg
@@ -1502,8 +1568,9 @@ func (m pagerModel) reattachModal() []string {
 		modalRow("Reattach it to this document? The note and"),
 		modalRow("its snapshots move; nothing is merged."),
 	}
-	return modalBox(inner, "Reattach note?", body,
-		[2]dialogButton{{"REATTACH"}, {"DECLINE"}}, m.notes.reattachFocus)
+	return modalBoxButtonsState(inner, "Reattach note?", body,
+		[]dialogButton{{label: "REATTACH"}, {label: "DECLINE"}},
+		m.buttonState(m.notes.reattachFocus, -1))
 }
 
 // reattachKey handles keys while the reattach offer
@@ -1562,4 +1629,52 @@ func (m *pagerModel) reattachClick(x, y int) tea.Cmd {
 		return m.resolveReattach(i == 0)
 	}
 	return nil
+}
+
+// notesHoverAt records docnote hover (v2.16.5 ruling 7):
+// title, collapsed strip, open panel's border handle,
+// and reference atoms. Reports whether the pointer is
+// over the panel/strip at all.
+func (m *pagerModel) notesHoverAt(x, y int) bool {
+	m.docnoteTitleHover = false
+	m.notesStripHover = false
+	m.atomHoverPlus = 0
+	if m.sourceView || m.common == nil {
+		return false
+	}
+	y0 := m.navButtonsRowHeight() + m.breadcrumbHeight()
+	h := m.notesPanelHeight()
+	if y < y0 || y >= y0+h {
+		return false
+	}
+	if !m.notes.sidebar.open {
+		if x >= m.common.width-notesStripWidth {
+			if y-y0 == h/2 {
+				m.notesStripHover = true
+			}
+			return true
+		}
+		return false
+	}
+	x0, _, w, _ := m.notesPanelRect()
+	if x < x0 || x >= x0+w {
+		return false
+	}
+	switch {
+	case y == y0:
+		m.docnoteTitleHover = true
+	case x == x0:
+		m.notesStripHover = true // border drag handle
+	default:
+		inner := max(m.notesPanelWidth()-4, 1)
+		rows := m.editorRows(inner)
+		vi := m.notes.scroll + (y - y0 - 1)
+		if vi >= 0 && vi < len(rows) && rows[vi].atomIdx >= 0 {
+			atoms := editorAtoms(m.notes.editor.Value())
+			if rows[vi].atomIdx < len(atoms) {
+				m.atomHoverPlus = atoms[rows[vi].atomIdx].start + 1
+			}
+		}
+	}
+	return true
 }

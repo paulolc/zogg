@@ -255,7 +255,9 @@ func TestTextGutter2151(t *testing.T) {
 	// Breadcrumb chain aligns with the text column.
 	m.viewport.SetYOffset(m.toc[1].line + 2)
 	bar := plainOf(strings.Split(m.View(), "\n")[0])
-	want := m.textColumnLeft() + m.toc[1].indent
+	// Chain shifts right past both fixed buttons
+	// (v2.16.5): at least cell 24.
+	want := max(m.textColumnLeft()+m.toc[1].indent, 24)
 	if got := strings.Index(bar, "Alpha"); got != want {
 		t.Errorf("breadcrumb chain at %d, want %d: %q", got, want, bar)
 	}

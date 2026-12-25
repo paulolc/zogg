@@ -365,8 +365,8 @@ func TestAnnTooltipMinimal2151(t *testing.T) {
 	}
 	// Segment highlighted reverse+underlined.
 	view := m.View()
-	if !strings.Contains(view, revVideoOn+"\x1b[4m"+"Narada") {
-		t.Error("active segment not reverse+underlined")
+	if !strings.Contains(view, gramWalkOn+"\x1b[4m"+"Narada") {
+		t.Error("active segment not bold-inverse+underlined")
 	}
 }
 
@@ -572,7 +572,7 @@ func TestAnnLinksToggle2151(t *testing.T) {
 	}
 	m.annSyncTip()
 	if view := m.View(); !strings.Contains(view,
-		revVideoOn+"\x1b[4m"+"Narada") {
+		gramWalkOn+"\x1b[4m"+"Narada") {
 		t.Error("hidden link not highlighted on walk")
 	}
 	if _, ok := m.annTooltip(); !ok {

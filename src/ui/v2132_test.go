@@ -301,7 +301,7 @@ func TestReferenceHyperlinkFormat2132(t *testing.T) {
 	atoms := editorAtoms(m.notes.editor.Value())
 	m.notes.cursor = atoms[0].start
 	joined = strings.Join(m.notes.renderEditorLines(&m), "\n")
-	if !strings.Contains(joined, revVideoOn) ||
+	if !strings.Contains(joined, gramWalkOn) ||
 		!strings.Contains(joined, "\x1b[4m") {
 		t.Errorf("selected atom not distinct:\n%q", joined)
 	}
@@ -312,7 +312,7 @@ func TestReferenceHyperlinkFormat2132(t *testing.T) {
 	m.notes.setEditorValue("above\n"+broken.raw+"\nbelow", 0)
 	m.notes.cursor = 0
 	joined = strings.Join(m.notes.renderEditorLines(&m), "\n")
-	if !strings.Contains(joined, "\x1b[9m") ||
+	if !strings.Contains(joined, gramReportOn) ||
 		strings.Contains(joined, "\x1b[4m") {
 		t.Errorf("broken atom format wrong:\n%q", joined)
 	}

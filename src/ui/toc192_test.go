@@ -221,7 +221,7 @@ func TestToc192GapColumn(t *testing.T) {
 	// Margin mode: the box is the margin minus the gap, and
 	// the gap cell between the box and the text is blank.
 	m := renderTocPager(t, tocBody, 300, 24)
-	row := []rune(plainOf(strings.Split(m.View(), "\n")[3]))
+	row := []rune(plainOf(strings.Split(m.View(), "\n")[4]))
 	if row[48] != '│' {
 		t.Errorf("entry row cell 48 = %q, want the box's right border", row[48])
 	}
@@ -237,7 +237,7 @@ func TestToc192GapColumn(t *testing.T) {
 	if got := n.tocOcclusion(); got != 4 {
 		t.Errorf("strip occlusion = %d, want 4 (footprint 3 + gap 1)", got)
 	}
-	top := []rune(plainOf(strings.Split(n.View(), "\n")[0]))
+	top := []rune(plainOf(strings.Split(n.View(), "\n")[1]))
 	if string(top[:3]) != "│  " || top[3] != ' ' {
 		t.Errorf("strip top row = %q, want the line then a blank gap cell", string(top[:6]))
 	}
@@ -361,7 +361,7 @@ func TestToc192HandlePaintedAndClickCollapses(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
 	h := m.viewport.Height()
 	pw := m.tocPanelWidth()
-	row := []rune(plainOf(strings.Split(m.View(), "\n")[h/2]))
+	row := []rune(plainOf(strings.Split(m.View(), "\n")[h/2+1]))
 	// v1.9.3: the handle sits one cell inside the box, in the
 	// right padding column; the border cell is an unbroken │.
 	if row[pw-1] != '│' {
@@ -370,14 +370,14 @@ func TestToc192HandlePaintedAndClickCollapses(t *testing.T) {
 	if row[pw-2] != '<' {
 		t.Fatalf("middle row cell %d = %q, want the `<` handle inside the box", pw-2, row[pw-2])
 	}
-	line := strings.Split(m.View(), "\n")[h/2]
-	if !strings.Contains(line, tocHandleStyleOn+"<") {
-		t.Errorf("the handle does not carry the (ununderlined) handle style: %q", line)
+	line := strings.Split(m.View(), "\n")[h/2+1]
+	if strings.Contains(line, gramBoldOn+"<") {
+		t.Errorf("the handle is bold at rest (v2.16.5): %q", line)
 	}
 	if strings.Contains(line, tocCurrentStyleOn+"<") {
 		t.Errorf("the handle is underlined; v1.9.3 removed the underline: %q", line)
 	}
-	m = clickAt(m, pw-2, h/2)
+	m = clickAt(m, pw-2, h/2+1)
 	if m.tocOpen() {
 		t.Error("clicking the `<` handle did not collapse the panel")
 	}
@@ -391,7 +391,7 @@ func TestToc192HandleRestoresEntrySelection(t *testing.T) {
 	if m.tocSel < 0 {
 		t.Fatal("the walk did not enter the panel")
 	}
-	m = clickAt(m, m.tocPanelWidth()-2, m.viewport.Height()/2)
+	m = clickAt(m, m.tocPanelWidth()-2, m.viewport.Height()/2+1)
 	if m.tocOpen() {
 		t.Fatal("the handle click did not collapse the panel")
 	}
@@ -461,17 +461,16 @@ func TestToc192HoverBolds(t *testing.T) {
 		m, _ = m.update(tea.MouseMotionMsg{X: x, Y: y, Button: tea.MouseNone})
 		return m
 	}
-	// Entry row 2 on screen row 5 (Beta, below the current
-	// section): a plain entry gaining the hover bold (v2.1.0;
-	// a double underline in v1.9.2).
-	m = hover(m, 5, 5)
+	// Entry row 2 on screen row 6 (Beta, below the current
+	// section): a plain entry gaining the hover bold.
+	m = hover(m, 5, 6)
 	if m.tocHover != 2 {
 		t.Fatalf("tocHover = %d, want entry 2", m.tocHover)
 	}
-	if line := strings.Split(m.View(), "\n")[5]; !strings.Contains(line, tocHoverStyleOn) {
+	if line := strings.Split(m.View(), "\n")[6]; !strings.Contains(line, tocHoverStyleOn) {
 		t.Errorf("the hovered entry's row lacks the hover bold: %q", line)
 	}
-	if line := strings.Split(m.View(), "\n")[5]; strings.Contains(line, "\x1b[4:2m") {
+	if line := strings.Split(m.View(), "\n")[6]; strings.Contains(line, "\x1b[4:2m") {
 		t.Errorf("the hovered entry's row still double-underlines: %q", line)
 	}
 	if m.tocSel != -1 || m.selIdx != -1 {
@@ -488,7 +487,7 @@ func TestToc192HoverBolds(t *testing.T) {
 	if cur <= 0 {
 		t.Fatalf("fixture: current section = %d after scrolling, want a later section", cur)
 	}
-	row := cur - s.tocOffset + 3
+	row := cur - s.tocOffset + 4
 	s = hover(s, 5, row)
 	if s.tocHover != cur {
 		t.Fatalf("tocHover = %d, want the current entry %d", s.tocHover, cur)

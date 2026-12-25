@@ -90,7 +90,7 @@ type openDialogState struct {
 }
 
 // openButtons are the dialog's buttons (v2.4.5).
-var openButtons = [2]dialogButton{{"OPEN"}, {"CANCEL"}}
+var openButtons = [2]dialogButton{{label: "OPEN"}, {label: "CANCEL"}}
 
 // focusButtons moves focus from the input to the buttons,
 // blurring the input so its cursor leaves. Any dropdown
@@ -832,7 +832,7 @@ func (m model) openDialogModal() []string {
 			st.baseValue(), m.common.openHistory)
 	}
 	inner := modalInnerWidth(m.common.width, 56, title)
-	body := inputPillRowsFE(&st.input, &st.fe, inner, !st.buttonsFocused)
+	body := m.pager.pillRows(&st.input, &st.fe, inner, !st.buttonsFocused, "field:0")
 	if st.err != "" {
 		body = append(body, modalRow("⚠ "+fitModalText(st.err, max(inner-2, 1))))
 	}
@@ -843,20 +843,28 @@ func (m model) openDialogModal() []string {
 				continue
 			}
 			text := fitModalText(sugg[i], max(inner-2, 1))
-			if i == st.sel && !st.buttonsFocused {
-				pad := inner - 2 - runewidth.StringWidth(text)
-				body = append(body, modalRow(revVideoOn+"› "+text+
-					strings.Repeat(" ", max(pad, 0))+revVideoOff))
-			} else {
-				body = append(body, modalRow("  "+text))
+			mark := "  "
+			if i == st.sel {
+				mark = "› "
 			}
+			row := mark + text
+			if i == st.sel && !st.buttonsFocused {
+				row += strings.Repeat(" ",
+					max(inner-2-runewidth.StringWidth(text), 0))
+			}
+			body = append(body, modalRow(gramWrap(row, gramState{
+				walk:    i == st.sel && !st.buttonsFocused,
+				current: i == st.sel && st.buttonsFocused,
+				hover:   m.pager.dlgOptHover == suggHoverKey(i),
+			})))
 		}
 	}
-	focused := st.button
+	walk, def := st.button, -1
 	if !st.buttonsFocused {
-		focused = 0 // OPEN is the Enter default
+		walk, def = -1, 0 // OPEN is the Enter default
 	}
-	return modalBox(inner, title, body, openButtons, focused)
+	return modalBoxButtonsState(inner, title, body,
+		openButtons[:], m.pager.buttonState(walk, def))
 }
 
 // openDialogClick handles a mouse click while the dialog

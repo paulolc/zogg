@@ -8,6 +8,34 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.16.5 — 2026-12-25
+
+- Robustness III item 2: the docnote never pushes the main
+  text under the navbar; excess panel width overlaps the
+  text instead of reflowing it.
+- Robustness III item 4: the help window is fixed size and
+  position across pages; `i` on help opens an About dialog
+  and returns to the same page and scroll.
+- Robustness III item 3: one element grammar everywhere —
+  disabled dimmed and inert, resting plain, mouse-over
+  bold, walk/keyboard focus bold inverse (exactly one),
+  selected/current/remembered underlined; shortcut letters
+  keep their single underline, dropped when disabled.
+  BACK/FORWARD always visible at fixed positions in the
+  rendered view (dimmed, unclickable, walk-skipped with no
+  stop), absent in source view. Fields rest on a
+  differentiated input background with an inverse cursor
+  cell and no whole-field inverse; the docnote editor keeps
+  the panel background with the focus mark on its title.
+  Report-style rows (broken references, unsupported or
+  disabled-layer EXPLORE rows, shell external links, POST
+  site search) stay walkable/clickable, strikethrough and
+  faint; info rows are truly inert. Hover-bold tracking
+  added for body links, tabs, handles, section headers,
+  docnote title, tooltip layer list and dialog
+  buttons/options/suggestions; no stale hover behind
+  modals.
+
 ## v2.16.4 — 2026-12-23
 
 - Robustness III patch (approved Dec 23, 2026): a panel

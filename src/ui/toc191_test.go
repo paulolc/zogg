@@ -114,10 +114,10 @@ func TestToc191EntryLandsOnCurrentSection(t *testing.T) {
 	}
 	// The entered entry's row shows the selection style, and
 	// the current-section style is covered by it.
-	row := m.tocSel - m.tocOffset + 3 // border, title, empty row (v2.4.6)
+	row := m.tocSel - m.tocOffset + 4 // buttons/breadcrumb row + tab rows
 	line := strings.Split(m.View(), "\n")[row]
-	if !strings.Contains(line, "\x1b[7m") {
-		t.Errorf("entered row lacks the reverse-video selection: %q", line)
+	if !strings.Contains(line, gramWalkOn) {
+		t.Errorf("entered row lacks the bold-inverse selection: %q", line)
 	}
 	if strings.Contains(line, "\x1b[38;5;255m") {
 		t.Errorf("entered row shows the current-section style under the selection: %q", line)
@@ -133,8 +133,8 @@ func TestToc191EntryLandsOnCurrentSection(t *testing.T) {
 	if !strings.Contains(line, "\x1b[4m") {
 		t.Errorf("current row lacks the underline after the selection moved off: %q", line)
 	}
-	if strings.Contains(line, "\x1b[7m") {
-		t.Errorf("current row still reverse-video after the selection moved off: %q", line)
+	if strings.Contains(line, gramWalkOn) {
+		t.Errorf("current row still bold-inverse after the selection moved off: %q", line)
 	}
 }
 
@@ -278,20 +278,21 @@ func TestToc191OverlayBoxAndPadding(t *testing.T) {
 func TestToc191StripArrowStyledAsLink(t *testing.T) {
 	m := renderTocPager(t, tocBody, 100, 24)
 	h := m.viewport.Height()
-	line := strings.Split(m.View(), "\n")[h/2]
+	line := strings.Split(m.View(), "\n")[h/2+1]
 	if !strings.Contains(line, ">") {
 		t.Fatalf("strip middle row has no `>`: %q", line)
 	}
-	// The style contract: v1.9.3 removed the underline,
-	// v2.4.5 the forced white — the handle chars are bold in
-	// the default terminal colour, no fg colour SGR, NOT
-	// underlined. (Asserted on the strip row itself — the
-	// painted line's text half legitimately carries
-	// underlines of its own.)
+	// Grammar (v2.16.5): handle plain at rest, bold on
+	// hover, never underlined, no fg colour.
 	row := tocStripRow(h/2, h)
-	if !strings.Contains(row, "\x1b[1m") {
-		t.Errorf("strip `>` lacks bold: %q", row)
+	if strings.Contains(row, "\x1b[1m") {
+		t.Errorf("strip `>` bold at rest: %q", row)
 	}
+	m.handleHover = true
+	if row := m.tocStripRow(h/2, h); !strings.Contains(row, gramBoldOn+">") {
+		t.Errorf("strip `>` not bold on hover: %q", row)
+	}
+	row = tocStripRow(h/2, h)
 	if strings.Contains(row, "38;") {
 		t.Errorf("strip `>` carries a fg colour: %q", row)
 	}

@@ -22,7 +22,7 @@ import (
 
 func TestModalBoxGeometry(t *testing.T) {
 	box := modalBox(38, "EXIT", []modalRow{"Exit Zogg?"},
-		[2]dialogButton{{"EXIT"}, {"STAY"}}, 1)
+		[2]dialogButton{{label: "EXIT"}, {label: "STAY"}}, 1)
 	// Top border, blank, body, blank, three button rows,
 	// bottom border.
 	if len(box) != 8 {
@@ -64,16 +64,16 @@ func TestModalBoxGeometry(t *testing.T) {
 	if !strings.HasPrefix(plain[7], "╰") || !strings.HasSuffix(plain[7], "╯") {
 		t.Errorf("bottom border = %q, want rounded", plain[7])
 	}
-	// STAY (focused) is reverse video, EXIT is not; shortcut
-	// letters are underlined.
+	// STAY (walk) is bold inverse, EXIT is not; shortcut
+	// letters are underlined (v2.16.5 grammar).
 	labelRow := box[5]
 	stayAt := strings.Index(labelRow, "TAY")
-	revAt := strings.Index(labelRow, revVideoOn)
+	revAt := strings.Index(labelRow, gramWalkOn)
 	if revAt < 0 || revAt > stayAt {
-		t.Errorf("focused STAY not reverse video: %q", labelRow)
+		t.Errorf("focused STAY not bold inverse: %q", labelRow)
 	}
-	if strings.Count(labelRow, revVideoOn) != 1 {
-		t.Errorf("exactly one button reverse: %q", labelRow)
+	if strings.Contains(labelRow[:revAt], gramWalkOn) {
+		t.Errorf("EXIT also bold inverse: %q", labelRow)
 	}
 	for _, want := range []string{"\x1b[4mE\x1b[24mXIT", "\x1b[4mS\x1b[24mTAY"} {
 		if !strings.Contains(labelRow, want) {

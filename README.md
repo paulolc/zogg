@@ -81,8 +81,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   Shift+wheel / horizontal wheel pan it; wheel never steals
   keyboard focus. `/` is find in EXPLORE and search in the
   body. `?` opens contextual help for the current context
-  (Left/Right and PgUp/PgDn inside change help pages,
-  Up/Down scroll within the page); the status bar names
+  (Left/Right and PgUp/PgDn inside change help pages in
+  one fixed-size window, Up/Down scroll within the page,
+  `i` opens an About dialog); the status bar names
   the input owner, what Esc does next, the most important
   keys for the current state (a selection shows its copy
   keys), and the global q/o/i where they are true —
@@ -90,8 +91,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   `< BACK` / `FORWARD >` buttons on their own row at the
   top-left edge, above the navbar (not on the breadcrumb bar),
   one blank cell between them, FORWARD's text right-aligned
-  inside its button (equal size, dimmed unselected, reverse only when focused, `b`/`f`
-  keys, hidden with no stop behind them) — walk order BACK <->
+  inside its button (equal size, always visible in the rendered view,
+  dimmed and unselectable with no stop behind them,
+  bold inverse only when focused, `b`/`f` keys) — walk order BACK <->
   FORWARD <-> panel entries <-> document body, PgUp/PgDn page the
   navbar entries while walking it; Esc peels one layer —
   dialog cancel, overlay close, prompt cancel, editor to
@@ -114,7 +116,9 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   collapses it (collapsed state remembered; the panel expands
   by default up to the configured text width when that fits
   right of the text column, else to the text's right edge,
-  never narrower than half the text width — drag the border
+  never narrower than half the text width, excess width
+  overlapping the text rather than pushing it under the
+  navbar — drag the border
   to set a width of your own, respected always, and
   double-click the border to return to the default rule). One continuous note per document/URL,
   autosaved, stored centrally under `~/.local/share/zogg/docnotes/`

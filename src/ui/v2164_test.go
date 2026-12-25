@@ -155,21 +155,29 @@ func TestV2164BesidePanelsStayOpen(t *testing.T) {
 	}
 }
 
-// Non-overlap squeeze keeps v2.16.2 fitting: width 100,
-// docnote 58 reserved beside reflowed text (right edge 42
-// = panel left edge), remainder 38 < 40, so the docnote
-// shrinks to 56 instead of closing.
+// Non-overlap squeeze keeps v2.16.2 fitting: text width
+// 30 at terminal 100, navbar and docnote both beside the
+// column, remainder 32 < 40, so the navbar closes first
+// and the docnote stays at its width instead of closing.
+// (The pre-v2.16.5 form of this scenario relied on the
+// docnote reflowing the text narrower, which item 2 of
+// Robustness III superseded with overlap.)
 func TestV2164NonOverlapSqueezeStillFits(t *testing.T) {
 	m := overlap2164(t, 100)
-	openDocnote2164(&m, 58)
+	m.pager.common.cfg.GlamourMaxWidth = 30
+	openNavbar2164(&m)
+	openDocnote2164(&m, 33)
 	m.pager.focusBody()
+	if m.pager.tocOpen() {
+		t.Error("navbar still open, want v2.16.2 close-first")
+	}
 	if !m.pager.notes.sidebar.open {
-		t.Fatal("beside docnote closed, want v2.16.2 shrink")
+		t.Fatal("beside docnote closed, want it to stay")
 	}
-	if got := m.pager.notesPanelWidth(); got != 56 {
-		t.Errorf("docnote width = %d, want 56 (fit cap)", got)
+	if got := m.pager.notesPanelWidth(); got != 33 {
+		t.Errorf("docnote width = %d, want 33", got)
 	}
-	if m.pager.notes.sidebar.width != 58 {
+	if m.pager.notes.sidebar.width != 33 {
 		t.Errorf("remembered width overwritten: %d",
 			m.pager.notes.sidebar.width)
 	}

@@ -102,12 +102,12 @@ func TestWalkedTableCellLinkHighlighted(t *testing.T) {
 	found := false
 	for _, line := range strings.Split(view, "\n") {
 		if strings.Contains(line, "performance-management") &&
-			strings.Contains(line, "\x1b[7m") {
+			strings.Contains(line, gramWalkOn) {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("selected table link not reverse-video:\n%q", view)
+		t.Errorf("selected table link not bold-inverse:\n%q", view)
 	}
 }
 

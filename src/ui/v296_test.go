@@ -14,31 +14,28 @@ func TestNavTabDimAndKeyUnderline(t *testing.T) {
 	m.navTab = navTabExplore
 	m.navFocus = navFocusExplore
 	row := m.navTabBoxRow(1, 40)
-	// Showing+focused EXPLORE: white bold, E underlined (R13).
-	if !strings.Contains(row,
-		"\x1b[1;38;2;255;255;255m\x1b[4mE\x1b[24mXPLORE") {
+	// Grammar (v2.16.5): showing fully underlined,
+	// other plain with shortcut underlined, never dim.
+	if !strings.Contains(row, gramUnderOn+"EXPLORE"+gramUnderOff) {
 		t.Errorf("selected EXPLORE styling: %q", row)
 	}
-	// Unselected TOC: dim, T underlined.
-	if !strings.Contains(row, "\x1b[2m\x1b[4mT\x1b[24mOC") {
-		t.Errorf("unselected TOC not dim/underlined: %q", row)
+	if !strings.Contains(row, "\x1b[4mT\x1b[24mOC") ||
+		strings.Contains(row, "\x1b[2m") {
+		t.Errorf("unselected TOC not plain/shortcut: %q", row)
 	}
 	m.navTab = navTabContents
 	m.navFocus = navFocusContents
 	row = m.navTabBoxRow(1, 40)
-	if !strings.Contains(row, "\x1b[2m\x1b[4mE\x1b[24mXPLORE") {
-		t.Errorf("unselected EXPLORE not dim/underlined: %q", row)
+	if !strings.Contains(row, "\x1b[4mE\x1b[24mXPLORE") ||
+		strings.Contains(row, "\x1b[2m") {
+		t.Errorf("unselected EXPLORE not plain/shortcut: %q", row)
 	}
-	if !strings.Contains(row,
-		"\x1b[1;38;2;255;255;255m\x1b[4mT\x1b[24mOC") {
+	if !strings.Contains(row, gramUnderOn+"TOC"+gramUnderOff) {
 		t.Errorf("showing+focused TOC styling: %q", row)
 	}
-	// Showing but unfocused: white without bold.
 	m.navFocus = navFocusBody
 	row = m.navTabBoxRow(1, 40)
-	if !strings.Contains(row,
-		"\x1b[38;2;255;255;255m\x1b[4mT\x1b[24mOC") ||
-		strings.Contains(row, "\x1b[1;38;2;255;255;255m") {
+	if !strings.Contains(row, gramUnderOn+"TOC"+gramUnderOff) {
 		t.Errorf("showing unfocused TOC styling: %q", row)
 	}
 }
@@ -50,8 +47,8 @@ func TestCollapsedNavbarLineOnly(t *testing.T) {
 		}
 	}
 	mid := tocStripRow(12, 24)
-	if !strings.Contains(mid, "│"+tocHandleStyleOn+">") {
-		t.Errorf("strip middle = %q, want line plus `>`", mid)
+	if !strings.Contains(mid, "│> ") || strings.Contains(mid, gramBoldOn) {
+		t.Errorf("strip middle = %q, want line plus plain `>`", mid)
 	}
 	if strings.ContainsAny(mid, "┌┐└┘─") {
 		t.Errorf("strip middle still boxed: %q", mid)

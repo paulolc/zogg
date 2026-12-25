@@ -31,7 +31,7 @@ var (
 	// Version as provided by goreleaser; the source default identifies a
 	// build from source (semantic versioning — release
 	// tooling may override this via ldflags).
-	Version = "2.16.4"
+	Version = "2.16.5"
 	// CommitSHA as provided by goreleaser.
 	CommitSHA = ""
 
@@ -549,6 +549,7 @@ func runTUI(path string, content string) error {
 	cfg.WebCache = webCache
 	cfg.NoCache = noCache
 	cfg.UserAgent = "zogg/" + Version
+	cfg.Version = Version
 	cfg.PanStep = panStep
 	cfg.PanIndicatorRight = panIndicatorR
 	cfg.PanIndicatorLeft = panIndicatorL

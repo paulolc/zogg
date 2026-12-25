@@ -276,8 +276,9 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	}
 	bar := plainOf(strings.Split(m.View(), "\n")[0])
 	if !strings.HasPrefix(bar, "< BACK") ||
-		strings.TrimSpace(bar[len("< BACK"):]) != "" {
-		t.Errorf("bar before first heading = %q, want BACK at left edge, chain blank (v2.12.2)", bar)
+		!strings.Contains(bar, "FORWARD >") ||
+		strings.TrimSpace(bar[23:]) != "" {
+		t.Errorf("bar before first heading = %q, want both buttons at left edge, chain blank (v2.16.5)", bar)
 	}
 	// Scroll into the deep section: nearest first.
 	deep := -1
@@ -326,33 +327,32 @@ func TestBreadcrumbPresenceAndRow(t *testing.T) {
 	if got := m.crumbSegmentAt(offset); got != deep {
 		t.Errorf("segment at offset = %d, want nearest %d", got, deep)
 	}
-	// Nearest is bold in the default terminal colour; ancestors dimmed and underlined
-	// (v2.2.0), hover bold in the default terminal colour.
+	// Grammar (v2.16.5): nearest underlined (current),
+	// ancestors plain, hover bold.
 	raw := strings.Split(m.View(), "\n")[0]
-	if !strings.Contains(raw, crumbNearestStyleOn+"Biographical Nomenclature") {
-		t.Errorf("nearest heading not bold in the default terminal colour: %q", raw)
+	if !strings.Contains(raw, gramUnderOn+"Biographical Nomenclature"+gramUnderOff) {
+		t.Errorf("nearest heading not underlined: %q", raw)
 	}
-	if !strings.Contains(raw, crumbAncestorStyleOn+"Overview and Identity") {
-		t.Errorf("ancestors not dimmed+underlined: %q", raw)
-	}
-	if !strings.Contains(crumbAncestorStyleOn, "\x1b[4m") {
-		t.Errorf("ancestor style %q lacks underline", crumbAncestorStyleOn)
+	if strings.Contains(raw, "\x1b[2mOverview") ||
+		strings.Contains(raw, gramUnderOn+"Overview") {
+		t.Errorf("ancestor not plain: %q", raw)
 	}
 	parent := deep - 1
 	m.crumbHover = parent
 	raw = strings.Split(m.View(), "\n")[0]
-	if !strings.Contains(raw, crumbHoverStyleOn+"Overview and Identity") {
-		t.Errorf("hovered ancestor not bold in the default terminal colour: %q", raw)
+	if !strings.Contains(raw, gramBoldOn+"Overview and Identity"+gramBoldOff) {
+		t.Errorf("hovered ancestor not bold: %q", raw)
 	}
 	m.crumbHover = -1
 
-	// Headingless: no bar, no row taken.
+	// Headingless: no bar; the buttons row is always
+	// reserved (v2.16.5).
 	n := renderCrumbPager(t, "Just prose.\n\nMore prose.\n", 100, 24)
 	if n.breadcrumbVisible() {
 		t.Error("breadcrumb visible for a headingless document")
 	}
-	if got := n.viewport.Height(); got != 23 {
-		t.Errorf("headingless viewport height = %d, want 23", got)
+	if got := n.viewport.Height(); got != 22 {
+		t.Errorf("headingless viewport height = %d, want 22", got)
 	}
 
 	// Disabled in config: no bar.
@@ -426,8 +426,9 @@ func TestBreadcrumbClickJumps(t *testing.T) {
 func TestNavbarTitleAndMarks(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
 	// Box tabs attached to the panel top (v2.9.3; B37
-	// EXPLORE|TOC): labels on row 1 starting at cell 2.
-	line := strings.Split(m.View(), "\n")[1]
+	// EXPLORE|TOC): labels on row 2 (below the always-
+	// reserved BACK/FORWARD row, v2.16.5) at cell 2.
+	line := strings.Split(m.View(), "\n")[2]
 	plainLine := plainOf(line)
 	if idx := len([]rune(plainLine[:strings.Index(plainLine, "EXPLORE")])); idx != 2 {
 		t.Errorf("tabs start at cell %d, want 2 (left-aligned): %q", idx, plainLine)
@@ -435,9 +436,10 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 	if !strings.HasPrefix(plainLine, "│ EXPLORE │ TOC │") {
 		t.Errorf("tab row missing: %q", plainLine)
 	}
-	if strings.Contains(tocTitleStyleOn, "38;") ||
-		!strings.Contains(tocTitleStyleOn, "\x1b[1m") {
-		t.Errorf("title style %q, want bold with no fg colour (v2.4.5)", tocTitleStyleOn)
+	// Showing tab fully underlined (v2.16.5 grammar).
+	if !strings.Contains(line, gramUnderOn+"EXPLORE"+gramUnderOff) &&
+		!strings.Contains(line, gramUnderOn+"TOC"+gramUnderOff) {
+		t.Errorf("showing tab not fully underlined: %q", line)
 	}
 	// Collapsed strip has no title.
 	n := renderTocPager(t, tocBody, 100, 24)
@@ -445,7 +447,7 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 		t.Error("tabs show in the collapsed strip")
 	}
 	// Clicking the tab row does not collapse the panel.
-	m = clickAt(m, 5, 1)
+	m = clickAt(m, 5, 2)
 	if !m.tocOpen() {
 		t.Error("clicking the title collapsed the panel")
 	}
@@ -482,13 +484,14 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 	if !strings.Contains(got, tocCurrentHoverOn+curText+tocStyleOff) {
 		t.Errorf("hovered current entry = %q, want bold in the default terminal colour plus underline over text", got)
 	}
-	// Walked (also current and hovered): inverse only.
+	// Walked (also current and hovered): bold inverse
+	// only (v2.16.5 grammar).
 	s.tocSel = cur
 	s.navFocus = navFocusContents
 	got = s.tocEntryText(erow, w)
-	if !strings.HasPrefix(got, revVideoOn) ||
-		strings.Contains(got, "\x1b[4m") || strings.Contains(got, "\x1b[1m") {
-		t.Errorf("walked entry = %q, want inverse only", got)
+	if !strings.HasPrefix(got, gramWalkOn) ||
+		strings.Contains(got, "\x1b[4m") {
+		t.Errorf("walked entry = %q, want bold inverse only", got)
 	}
 	// Hovered plain entry: bold in the default terminal colour only (v2.1.1), over the
 	// text.
@@ -504,20 +507,18 @@ func TestNavbarTitleAndMarks(t *testing.T) {
 		!strings.Contains(tocHoverStyleOn, "\x1b[1m") {
 		t.Errorf("hover style %q, want bold with no fg colour (v2.4.5)", tocHoverStyleOn)
 	}
-	// The handle, current-hover and breadcrumb styles likewise
-	// carry no foreground colour (v2.4.5); the current-section
-	// underline and ancestor dim+underline stay.
+	// Grammar marks carry no foreground colour (v2.4.5,
+	// v2.16.5); current is underline only.
 	for name, style := range map[string]string{
-		"handle": tocHandleStyleOn, "currentHover": tocCurrentHoverOn,
-		"crumbNearest": crumbNearestStyleOn, "crumbHover": crumbHoverStyleOn,
+		"currentHover": tocCurrentHoverOn, "walk": gramWalkOn,
+		"hover": gramBoldOn,
 	} {
-		if strings.Contains(style, "38;") || !strings.Contains(style, "\x1b[1m") {
+		if strings.Contains(style, "38;") || !strings.Contains(style, "\x1b[1") {
 			t.Errorf("%s style %q, want bold with no fg colour", name, style)
 		}
 	}
-	if tocCurrentStyleOn != "\x1b[4m" || crumbAncestorStyleOn != "\x1b[2m\x1b[4m" {
-		t.Errorf("current/ancestor marks changed: %q %q",
-			tocCurrentStyleOn, crumbAncestorStyleOn)
+	if tocCurrentStyleOn != "\x1b[4m" {
+		t.Errorf("current mark changed: %q", tocCurrentStyleOn)
 	}
 }
 
@@ -591,8 +592,8 @@ func TestBreadcrumbBlankRow(t *testing.T) {
 
 	// Headingless: no bar, no blank row.
 	n := renderCrumbPager(t, "Just prose.\n\nMore prose.\n", 300, 24)
-	if got := n.viewport.Height(); got != 23 {
-		t.Errorf("headingless viewport height = %d, want 23", got)
+	if got := n.viewport.Height(); got != 22 {
+		t.Errorf("headingless viewport height = %d, want 22", got)
 	}
 	if got := plainOf(n.View()); !strings.Contains(got, "Just prose") {
 		t.Errorf("headingless view lacks the text: %q", got)
@@ -631,8 +632,8 @@ func TestBreadcrumbCapsAndHover(t *testing.T) {
 		t.Errorf("crumbHover = %d, want parent 1", m.crumbHover)
 	}
 	raw := strings.Split(m.View(), "\n")[0]
-	if !strings.Contains(raw, crumbHoverStyleOn+"Overview and Identity") {
-		t.Errorf("hovered ancestor not bold in the default terminal colour: %q", raw)
+	if !strings.Contains(raw, gramBoldOn+"Overview and Identity"+gramBoldOff) {
+		t.Errorf("hovered ancestor not bold: %q", raw)
 	}
 	// Motion off the bar clears the hover.
 	m, _ = m.update(tea.MouseMotionMsg{X: x + 2, Y: 5, Button: tea.MouseNone})

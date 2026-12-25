@@ -15,6 +15,10 @@ type Config struct {
 	// Working directory or file path
 	Path string
 
+	// Version is the program version, set by main for
+	// the About dialog (v2.16.5).
+	Version string
+
 	// ImplicitLinks enables zogg's implicit links (design F0).
 	ImplicitLinks bool
 

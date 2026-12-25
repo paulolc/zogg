@@ -263,7 +263,7 @@ func TestManualPanClearsSelectionOutOfWindow(t *testing.T) {
 
 func TestShiftWheelPans(t *testing.T) {
 	m := panFixture(t)
-	wheel := tea.MouseWheelMsg{Button: tea.MouseWheelDown, Mod: tea.ModShift}
+	wheel := tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown, Mod: tea.ModShift}
 	m, _ = m.update(wheel)
 	if m.hoff != 8 {
 		t.Errorf("shift+wheel down: hoff = %d, want 8", m.hoff)
@@ -271,7 +271,7 @@ func TestShiftWheelPans(t *testing.T) {
 	// A plain wheel scrolls vertically instead: the offset is
 	// untouched.
 	yBefore := m.viewport.YOffset()
-	m, _ = m.update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	m, _ = m.update(tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown})
 	if m.hoff != 8 {
 		t.Errorf("plain wheel changed hoff to %d", m.hoff)
 	}

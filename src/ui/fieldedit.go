@@ -399,31 +399,55 @@ func (fe *fieldEdit) setInputValue(ti *textinput.Model, value string, record boo
 	fe.clearSel(ti.Position())
 }
 
+// fieldViewOpts is a field's rendering state (v2.16.5
+// ruling 2).
+type fieldViewOpts struct {
+	focused  bool // owns the keyboard: cursor shows
+	disabled bool // dimmed, muted bg, no cursor, hover inert
+	hover    bool // mouse over: bold on the input bg
+	bg       string
+	mutedBg  string
+}
+
 // view renders the field's text area at exactly width
-// cells: the value windowed so the cursor shows, the
-// selection marked, the cursor a hole in the field, the
-// ghost dimmed after the cursor. A focused field is
-// reverse video (the pill grammar); an unfocused field is
-// plain with its selection reversed, so focus is visible
-// at a glance (R13).
+// cells in the field grammar (v2.16.5 ruling 2): resting
+// and focused alike on the differentiated input
+// background, never whole-field inverse; the focused
+// cursor is an inverse block cell, absent when the field
+// does not own the keyboard; a focused selection is an
+// inverse block without bold, an unfocused selection
+// underlined on the input background; the ghost
+// completion is faint text (the preview exception); a
+// disabled field is dimmed on the muted background.
 func (fe *fieldEdit) view(value string, cursor, width int, focused bool) string {
+	st := newStyles(true)
+	return fe.viewOpts(value, cursor, width, fieldViewOpts{
+		focused: focused, bg: st.inputBgOn(),
+		mutedBg: st.inputBgMutedOn(),
+	})
+}
+
+func (fe *fieldEdit) viewOpts(value string, cursor, width int, o fieldViewOpts) string {
 	if width < 1 {
 		width = 1
 	}
+	if o.bg == "" {
+		o.bg = newStyles(true).inputBgOn()
+	}
+	if o.mutedBg == "" {
+		o.mutedBg = newStyles(true).inputBgMutedOn()
+	}
 	r := []rune(value)
 	cursor = clampOffset(cursor, len(r))
-	// Cell offset of each rune boundary.
 	cells := make([]int, len(r)+1)
 	for i, ch := range r {
 		cells[i+1] = cells[i] + max(runewidth.RuneWidth(ch), 1)
 	}
 	total := cells[len(r)]
 	ghost := ""
-	if focused && cursor == len(r) {
+	if o.focused && !o.disabled && cursor == len(r) {
 		ghost = fe.ghost
 	}
-	// Window: keep the cursor (and some ghost) visible;
-	// prefer the start when everything fits.
 	start := 0
 	if total >= width {
 		start = cells[cursor] - width + 1
@@ -431,7 +455,6 @@ func (fe *fieldEdit) view(value string, cursor, width int, focused bool) string 
 			start = 0
 		}
 		if total-start < width && total > width {
-			// Cursor near the end: show the tail.
 			if cells[cursor] >= total-1 {
 				start = max(total-width+1, 0)
 			}
@@ -442,20 +465,21 @@ func (fe *fieldEdit) view(value string, cursor, width int, focused bool) string 
 	if fe.sel {
 		selA, selB = fe.selRange(cursor)
 	}
-	var b strings.Builder
-	base := ""
-	if focused {
-		base = revVideoOn
+	base := o.bg
+	if o.disabled {
+		base = o.mutedBg + gramDimOn
+	} else if o.hover && !o.focused {
+		base += gramBoldOn
 	}
-	b.WriteString(base)
-	style := base
+	var b strings.Builder
+	style := ""
 	setStyle := func(want string) {
 		if want != style {
 			b.WriteString("\x1b[0m" + want)
 			style = want
 		}
 	}
-	col := 0 // cells written
+	col := 0
 	emit := func(text string, w int, want string) {
 		if col >= width {
 			return
@@ -483,17 +507,17 @@ func (fe *fieldEdit) view(value string, cursor, width int, focused bool) string 
 		}
 		want := base
 		switch {
-		case focused && i == cursor:
-			want = "\x1b[4m" // cursor: normal-video hole, underlined
+		case o.focused && !o.disabled && i == cursor:
+			// Cursor cell: plain inverse block (a
+			// content mark, not walk bold inverse).
+			want = revVideoOn
 		case fe.sel && i >= selA && i < selB:
-			if focused {
-				want = revVideoOn + "\x1b[1;4m"
+			if o.focused && !o.disabled {
+				want = revVideoOn // selection block, no bold
 			} else {
-				want = revVideoOn
+				want = base + gramUnderOn
 			}
 		}
-		// A wide rune straddling the window start shows
-		// as a space.
 		if cell < start+w && cell < start {
 			ch = " "
 		}
@@ -504,7 +528,7 @@ func (fe *fieldEdit) view(value string, cursor, width int, focused bool) string 
 				if col+gw > width {
 					break
 				}
-				emit(string(g), gw, revVideoOn+"\x1b[2m")
+				emit(string(g), gw, o.bg+gramDimOn)
 			}
 		}
 	}
@@ -518,6 +542,11 @@ func (fe *fieldEdit) view(value string, cursor, width int, focused bool) string 
 // viewInput is view() over a textinput.Model store.
 func (fe *fieldEdit) viewInput(ti *textinput.Model, width int, focused bool) string {
 	return fe.view(ti.Value(), ti.Position(), width, focused)
+}
+
+// viewInputOpts is viewOpts over a textinput.Model store.
+func (fe *fieldEdit) viewInputOpts(ti *textinput.Model, width int, o fieldViewOpts) string {
+	return fe.viewOpts(ti.Value(), ti.Position(), width, o)
 }
 
 // indexAtCell maps a cell offset within the rendered area

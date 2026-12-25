@@ -104,6 +104,9 @@ type docLink struct {
 	// annIDs are the annotations stacked on this stop
 	// (design B29).
 	annIDs []string
+	// report marks an enabled-with-report link (v2.16.5
+	// ruling 6): broken reference, shell external link.
+	report bool
 	frags  []spanFrag
 	// line and col give the position of the link's first fragment
 	// (rendered line, cell column) for positional navigation.
@@ -1303,35 +1306,38 @@ func styleLinks(content string, links []docLink, sel int) string {
 	return applyFragStyles(content, linkFragStyles(links, sel, true))
 }
 
-// linkFragStyles returns the styled fragments for the link painting:
-// every link underlined, the selected one additionally reversed.
+// linkFragStyles returns the styled fragments for the link
+// painting in the element grammar (v2.16.5): resting links
+// keep the stylesheet rest appearance (underline when the
+// style allows), the walked link is bold inverse, a report
+// link carries strikethrough+faint. Fold indicators and
+// annotation segments paint in their overlays (invisible
+// at rest when hidden); the site-search field paints its
+// input background in the panel, bold inverse on walk.
 func linkFragStyles(links []docLink, sel int, underline bool) []fragStyle {
 	ulOn := "\x1b[4m"
 	ulOff := "\x1b[24m"
-	styled := make([]fragStyle, 0, len(links))
+	var styled []fragStyle
 	for i, l := range links {
-		on, off := ulOn, ulOff
+		if l.kind == kindAnnotation {
+			continue // paintAnnotations owns the segment
+		}
 		if l.kind == kindFold {
-			// Fold indicators are hidden at rest — blank
-			// cells in the content — and appear in reverse
-			// video when the walk selects them (design B2);
-			// never underlined.
+			// Invisible at rest; bold on hover, bold
+			// inverse on walk (ruling 4), painted by
+			// the overlays. sel here is the walk.
 			if i != sel {
 				continue
 			}
 			for _, f := range l.frags {
 				styled = append(styled, fragStyle{
-					frag: f, on: revVideoOn, off: revVideoOff,
+					frag: f, on: gramWalkOn, off: gramWalkOff,
 					replace: l.foldGlyph,
 				})
 			}
 			continue
-		} else if l.kind == kindSiteSearch {
-			// The panel box's field is already reverse
-			// video; styling the whole pill bled reverse
-			// into its frame (v2.9.10). No resting
-			// underline; selected, reverse only the text
-			// area inside the frame (two cells in).
+		}
+		if l.kind == kindSiteSearch {
 			if i != sel {
 				continue
 			}
@@ -1340,21 +1346,35 @@ func linkFragStyles(links []docLink, sel int, underline bool) []fragStyle {
 				f.cend -= 2
 				if f.cend > f.cstart {
 					styled = append(styled, fragStyle{
-						frag: f, on: revVideoOn, off: revVideoOff})
+						frag: f, on: gramWalkOn, off: gramWalkOff})
 				}
 			}
 			continue
-		} else if i == sel {
-			// Walk mark is reverse video; the resting
-			// underline joins it only when the style
-			// allows underline (v2.6.0).
+		}
+		on, off := "", ""
+		switch {
+		case i == sel && l.report:
+			on = gramWalkOn + gramStrikeOn
+			off = gramStrikeOff + gramWalkOff
 			if underline {
-				on = revVideoOn + ulOn
-				off = ulOff + revVideoOff
-			} else {
-				on, off = revVideoOn, revVideoOff
+				on += ulOn
+				off = ulOff + off
 			}
-		} else if !underline {
+		case i == sel:
+			on, off = gramWalkOn, gramWalkOff
+			if underline {
+				on += ulOn
+				off = ulOff + off
+			}
+		case l.report:
+			on, off = gramReportOn, "\x1b[22;29m"
+			if underline {
+				on += ulOn
+				off = ulOff + off
+			}
+		case underline:
+			on, off = ulOn, ulOff
+		default:
 			continue
 		}
 		for _, f := range l.frags {

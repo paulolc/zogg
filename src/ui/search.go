@@ -563,7 +563,7 @@ func (m pagerModel) searchView() string {
 	fieldW := min(max(runewidth.StringWidth(st.input.Value())+1, 8),
 		max(m.common.width-48, 8))
 	line := fmt.Sprintf(" /%s  %s  SEARCH · Esc cancel · Enter confirm",
-		st.fe.viewInput(&st.input, fieldW, true), count)
+		st.fe.viewInputOpts(&st.input, fieldW, m.fieldOpts(true)), count)
 	line = truncate.StringWithTail(line, uint(max(0, m.common.width)), ellipsis) //nolint:gosec
 	if pad := m.common.width - ansi.PrintableRuneWidth(line); pad > 0 {
 		line += strings.Repeat(" ", pad)

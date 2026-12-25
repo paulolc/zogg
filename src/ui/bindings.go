@@ -102,7 +102,7 @@ var bindingTable = []binding{
 	{helpOverlays, "←/→  PgUp/Dn", "left right pgup pgdown", "change help page"},
 	{helpOverlays, "↑/↓", "up down", "scroll within help page"},
 	{helpOverlays, "z", "z", "zoom image"},
-	{helpOverlays, "i", "i", "info about image / hyperlink"},
+	{helpOverlays, "i", "i", "about (in help) / info about image"},
 	{helpOverlays, "→  ◀ ▶", "right", "tooltip controls / page"},
 	{helpOverlays, "q", "q", "exit dialog"},
 	{helpOverlays, "Esc", "esc", "close overlay"},
@@ -169,16 +169,24 @@ func helpRows(ctx helpContext) []binding {
 // helpBox renders the boxed help window with title bar
 // (mockup docs/mockups/zogg-help-mockups.txt), capped to the
 // terminal with the body scrolling (R27). No hint line
-// inside: hints live in the status bar only.
+// inside: hints live in the status bar only. The window is
+// one fixed size on every page (v2.16.5): height fits the
+// tallest page, shorter pages pad blank rows, so paging
+// moves nothing but the contents and the title.
 func (m *pagerModel) helpBox() []string {
 	w, h := m.common.width, m.common.height
 	inner := min(62, max(w-6, 20))
 	rows := helpRows(m.help.ctx)
+	tallest := 0
+	for c := helpContext(0); c < helpContextCount; c++ {
+		tallest = max(tallest, len(helpRows(c)))
+	}
 	// Title bar + borders take 4 rows; status bar 1.
 	maxBody := max(h-6, 1)
-	scroll := min(m.help.scroll, max(len(rows)-maxBody, 0))
+	bodyRows := min(tallest, maxBody)
+	scroll := min(m.help.scroll, max(len(rows)-bodyRows, 0))
 	m.help.scroll = max(scroll, 0)
-	end := min(scroll+maxBody, len(rows))
+	end := min(scroll+bodyRows, len(rows))
 	title := fmt.Sprintf("HELP · %s (%d/%d)",
 		m.help.ctx.title(), m.help.ctx+1, helpContextCount)
 	lines := []string{
@@ -194,6 +202,9 @@ func (m *pagerModel) helpBox() []string {
 			line = "  " + padRight(r.key, 22) + r.desc
 		}
 		lines = append(lines, "│"+padRight(truncateCells(line, inner), inner)+"│")
+	}
+	for len(lines) < 3+bodyRows {
+		lines = append(lines, "│"+strings.Repeat(" ", inner)+"│")
 	}
 	lines = append(lines, "╰"+strings.Repeat("─", inner)+"╯")
 	return lines
@@ -240,6 +251,9 @@ func truncateCells(s string, w int) string {
 // Exit. Tab/Shift+Tab are inert: nothing here is focusable.
 func (m *pagerModel) helpKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
+	case "i":
+		m.aboutDlg = &aboutDialog{}
+		return tea.ClearScreen
 	case keyEsc, "?":
 		m.help = nil
 	case "q":

@@ -197,7 +197,7 @@ func TestV2160SmallTerminals(t *testing.T) {
 	// Dialog cap: title+buttons pinned.
 	big := modalBox(30, "TEST",
 		[]modalRow{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"},
-		[2]dialogButton{{"OK"}, {"CANCEL"}}, 1)
+		[2]dialogButton{{label: "OK"}, {label: "CANCEL"}}, 1)
 	capped := capModalBox(big, 10)
 	if len(capped) != 10 {
 		t.Errorf("capped dialog %d rows, want 10", len(capped))

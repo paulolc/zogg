@@ -159,8 +159,8 @@ func TestToc193StripExpandsOnlyAtPanLimit(t *testing.T) {
 func TestToc193HandleCharsNotUnderlined(t *testing.T) {
 	// The strip's `>`.
 	row := tocStripRow(12, 24)
-	if !strings.Contains(row, tocHandleStyleOn+">") {
-		t.Errorf("strip `>` lacks the handle style: %q", row)
+	if strings.Contains(row, gramBoldOn+">") {
+		t.Errorf("strip `>` bold at rest (v2.16.5): %q", row)
 	}
 	if strings.Contains(row, "\x1b[4m") {
 		t.Errorf("strip `>` is underlined: %q", row)
@@ -168,9 +168,9 @@ func TestToc193HandleCharsNotUnderlined(t *testing.T) {
 	// The panel's `<`: bold in the default terminal colour, no underline — while
 	// the current-section style keeps its underline.
 	m := renderTocPager(t, tocBody, 300, 24)
-	line := strings.Split(m.View(), "\n")[m.viewport.Height()/2]
-	if !strings.Contains(line, tocHandleStyleOn+"<") {
-		t.Errorf("the `<` handle lacks the handle style: %q", line)
+	line := strings.Split(m.View(), "\n")[m.viewport.Height()/2+1]
+	if strings.Contains(line, gramBoldOn+"<") {
+		t.Errorf("the `<` handle bold at rest (v2.16.5): %q", line)
 	}
 	if strings.Contains(line, tocCurrentStyleOn+"<") {
 		t.Errorf("the `<` handle is underlined: %q", line)
@@ -186,7 +186,7 @@ func TestToc193HandleInsideUnbrokenBorder(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
 	h := m.viewport.Height()
 	pw := m.tocPanelWidth()
-	row := []rune(plainOf(strings.Split(m.View(), "\n")[h/2]))
+	row := []rune(plainOf(strings.Split(m.View(), "\n")[h/2+1]))
 	if row[pw-1] != '│' {
 		t.Errorf("middle row cell %d = %q, want the unbroken right border", pw-1, row[pw-1])
 	}
@@ -196,7 +196,7 @@ func TestToc193HandleInsideUnbrokenBorder(t *testing.T) {
 	// Every entry row's border cell is a border too: the
 	// handle row is the only difference, and it is inside.
 	// (Rows 0-2 are the box tabs since v2.9.3.)
-	for r := 3; r < h-1; r++ {
+	for r := 4; r < h; r++ {
 		rr := []rune(plainOf(strings.Split(m.View(), "\n")[r]))
 		if rr[pw-1] != '│' {
 			t.Errorf("row %d border cell = %q, want │", r, rr[pw-1])
@@ -213,18 +213,18 @@ func TestToc193HandleClickBeatsEntryOnSameRow(t *testing.T) {
 	if idx < 0 {
 		t.Fatalf("fixture: the middle row %d carries no entry", h/2)
 	}
-	row := []rune(plainOf(strings.Split(m.View(), "\n")[h/2]))
+	row := []rune(plainOf(strings.Split(m.View(), "\n")[h/2+1]))
 	if row[pw-2] != '<' || row[pw-1] != '│' {
 		t.Fatalf("middle row handle cells = %q/%q, want `<`/│", row[pw-2], row[pw-1])
 	}
 	// Clicking the entry's text on that row follows it.
-	f := clickAt(m, 5, h/2)
+	f := clickAt(m, 5, h/2+1)
 	if got := f.viewport.YOffset(); got != m.toc[idx].line {
 		t.Errorf("entry click: top line = %d, want entry %d's line %d", got, idx, m.toc[idx].line)
 	}
 	// Clicking the handle cell on the same row collapses
 	// instead — it never follows.
-	c := clickAt(m, pw-2, h/2)
+	c := clickAt(m, pw-2, h/2+1)
 	if c.tocOpen() {
 		t.Error("a click on the handle cell did not collapse the panel")
 	}

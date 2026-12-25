@@ -56,8 +56,9 @@ func TestDialogPillReverseInput(t *testing.T) {
 	if !strings.Contains(box, "╭") || !strings.Contains(box, "╰") {
 		t.Errorf("site search dialog has no pill frame:\n%s", box)
 	}
-	if !strings.Contains(box, revVideoOn) {
-		t.Errorf("site search input area not reverse video:\n%q", box)
+	if !strings.Contains(box, m.inputBgOn()) ||
+		!strings.Contains(box, revVideoOn) {
+		t.Errorf("site search input not input-bg with cursor:\n%q", box)
 	}
 	for _, line := range m.siteSearchModal() {
 		if w := len([]rune(plainOf(line))); w > 60 {
@@ -66,8 +67,8 @@ func TestDialogPillReverseInput(t *testing.T) {
 	}
 	// Open dialog: same pill, reverse-video area.
 	rows := inputPillRows(&m.siteSearchDlg.input, 52)
-	if len(rows) != 3 || !strings.Contains(string(rows[1]), revVideoOn) {
-		t.Errorf("pill rows = %q, want reverse-video middle row", rows)
+	if len(rows) != 3 || !strings.Contains(string(rows[1]), "48;2;") {
+		t.Errorf("pill rows = %q, want input-bg middle row", rows)
 	}
 	if plain := plainOf(string(rows[1])); len([]rune(plain)) != 52 ||
 		!strings.Contains(plain, "longquery") ||

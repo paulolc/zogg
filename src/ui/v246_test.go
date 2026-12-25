@@ -105,16 +105,16 @@ func TestPasteIntoModalInputs(t *testing.T) {
 func TestNavbarTitleUppercaseBlankLine(t *testing.T) {
 	m := renderTocPager(t, tocBody, 300, 24)
 	lines := strings.Split(m.View(), "\n")
-	// Panel rows since v2.9.3: box-tab tops, labels,
-	// junction, entries.
-	if !strings.HasPrefix(plainOf(lines[0]), "┌─────────┬─────┐") {
-		t.Errorf("row 0 = %q, want square-corner tab tops", plainOf(lines[0]))
+	// Buttons row, then panel rows: box-tab tops, labels,
+	// junction, entries (v2.16.5).
+	if !strings.HasPrefix(plainOf(lines[1]), "┌─────────┬─────┐") {
+		t.Errorf("row 1 = %q, want square-corner tab tops", plainOf(lines[1]))
 	}
-	if !strings.HasPrefix(plainOf(lines[1]), "│ EXPLORE │ TOC │") {
-		t.Errorf("row 1 = %q, want box-tab labels", plainOf(lines[1]))
+	if !strings.HasPrefix(plainOf(lines[2]), "│ EXPLORE │ TOC │") {
+		t.Errorf("row 2 = %q, want box-tab labels", plainOf(lines[2]))
 	}
-	if plain2 := plainOf(lines[2]); !strings.HasPrefix(plain2, "├─────────┘     └") {
-		t.Errorf("row 2 = %q, want tab junction with TOC open into panel", plain2)
+	if plain2 := plainOf(lines[3]); !strings.HasPrefix(plain2, "├─────────┘     └") {
+		t.Errorf("row 3 = %q, want tab junction with TOC open into panel", plain2)
 	}
 	if m.tocEntryAtRow(2) != -1 || m.tocEntryAtRow(3) != m.tocOffset {
 		t.Errorf("entry rows: blank=%d first=%d, want -1/%d",
@@ -152,25 +152,25 @@ func TestCornerFrame(t *testing.T) {
 }
 
 func TestDialogButtonReverseInsideOnly(t *testing.T) {
-	rows := dialogButtonRows(38, [2]dialogButton{{"EXIT"}, {"STAY"}}, 1)
-	// Border rows carry no reverse video at all.
+	rows := dialogButtonRows(38, [2]dialogButton{{label: "EXIT"}, {label: "STAY"}}, 1)
+	// Border rows carry no bold inverse at all.
 	for _, r := range []string{rows[0], rows[2]} {
-		if strings.Contains(r, revVideoOn) {
-			t.Errorf("button border row reversed: %q", r)
+		if strings.Contains(r, gramWalkOn) {
+			t.Errorf("button border row bold-inverse: %q", r)
 		}
 	}
-	// Label row: reverse starts after the focused button's
-	// left frame cell and ends before its right frame cell.
+	// Label row: bold inverse inside the focused
+	// button's frame only (v2.16.5 walk).
 	label := rows[1]
-	i := strings.Index(label, revVideoOn)
-	j := strings.Index(label, revVideoOff)
+	i := strings.Index(label, gramWalkOn)
+	j := strings.LastIndex(label, gramWalkOff)
 	if i < 0 || j < 0 {
-		t.Fatalf("no reverse video in label row %q", label)
+		t.Fatalf("no bold inverse in label row %q", label)
 	}
 	if !strings.HasSuffix(label[:i], "│") {
-		t.Errorf("reverse starts inside frame wrongly: %q", label[:i])
+		t.Errorf("bold inverse starts inside frame wrongly: %q", label[:i])
 	}
-	if !strings.HasPrefix(label[j+len(revVideoOff):], "│") {
-		t.Errorf("reverse ends inside frame wrongly: %q", label[j:])
+	if !strings.HasPrefix(label[j+len(gramWalkOff):], "│") {
+		t.Errorf("bold inverse ends inside frame wrongly: %q", label[j:])
 	}
 }

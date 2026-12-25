@@ -874,8 +874,13 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 		if y == row && x < m.tocPanelWidth() {
 			if idx := m.tocEntryAtRow(row); idx >= 0 {
 				if m.navTab == navTabExplore {
-					m.navFocus = navFocusExplore
 					node := m.explore.rows[idx]
+					if node.kind == exploreInfo {
+						// Truly inert (v2.16.5 ruling
+						// 6): no focus or selection move.
+						return nil, true
+					}
+					m.navFocus = navFocusExplore
 					m.tocSel = idx
 					m.clampExploreOffset()
 					// Single click opens (v2.15.1):
@@ -895,9 +900,6 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 					// jumps to its occurrence.
 					if node.kind == exploreAnnLayer && x <= 4 {
 						m.toggleAnnLayer(node.annLayer)
-						return nil, true
-					}
-					if node.kind == exploreInfo {
 						return nil, true
 					}
 					if node.kind == exploreSection &&
@@ -978,11 +980,6 @@ const (
 	tocHoverStyleOn   = "\x1b[1m"
 	tocCurrentHoverOn = "\x1b[1m\x1b[4m"
 	tocStyleOff       = "\x1b[0m"
-	tocHandleStyleOn  = "\x1b[1m"
-	// The showing tab's label is bold in the default
-	// terminal colour (v2.4.5 title style, now the
-	// active box tab's, v2.9.3).
-	tocTitleStyleOn = "\x1b[1m"
 )
 
 // tocHoverAt records the entry under a no-button mouse motion
@@ -992,11 +989,42 @@ const (
 // entry, the panel, or the panel closes.
 func (m *pagerModel) tocHoverAt(x, y int) {
 	m.tocHover = -1
-	if !m.tocOpen() || x < 0 || x >= m.tocPanelWidth() || y < 0 || y >= m.panelHeight() {
+	m.tabHoverPlus = 0
+	m.handleHover = false
+	if x < 0 || y < 0 || y >= m.panelHeight() {
+		return
+	}
+	if !m.tocOpen() {
+		// Collapsed strip: its `>` handle bolds on hover
+		// (v2.16.5 ruling 7).
+		if x < tocStripWidth && y == m.panelHeight()/2 &&
+			len(m.toc) > 0 {
+			m.handleHover = true
+		}
+		return
+	}
+	if x >= m.tocPanelWidth() {
+		return
+	}
+	if y <= 1 && m.tocPanelWidth() >= 5 {
+		if tab := m.navTabAtX(x, m.tocPanelWidth()); tab >= 0 {
+			m.tabHoverPlus = tab + 1
+		}
+		return
+	}
+	if m.tocHandleAt(x, y) {
+		m.handleHover = true
 		return
 	}
 	if m.navTab == navTabContents || m.navTab == navTabExplore {
-		m.tocHover = m.tocEntryAtRow(y)
+		idx := m.tocEntryAtRow(y)
+		// Info rows are hover-inert (ruling 6).
+		if m.navTab == navTabExplore && idx >= 0 &&
+			idx < len(m.explore.rows) &&
+			m.explore.rows[idx].kind == exploreInfo {
+			idx = -1
+		}
+		m.tocHover = idx
 	}
 }
 
@@ -1040,7 +1068,7 @@ func (m pagerModel) paintTocPanel(view string) string {
 	// edge (no box since v2.9.6), with its separation
 	// column blanked beside it (v1.9.2).
 	for r := 0; r < h && r < len(lines); r++ {
-		lines[r] = replaceCells(lines[r], 0, tocStripWidth, tocStripRow(r, h))
+		lines[r] = replaceCells(lines[r], 0, tocStripWidth, m.tocStripRow(r, h))
 		lines[r] = replaceCells(lines[r], tocStripWidth, tocStripWidth+1, " ")
 	}
 	return strings.Join(lines, "\n")
@@ -1054,7 +1082,10 @@ func (m pagerModel) paintTocPanel(view string) string {
 // handle.
 func (m pagerModel) tocHandleCell(row, h, pw int) string {
 	if pw >= 5 && row == h/2 && row != 0 && row != h-1 {
-		return tocHandleStyleOn + "<" + tocStyleOff
+		if m.handleHover {
+			return gramBoldOn + "<" + gramBoldOff
+		}
+		return "<"
 	}
 	return " "
 }
@@ -1128,13 +1159,19 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 	full := prefix + e.text
 	plain := panelPanSlice(full, m.tocPan, w)
 	hovered := idx == m.tocHover
+	// Grammar (v2.16.5): walk bold inverse over the row;
+	// remembered underlined only; current underlined,
+	// hover bold, hover+current/remembered bold+underline
+	// over the heading text.
+	if idx == m.tocSel && m.navFocus == navFocusContents {
+		return gramWalkOn + plain + gramWalkOff
+	}
 	style := ""
 	switch {
-	case idx == m.tocSel && m.navFocus == navFocusContents:
-		return revVideoOn + plain + revVideoOff
+	case idx == m.tocSel && hovered:
+		return gramHoverCur + plain + "\x1b[24;22m"
 	case idx == m.tocSel:
-		// Remembered selection, weaker form (R13).
-		return "\x1b[2;4m" + plain + "\x1b[22;24m"
+		return gramUnderOn + plain + gramUnderOff
 	case idx == m.tocCurrent() && hovered:
 		style = tocCurrentHoverOn
 	case idx == m.tocCurrent():
@@ -1159,9 +1196,17 @@ func (m pagerModel) tocEntryText(erow, w int) string {
 // the default terminal colour (v2.4.5), not underlined
 // (v1.9.3) — on the vertically middle row. The 3-cell
 // footprint and click area are unchanged.
-func tocStripRow(row, h int) string {
+func (m pagerModel) tocStripRow(row, h int) string {
 	if row == h/2 {
-		return "\x1b[0m│" + tocHandleStyleOn + ">" + tocStyleOff + " \x1b[0m"
+		if m.handleHover {
+			return "\x1b[0m│" + gramBoldOn + ">" + gramBoldOff + " \x1b[0m"
+		}
+		return "\x1b[0m│> \x1b[0m"
 	}
 	return "\x1b[0m│  \x1b[0m"
+}
+
+// tocStripRow is the collapsed strip row with no hover.
+func tocStripRow(row, h int) string {
+	return pagerModel{}.tocStripRow(row, h)
 }

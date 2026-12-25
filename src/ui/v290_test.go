@@ -262,7 +262,7 @@ func TestRefreshCacheSelectionOverlay(t *testing.T) {
 	if m.viewport.View() != before {
 		t.Error("selection move restyled base content")
 	}
-	if !strings.Contains(m.View(), revVideoOn) {
+	if !strings.Contains(m.View(), gramWalkOn) {
 		t.Error("selection overlay missing from View")
 	}
 }

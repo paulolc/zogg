@@ -40,19 +40,11 @@ const (
 	crumbMinCut = 5
 )
 
-// The nearest heading is bold in the default terminal
-// colour (v2.4.5; white bold before — no foreground colour
-// SGR). Ancestors are dimmed and underlined to hint
-// clickability; hovered, they are bold in the default
-// colour, as navbar entries are (v2.2.0), the underline
-// retained.
+// Segment states follow the element grammar (v2.16.5):
+// nearest underlined (current), ancestors plain, hover
+// bold, walk bold inverse, remembered underlined. The
+// separator is not a link: dimmed, never underlined.
 const (
-	crumbNearestStyleOn  = "\x1b[1m"
-	crumbAncestorStyleOn = "\x1b[2m\x1b[4m"
-	crumbHoverStyleOn    = "\x1b[1m\x1b[4m"
-	// The separator is not a link (v2.4.1): dimmed like the
-	// ancestors it sits between, but never underlined — the
-	// underline covers the hyperlinked segment text only.
 	crumbSepStyleOn = "\x1b[2m"
 	crumbStyleOff   = "\x1b[0m"
 )
@@ -354,18 +346,18 @@ func (m pagerModel) breadcrumbView() (string, []crumbSpan) {
 			col += len(crumbSep)
 		}
 		w := runewidth.StringWidth(p.text)
-		switch {
-		case m.navFocus == navFocusBreadcrumbs && p.idx >= 0 &&
-			p.idx == m.crumbSel:
-			// The Tab walk stands on this segment.
-			b.WriteString(revVideoOn + p.text + revVideoOff)
-		case p.nearest:
-			b.WriteString(crumbNearestStyleOn + p.text + crumbStyleOff)
-		case p.idx >= 0 && p.idx == m.crumbHover:
-			b.WriteString(crumbHoverStyleOn + p.text + crumbStyleOff)
-		default:
-			b.WriteString(crumbAncestorStyleOn + p.text + crumbStyleOff)
-		}
+		// Grammar (v2.16.5): nearest is current —
+		// underlined, not bold; ancestors plain; hover
+		// bold; walk bold inverse; remembered segment
+		// underlined; hover+current bold+underline.
+		b.WriteString(gramWrap(p.text, gramState{
+			walk: m.navFocus == navFocusBreadcrumbs &&
+				p.idx >= 0 && p.idx == m.crumbSel,
+			hover: p.idx >= 0 && p.idx == m.crumbHover,
+			current: p.nearest ||
+				(p.idx >= 0 && p.idx == m.crumbSel &&
+					m.navFocus != navFocusBreadcrumbs),
+		}))
 		if p.idx >= 0 {
 			spans = append(spans, crumbSpan{start: col, end: col + w, idx: p.idx})
 		}

@@ -15,15 +15,17 @@ func TestBackButtonRefinement(t *testing.T) {
 	m := renderCrumbPager(t, "# Title\n\n## Alpha\n\nText.\n", 160, 40)
 	m.hist = []histEntry{{path: "/tmp/a.md"}}
 	m.histIdx = 0
-	if strings.Contains(plainOf(m.View()), "< BACK") ||
-		strings.Contains(plainOf(m.View()), "FORWARD >") {
-		t.Error("button shown with no stop behind it")
+	// Always visible, disabled dimmed with no stop
+	// (v2.16.5).
+	if !strings.Contains(m.View(), "\x1b[2m< BACK") ||
+		!strings.Contains(m.View(), "\x1b[2m  FORWARD >") {
+		t.Error("disabled buttons not dimmed/visible")
 	}
 	m.hist = append(m.hist, histEntry{path: m.renderedPath}, histEntry{path: "/tmp/c.md"})
 	m.histIdx = 1
-	if !strings.Contains(m.View(), "\x1b[2m< \x1b[4mB") ||
-		!strings.Contains(m.View(), "\x1b[2m  \x1b[4mF") {
-		t.Error("buttons not dim unselected")
+	if !strings.Contains(m.View(), "< \x1b[4mB") ||
+		!strings.Contains(m.View(), "  \x1b[4mF") {
+		t.Error("enabled buttons not plain unselected")
 	}
 	if strings.Contains(m.View(), "\x1b[2;7m<") {
 		t.Error("unselected BACK carries inverse")

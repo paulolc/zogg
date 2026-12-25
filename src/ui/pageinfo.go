@@ -44,7 +44,7 @@ type pageInfoState struct {
 	focus int
 }
 
-var pageInfoButtons = []dialogButton{{"CLOSE"}}
+var pageInfoButtons = []dialogButton{{label: "CLOSE"}}
 
 // openPageInfo builds and shows the dialog for whichever
 // view is current.
@@ -340,14 +340,18 @@ func (m model) pageInfoModal() []string {
 		row := r.label + strings.Repeat(" ",
 			labelW-runewidth.StringWidth(r.label)) + "  " + value
 		if i == st.copyRow && st.copyValue != "" {
+			// Grammar (v2.16.5): walk bold inverse
+			// over the row; remembered value
+			// underlined; hover bold+underline.
 			if st.focus == 0 {
-				// Focused source row: reverse, so
-				// exactly one stop reads active (R13).
-				row = revVideoOn + row + revVideoOff
+				row = gramWalkOn + row + gramWalkOff
 			} else {
 				row = r.label + strings.Repeat(" ",
 					labelW-runewidth.StringWidth(r.label)) +
-					"  \x1b[4m" + value + "\x1b[24m"
+					"  " + gramWrap(value, gramState{
+					hover:   m.pager.dlgOptHover == "copy",
+					current: true,
+				})
 			}
 		}
 		body = append(body, modalRow(row))
@@ -355,11 +359,12 @@ func (m model) pageInfoModal() []string {
 	if st.copied {
 		body = append(body, modalRow("Copied."))
 	}
-	focused := -1
+	walk := -1
 	if st.focus == 1 || st.copyRow < 0 {
-		focused = 0
+		walk = 0
 	}
-	return modalBoxButtons(inner, "PAGE INFO", body, pageInfoButtons, focused)
+	return modalBoxButtonsState(inner, "PAGE INFO", body,
+		pageInfoButtons, m.pager.buttonState(walk, -1))
 }
 
 // copyPageInfoSource copies the source row to the clipboard

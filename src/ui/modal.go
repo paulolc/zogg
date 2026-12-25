@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -40,9 +41,24 @@ type modalRow string
 
 // dialogButton is one button of a dialog: an all-caps label
 // whose first letter is the shortcut, underlined in the
-// rendering.
+// rendering. report marks an enabled-with-report button
+// (v2.16.5 ruling 6, the POST site-search SEARCH):
+// strikethrough+faint, still walkable/clickable, Enter
+// reports why it cannot act.
 type dialogButton struct {
-	label string
+	label  string
+	report bool
+}
+
+// dialogButtonsState is the buttons' element states
+// (v2.16.5): walk is the button keyboard focus stands on
+// (bold inverse, -1 when a field or option holds focus),
+// def is the Enter default while focus is elsewhere
+// (fully underlined label, never inverse), hover the
+// button under the mouse (bold; bold+underline on the
+// default). -1 is none.
+type dialogButtonsState struct {
+	walk, def, hover int
 }
 
 // shortcut is the button's shortcut letter, lower-cased for
@@ -71,24 +87,26 @@ func inputPillRows(input *textinput.Model, inner int) []modalRow {
 // area), so exactly one field reads as owning the
 // keyboard (R13).
 func inputPillRowsFE(input *textinput.Model, fe *fieldEdit, inner int, focused bool) []modalRow {
+	st := newStyles(true)
+	return inputPillRowsOpts(input, fe, inner, fieldViewOpts{
+		focused: focused, bg: st.inputBgOn(),
+		mutedBg: st.inputBgMutedOn(),
+	})
+}
+
+// inputPillRowsOpts is inputPillRowsFE with the field's
+// full rendering state (v2.16.5 ruling 2).
+func inputPillRowsOpts(input *textinput.Model, fe *fieldEdit, inner int, o fieldViewOpts) []modalRow {
 	top := "╭" + strings.Repeat("─", max(inner-2, 0)) + "╮"
 	bot := "╰" + strings.Repeat("─", max(inner-2, 0)) + "╯"
 	if inner < 2 {
 		top, bot = "╭", "╰"
 	}
 	area := max(inner-4, 1)
-	var view string
-	if fe != nil {
-		view = fe.viewInput(input, area, focused)
-	} else {
-		// One cell short of the area: the cursor cell
-		// rides on top of the text width.
-		input.SetWidth(max(inner-5, 1))
-		input.SetCursor(input.Position())
-		v := input.View()
-		pad := max(area-ansi.PrintableRuneWidth(v), 0)
-		view = revVideoOn + v + strings.Repeat(" ", pad) + revVideoOff
+	if fe == nil {
+		fe = &fieldEdit{}
 	}
+	view := fe.viewInputOpts(input, area, o)
 	return []modalRow{
 		modalRow(top),
 		modalRow("│ " + view + " │"),
@@ -109,10 +127,22 @@ func modalBox(inner int, title string, body []modalRow, buttons [2]dialogButton,
 	return modalBoxButtons(inner, title, body, buttons[:], focused)
 }
 
+// modalBoxState is modalBox with the buttons' full
+// element states (v2.16.5): a field-focused dialog passes
+// walk=-1, def=the Enter default, hover from the mouse.
+func modalBoxState(inner int, title string, body []modalRow, buttons []dialogButton, st dialogButtonsState) []string {
+	return modalBoxButtonsState(inner, title, body, buttons, st)
+}
+
 // modalBoxButtons is modalBox with any number of buttons
 // (B27's single CLOSE); two buttons split the width as
 // before, one spans it.
 func modalBoxButtons(inner int, title string, body []modalRow, buttons []dialogButton, focused int) []string {
+	return modalBoxButtonsState(inner, title, body, buttons,
+		dialogButtonsState{walk: focused, def: -1, hover: -1})
+}
+
+func modalBoxButtonsState(inner int, title string, body []modalRow, buttons []dialogButton, bst dialogButtonsState) []string {
 	if inner < 1 {
 		inner = 1
 	}
@@ -137,7 +167,7 @@ func modalBoxButtons(inner int, title string, body []modalRow, buttons []dialogB
 	if len(body) > 0 {
 		lines = append(lines, row(""))
 	}
-	for _, btnRow := range dialogButtonRowsN(inner, buttons, focused) {
+	for _, btnRow := range dialogButtonRowsState(inner, buttons, bst) {
 		lines = append(lines, row(btnRow))
 	}
 	lines = append(lines,
@@ -189,6 +219,19 @@ func dialogButtonRows(inner int, buttons [2]dialogButton, focused int) [3]string
 }
 
 func dialogButtonRowsN(inner int, buttons []dialogButton, focused int) [3]string {
+	return dialogButtonRowsState(inner, buttons,
+		dialogButtonsState{walk: focused, def: -1, hover: -1})
+}
+
+// dialogButtonRowsState renders the three button rows in
+// the element grammar (v2.16.5): walk bold inverse over
+// the interior, Enter default fully underlined, hover
+// bold, resting plain, each with its shortcut letter
+// underlined except where the full underline or walk
+// supersedes it; a report button carries
+// strikethrough+faint under the same states. The frame
+// cells stay normal in every state.
+func dialogButtonRowsState(inner int, buttons []dialogButton, bst dialogButtonsState) [3]string {
 	bw := dialogButtonsWidth(inner, len(buttons))
 	render := func(i int, part int) string {
 		label := buttons[i].label
@@ -208,23 +251,26 @@ func dialogButtonRowsN(inner int, buttons []dialogButton, focused int) [3]string
 			text := fitModalText(label, max(bw-2, 0))
 			pad := max(bw-2-runewidth.StringWidth(text), 0)
 			left := pad / 2
-			styled := text
-			if text != "" {
-				// Underline the shortcut letter.
-				styled = "\x1b[4m" + text[:1] + "\x1b[24m" + text[1:]
+			st := gramState{
+				report:  buttons[i].report,
+				walk:    i == bst.walk,
+				hover:   i == bst.hover,
+				current: i == bst.def && i != bst.walk,
 			}
+			styled := gramLabel(text, 0, st)
 			if bw == 1 {
-				cell = fitModalText(label, 1)
-				if i == focused {
-					cell = revVideoOn + cell + revVideoOff
-				}
+				cell = styled
 			} else {
 				interior := strings.Repeat(" ", left) + styled +
 					strings.Repeat(" ", pad-left)
-				if i == focused {
-					// Reverse video inside the frame only
-					// (v2.4.6): the border cells stay normal.
-					interior = revVideoOn + interior + revVideoOff
+				if st.walk {
+					// Bold inverse inside the frame
+					// only; the label already carries
+					// it, the padding joins it.
+					interior = gramWalkOn +
+						strings.Repeat(" ", left) + styled +
+						strings.Repeat(" ", pad-left) +
+						gramWalkOff
 				}
 				cell = "│" + interior + "│"
 			}
@@ -402,16 +448,71 @@ func spliceCells(line string, start, end int, text string) string {
 // RESTART.
 func exitButtonsFor(shell bool) []dialogButton {
 	if shell {
-		return []dialogButton{{"EXIT"}, {"RESTART"}, {"STAY"}}
+		return []dialogButton{{label: "EXIT"}, {label: "RESTART"}, {label: "STAY"}}
 	}
-	return []dialogButton{{"EXIT"}, {"STAY"}}
+	return []dialogButton{{label: "EXIT"}, {label: "STAY"}}
 }
 
 // exitModal renders the exit confirmation (v2.4.5): title
 // EXIT in the top border, body "Exit Zogg?", the buttons
 // with focused in reverse video (STAY by default).
 func exitModal(width, focused int, shell bool) []string {
+	return exitModalHover(width, focused, shell, -1)
+}
+
+func exitModalHover(width, focused int, shell bool, hover int) []string {
 	inner := modalInnerWidth(width, 38, "EXIT")
-	return modalBoxButtons(inner, "EXIT",
-		[]modalRow{"Exit Zogg?"}, exitButtonsFor(shell), focused)
+	return modalBoxButtonsState(inner, "EXIT",
+		[]modalRow{"Exit Zogg?"}, exitButtonsFor(shell),
+		dialogButtonsState{walk: focused, def: -1, hover: hover})
+}
+
+// buttonState is a dialog's button states with the
+// mouse hover folded in (v2.16.5).
+func (m pagerModel) buttonState(walk, def int) dialogButtonsState {
+	return dialogButtonsState{
+		walk: walk, def: def, hover: m.dlgButtonHover(),
+	}
+}
+
+// radioRowText renders a radio group (v2.16.5 ruling 3):
+// the (●)/(○) glyphs are the chosen mark, no underline;
+// while the group owns the walk the chosen option is
+// bold inverse, the other plain; hover bolds an option.
+func radioRowText(labels []string, chosen int, focused bool, hover int) string {
+	parts := make([]string, len(labels))
+	for i, label := range labels {
+		glyph := "(○) "
+		if i == chosen {
+			glyph = "(●) "
+		}
+		parts[i] = gramWrap(glyph+label, gramState{
+			walk:  focused && i == chosen,
+			hover: i == hover,
+		})
+	}
+	return strings.Join(parts, "   ")
+}
+
+// fieldLabel is a field's label row: bold while the
+// field owns the keyboard or the mouse is over it
+// (v2.16.5 ruling 2/7), plain otherwise.
+func (m pagerModel) fieldLabel(text string, focused bool, hoverKey string) modalRow {
+	if focused || (hoverKey != "" && m.dlgOptHover == hoverKey) {
+		return modalRow(gramBoldOn + text + gramBoldOff)
+	}
+	return modalRow(text)
+}
+
+// pillRows is a dialog field's pill rows in the pager's
+// theme, hover-bold while the mouse is over it.
+func (m pagerModel) pillRows(input *textinput.Model, fe *fieldEdit, inner int, focused bool, hoverKey string) []modalRow {
+	o := m.fieldOpts(focused)
+	o.hover = hoverKey != "" && m.dlgOptHover == hoverKey
+	return inputPillRowsOpts(input, fe, inner, o)
+}
+
+// suggHoverKey is a suggestion row's hover key.
+func suggHoverKey(i int) string {
+	return "sugg:" + strconv.Itoa(i)
 }
