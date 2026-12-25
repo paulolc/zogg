@@ -225,10 +225,11 @@ func dialogButtonRowsN(inner int, buttons []dialogButton, focused int) [3]string
 
 // dialogButtonRowsState renders the three button rows in
 // the element grammar (v2.16.5): walk bold inverse over
-// the interior, Enter default fully underlined, hover
-// bold, resting plain, each with its shortcut letter
-// underlined except where the full underline or walk
-// supersedes it; a report button carries
+// the full interior edge to edge, Enter default fully
+// underlined, hover bold, resting plain, each with its
+// shortcut letter underlined except where the full
+// underline or walk supersedes it; a report button
+// carries
 // strikethrough+faint under the same states. The frame
 // cells stay normal in every state.
 func dialogButtonRowsState(inner int, buttons []dialogButton, bst dialogButtonsState) [3]string {
@@ -260,18 +261,31 @@ func dialogButtonRowsState(inner int, buttons []dialogButton, bst dialogButtonsS
 			styled := gramLabel(text, 0, st)
 			if bw == 1 {
 				cell = styled
+			} else if st.walk {
+				// Bold inverse across the full
+				// interior, edge to edge inside the
+				// frame (Consistency I, Paulo
+				// Dec 25, 2026): build it here
+				// rather than wrapping gramLabel,
+				// whose walk-off at the label's end
+				// left the right padding unpainted.
+				// The shortcut letter stays
+				// underlined inside the inverse; a
+				// report button keeps its
+				// strikethrough under it.
+				under := text
+				if text != "" {
+					under = gramUnderOn + text[:1] +
+						gramUnderOff + text[1:]
+				}
+				on, off := gramStyle(st)
+				interior := on +
+					strings.Repeat(" ", left) + under +
+					strings.Repeat(" ", pad-left) + off
+				cell = "│" + interior + "│"
 			} else {
 				interior := strings.Repeat(" ", left) + styled +
 					strings.Repeat(" ", pad-left)
-				if st.walk {
-					// Bold inverse inside the frame
-					// only; the label already carries
-					// it, the padding joins it.
-					interior = gramWalkOn +
-						strings.Repeat(" ", left) + styled +
-						strings.Repeat(" ", pad-left) +
-						gramWalkOff
-				}
 				cell = "│" + interior + "│"
 			}
 		}

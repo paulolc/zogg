@@ -230,7 +230,9 @@ func TestV2165AboutFromHelp(t *testing.T) {
 
 // Item 3 core: BACK/FORWARD always visible; disabled
 // dimmed and inert; enabled rest plain, hover bold, walk
-// bold inverse, remembered underlined.
+// bold inverse. (Consistency I superseded the remembered
+// underline with grey backgrounds; see
+// consistency1_test.go.)
 
 func TestV2165NavButtonsAlwaysVisibleDisabled(t *testing.T) {
 	m := root2160(t) // no history stops
@@ -293,12 +295,13 @@ func TestV2165NavButtonStates(t *testing.T) {
 	if !strings.Contains(walk, "\x1b[1;7m") {
 		t.Errorf("walk not bold inverse: %q", walk)
 	}
-	// Remembered button underlined when focus is elsewhere.
+	// No remembered underline when focus is elsewhere
+	// (Consistency I): rest rendering again.
 	m.pager.navFocus = navFocusBody
 	m.pager.navButtonHover = navFocusBody
-	m.pager.lastBackForward = navFocusBack
 	rem := m.pager.navButtonText("< BACK", navFocusBack)
-	if !strings.Contains(rem, "\x1b[4m< BACK") {
-		t.Errorf("remembered button not underlined: %q", rem)
+	if rem != rest {
+		t.Errorf("button after leaving pair = %q, want rest %q",
+			rem, rest)
 	}
 }

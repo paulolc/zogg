@@ -8,6 +8,21 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.16.6 — 2026-12-25
+
+- Consistency I: BACK/FORWARD no longer carry a remembered
+  position, in mark or Tab landing (Tab lands on BACK when
+  available, otherwise FORWARD). Both buttons always carry a
+  grey background across their full width: unavailable
+  darkest, dimmed, no shortcut underline; actionable one
+  level lighter with its `B`/`F` shortcut letter underlined.
+  Hover bolds on the lighter background; walk focus stays
+  bold inverse.
+- Consistency I: a walk-selected dialog button now paints
+  bold inverse across its full interior, edge to edge inside
+  the frame, instead of stopping at the end of the label.
+  Frame cells stay normal; all dialogs share the fix.
+
 ## v2.16.5 — 2026-12-25
 
 - Robustness III item 2: the docnote never pushes the main

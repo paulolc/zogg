@@ -315,15 +315,11 @@ func (m *pagerModel) moveNavSelection(dir linkDir) bool {
 				m.navFocus = navFocusBack
 			}
 		}
-		if m.navFocus == navFocusBack || m.navFocus == navFocusForward {
-			m.lastBackForward = m.navFocus
-		}
 	case dirRight:
 		switch m.navFocus {
 		case navFocusBack:
 			if m.forwardAvailable() {
 				m.navFocus = navFocusForward
-				m.lastBackForward = m.navFocus
 				return true
 			}
 			fallthrough
@@ -766,11 +762,17 @@ func (m *pagerModel) navButtonHoverAt(x int) {
 	}
 }
 
-// navButtonText renders one button in the shared state
-// grammar (v2.16.5): disabled dimmed; resting plain with
-// its `b`/`f` shortcut letter underlined; hover bold;
-// remembered underlined; walk bold inverse. Precedence:
-// disabled, walk, hover, remembered, resting.
+// navButtonText renders one button (Consistency I,
+// Paulo Dec 25, 2026): the pair keeps no remembered
+// position, so there is no remembered/current underline.
+// Both buttons always carry a background across their
+// full width — the field background pair: an unavailable
+// button the darkest grey (muted), dimmed, no shortcut
+// underline, inert; an actionable button one level
+// lighter (input) with its `b`/`f` shortcut letter
+// underlined, hover bold on that background. Walk focus
+// stays bold inverse, shortcut letter underlined inside
+// it. Precedence: disabled, walk, hover, resting.
 func (m pagerModel) navButtonText(label string, focus navFocusKind) string {
 	pad := strings.Repeat(" ", max(navButtonWidth-len(label), 0))
 	plain := label + pad
@@ -780,7 +782,8 @@ func (m pagerModel) navButtonText(label string, focus navFocusKind) string {
 		plain = pad + label
 	}
 	if !m.navButtonAvailable(focus) {
-		return "\x1b[2m" + plain + "\x1b[22m"
+		return m.inputBgMutedOn() + "\x1b[2m" + plain +
+			"\x1b[22m" + inputBgOff
 	}
 	// Underline the first letter of the word, after
 	// any leading "< ".
@@ -794,14 +797,11 @@ func (m pagerModel) navButtonText(label string, focus navFocusKind) string {
 	switch {
 	case m.navFocus == focus:
 		return "\x1b[1;7m" + under + "\x1b[22;27m"
-	case m.navButtonHover == focus && m.lastBackForward == focus:
-		return "\x1b[1;4m" + plain + "\x1b[24;22m"
 	case m.navButtonHover == focus:
-		return "\x1b[1m" + under + "\x1b[22m"
-	case m.lastBackForward == focus:
-		return "\x1b[4m" + plain + "\x1b[24m"
+		return m.inputBgOn() + "\x1b[1m" + under +
+			"\x1b[22m" + inputBgOff
 	}
-	return under
+	return m.inputBgOn() + under + inputBgOff
 }
 
 // navButtonsText renders both buttons as one string,
@@ -1017,8 +1017,6 @@ func (m *pagerModel) recordGroupPosition() {
 	switch m.navFocus {
 	case navFocusDocnoteTitle:
 		m.notes.titleRemembered = true
-	case navFocusBack, navFocusForward:
-		m.lastBackForward = m.navFocus
 	case navFocusExplore:
 		if n := m.exploreSelected(); n != nil && n.section != "" {
 			if m.sectionSel == nil {
@@ -1035,7 +1033,8 @@ func (m *pagerModel) recordGroupPosition() {
 }
 
 // enterFocusGroup opens a group and focuses it at its
-// last position within it.
+// last position within it (BACK/FORWARD excepted: no
+// remembered position, Consistency I).
 func (m *pagerModel) enterFocusGroup(g focusGroup) tea.Cmd {
 	// Leaving the editor (only reachable when the cycle
 	// is invoked around it; Tab inside the editor is
@@ -1048,10 +1047,10 @@ func (m *pagerModel) enterFocusGroup(g focusGroup) tea.Cmd {
 	}
 	switch g.kind {
 	case "backforward":
-		if m.lastBackForward == navFocusForward &&
-			m.forwardAvailable() {
-			m.navFocus = navFocusForward
-		} else if m.backAvailable() {
+		// No remembered position (Consistency I): Tab
+		// into the pair always lands on BACK when
+		// available, otherwise FORWARD.
+		if m.backAvailable() {
 			m.navFocus = navFocusBack
 		} else {
 			m.navFocus = navFocusForward

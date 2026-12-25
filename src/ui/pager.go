@@ -403,10 +403,9 @@ type pagerModel struct {
 	exploreReturnSection string
 	exploreReturnSel     string
 	// Tab group cycle last positions (v2.16.1): each
-	// EXPLORE section's last row node ID, and the last
-	// BACK/FORWARD button stood on.
+	// EXPLORE section's last row node ID. BACK/FORWARD
+	// keeps no remembered position (Consistency I).
 	sectionSel        map[string]string
-	lastBackForward   navFocusKind
 	groupMainSel      int
 	groupMainSelValid bool
 

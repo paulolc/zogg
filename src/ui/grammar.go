@@ -35,6 +35,14 @@ import runewidth "github.com/mattn/go-runewidth"
 // inverse: text/field selection blocks, the field cursor
 // cell, and the followed-passage highlight.
 //
+// BACK/FORWARD (Consistency I, Paulo Dec 25, 2026) keep
+// no remembered position and no current/remembered
+// underline; both always carry a background — unavailable
+// the darkest grey (field muted background), dimmed, no
+// shortcut underline; actionable one level lighter
+// (field input background), shortcut letter underlined,
+// hover bold on it; walk bold inverse as everywhere.
+//
 // Fields (ruling 2) are the one differentiated surface: a
 // resting field shows the input background against the
 // panel/body background; focused, the same background, a

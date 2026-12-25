@@ -92,8 +92,11 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   top-left edge, above the navbar (not on the breadcrumb bar),
   one blank cell between them, FORWARD's text right-aligned
   inside its button (equal size, always visible in the rendered view,
-  dimmed and unselectable with no stop behind them,
-  bold inverse only when focused, `b`/`f` keys) — walk order BACK <->
+  always on a grey background — darkest and dimmed, unselectable,
+  with no stop behind them, one level lighter with the shortcut
+  letter underlined when actionable; no remembered position,
+  Tab into the pair lands on BACK when available, otherwise
+  FORWARD; bold inverse only when focused, `b`/`f` keys) — walk order BACK <->
   FORWARD <-> panel entries <-> document body, PgUp/PgDn page the
   navbar entries while walking it; Esc peels one layer —
   dialog cancel, overlay close, prompt cancel, editor to
