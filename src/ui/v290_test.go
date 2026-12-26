@@ -28,7 +28,7 @@ func TestHistoryTabAndBackWalk(t *testing.T) {
 			m.explore.section)
 	}
 	view := plainOf(m.View())
-	for _, want := range []string{"│ EXPLORE │ TOC │", "▾ HISTORY", "Forward Doc", "Title › alpha", "First Doc", "< BACK", "FORWARD >"} {
+	for _, want := range []string{"│ EXPLORE │ TOC │", "▼ HISTORY", "Forward Doc", "Title › alpha", "First Doc", "< BACK", "FORWARD >"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("history view missing %q", want)
 		}

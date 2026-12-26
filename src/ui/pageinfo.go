@@ -17,8 +17,10 @@ import (
 
 // Page info dialog (design B27, v2.7.4): `i` opens a modal
 // of label/value rows about the current page — title, source
-// (the clickable URL for a web page, the root-relative path
-// for a file; the full filesystem path is never shown),
+// (the clickable URL for a web page; for a file the full
+// filesystem path with ~ for home, Consistency I —
+// root-relative only in shell mode, whose anonymous
+// account must not learn paths outside its root),
 // lines, chars, words, reading time, headings, links
 // internal/external, modified/fetched time, and the
 // conversion route for web pages. Clicking the source row,
@@ -192,7 +194,15 @@ func (m model) pagerPageInfo() *pageInfoState {
 			source += "/" + doc.joplinNotebook
 		}
 	} else if doc.localPath != "" {
-		source = rootRelative(m.infoRoot(), doc.localPath)
+		if m.common.cfg.ShellMode {
+			source = rootRelative(m.infoRoot(), doc.localPath)
+		} else {
+			full := doc.localPath
+			if abs, err := filepath.Abs(full); err == nil {
+				full = abs
+			}
+			source = displayPath(full)
+		}
 	} else {
 		source = "(piped input)"
 	}
@@ -337,6 +347,13 @@ func (m model) pageInfoModal() []string {
 	body := make([]modalRow, 0, len(st.rows)+1)
 	for i, r := range st.rows {
 		value := fitModalText(r.value, max(inner-labelW-2, 1))
+		if strings.HasPrefix(r.value, "~/") ||
+			filepath.IsAbs(r.value) {
+			// A long path middle-truncates so the file
+			// name survives, as on the FILES root line.
+			value = middleTruncatePath(r.value,
+				max(inner-labelW-2, 1))
+		}
 		row := r.label + strings.Repeat(" ",
 			labelW-runewidth.StringWidth(r.label)) + "  " + value
 		if i == st.copyRow && st.copyValue != "" {
@@ -463,7 +480,11 @@ func (m *pagerModel) imageInfo(idx int) *pageInfoState {
 	}
 	rows := []pageInfoRow{{"Alt", img.alt}, {"Source", src}}
 	if m.renderedPath != "" {
-		rows = append(rows, pageInfoRow{"Page", m.renderedPath})
+		page := m.renderedPath
+		if filepath.IsAbs(page) {
+			page = displayPath(page)
+		}
+		rows = append(rows, pageInfoRow{"Page", page})
 	}
 	if img.decoded != nil {
 		b := img.decoded.Bounds()

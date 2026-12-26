@@ -225,10 +225,10 @@ func listExploreDir(cfg Config, n *exploreNode, sortMode string, showHidden, sho
 	var nodes []*exploreNode
 	hiddenCount, unsupportedCount := 0, 0
 
-	// No ".." parent entry (v2.12.2, Paulo): its
-	// semantics did not work, and for now there is no
-	// going up beyond the provided root — the Files
-	// root (and each named root) is the top of its tree.
+	// No ".." entry inside a listing: going up is the
+	// ".." line above the main root's path line, which
+	// re-roots the whole tree (Consistency I); named
+	// roots stay tops of their trees.
 	// No All Markdown virtual collection either
 	// (v2.13.4, Paulo, reversing the B33 design point):
 	// the tree and ? recursive filename search remain.

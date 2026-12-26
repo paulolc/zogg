@@ -8,6 +8,30 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.16.7 — 2026-12-25
+
+- Consistency I: directories in the FILES explorer rest
+  faint, files plain; hover, walk and remembered marks
+  unchanged.
+- Consistency I: Page Info shows a local file's full
+  path (home as `~`) as its copyable Source row,
+  middle-truncated when long; the anonymous shell stays
+  root-relative. Displayed filesystem paths generally
+  show home as `~`.
+- Consistency I: medium triangles `▶`/`▼` replace
+  `▸`/`▾` on every UI expander (EXPLORE sections,
+  directories and collections, ANNOTATIONS layers,
+  DOCNOTE title), budgeted two cells wide for Windows
+  Terminal.
+- Consistency I: the main Files root shows its path as
+  its row (`▼ ~/dev/docs/`), middle-truncated with `…`
+  so both edges stay visible and the opened directory
+  wins when space is short. A `..` line above it
+  re-roots the tree at the parent directory on
+  Enter/click, landing on the previous directory; the
+  line is empty at the filesystem/shell root. Named
+  roots keep their names.
+
 ## v2.16.6 — 2026-12-25
 
 - Consistency I: BACK/FORWARD no longer carry a remembered

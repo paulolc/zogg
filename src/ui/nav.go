@@ -628,24 +628,27 @@ func (m *pagerModel) navTabAtX(x, pw int) int {
 
 // panelPanSlice windows a panel row at the pan offset,
 // marking cut ends with … (B37: no scrollbars, no other
-// edge indicators).
+// edge indicators). Widths are UI cells: ▶/▼/… budget
+// two cells (Windows Terminal), so a row never pushes
+// the panel border there.
 func panelPanSlice(text string, pan, w int) string {
 	if w <= 0 {
 		return ""
 	}
-	full := runewidth.StringWidth(text)
+	full := uiCellWidth(text)
 	if pan > 0 {
-		text = cellSlice(text, pan, pan+w)
+		text = uiCellSlice(text, pan, pan+w)
 		if text != "" {
-			text = "…" + cellSlice(text, 1, w)
+			// … takes the first two cells.
+			text = "…" + uiCellSlice(text, 2, w)
 		}
 	} else {
-		text = cellSlice(text, 0, w)
+		text = uiCellSlice(text, 0, w)
 	}
-	if full > pan+w && w > 0 {
-		text = cellSlice(text, 0, w-1) + "…"
+	if full > pan+w && w > 2 {
+		text = uiCellSlice(text, 0, w-2) + "…"
 	}
-	pad := w - runewidth.StringWidth(text)
+	pad := w - uiCellWidth(text)
 	if pad > 0 {
 		text += strings.Repeat(" ", pad)
 	}
@@ -857,26 +860,32 @@ func (m pagerModel) navEntryText(erow, w int) string {
 }
 
 // exploreEntryText renders one EXPLORE walk row: root
-// elements leftmost, indent below root, single-width
-// glyphs (▸/▾ folders and sections, · leaf, ● current,
-// ★ bookmarked, ↗ web, ✎ has-docnote), detail dim in
-// effect by position; selection inverse, hover bold,
-// current document underlined, forward history and
-// unsupported/ignored/info dimmed. Long rows pan.
+// elements leftmost, indent below root, glyphs (▶/▼
+// folders and sections, · leaf, ● current, ★
+// bookmarked, ↗ web, ✎ has-docnote); the main Files
+// root shows its path (~/…, middle-truncated) under a
+// ".." line, FILES directories rest faint, files plain.
+// Long rows pan.
 func (m pagerModel) exploreEntryText(row, w int) string {
 	if row < 0 || row >= len(m.explore.rows) {
 		return strings.Repeat(" ", w)
 	}
 	n := m.explore.rows[row]
 	if n.kind == exploreSection {
-		glyph := "▸ "
+		glyph := "▶ "
 		if n.expanded {
-			glyph = "▾ "
+			glyph = "▼ "
 		}
 		plain := panelPanSlice(glyph+n.label, 0, w)
 		// Section header per grammar+glyph (v2.16.5):
 		// plain at rest expanded or not, hover bold,
 		// walk bold inverse, remembered underlined.
+		return gramWrap(plain, m.exploreRowState(row, n))
+	}
+	if n.kind == exploreParent {
+		// ".." above the main root's path line; empty
+		// and inert at a root (Consistency I).
+		plain := panelPanSlice(n.label, m.explore.pan, w)
 		return gramWrap(plain, m.exploreRowState(row, n))
 	}
 	current := n.documentPath() != "" &&
@@ -886,11 +895,23 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 	case n.loading:
 		glyph = "… "
 	case n.expandable && n.expanded:
-		glyph = "▾ "
+		glyph = "▼ "
 	case n.expandable:
-		glyph = "▸ "
+		glyph = "▶ "
 	case current:
 		glyph = "● "
+	}
+	if n.mainRoot {
+		// The root row is its path line: ▼ ~/dev/docs/,
+		// middle-truncated to the panel, rightmost
+		// (opened) directory prioritised. It does not
+		// pan; truncation already fits it.
+		plain := glyph + middleTruncatePath(
+			displayDirPath(n.path), max(w-uiCellWidth(glyph), 0))
+		if pad := w - uiCellWidth(plain); pad > 0 {
+			plain += strings.Repeat(" ", pad)
+		}
+		return gramWrap(plain, m.exploreRowState(row, n))
 	}
 	text := strings.Repeat("  ", n.depth) + glyph + n.label
 	// ANNOTATIONS rows (v2.15.1 mockup): the checkbox
@@ -923,12 +944,17 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 		text += " ✎"
 	}
 	if n.detail != "" {
-		text += "  " + n.detail
+		detail := n.detail
+		if filepath.IsAbs(detail) {
+			detail = displayPath(detail)
+		}
+		text += "  " + detail
 	}
 	plain := panelPanSlice(text, m.explore.pan, w)
 	// Grammar (v2.16.5): info dimmed inert; unsupported/
 	// broken/disabled-layer strikethrough+faint report
 	// rows; forward history and ignored plain enabled;
+	// FILES directories faint at rest (Consistency I);
 	// the current document's ● is its mark, no added
 	// underline; hover bold unsuppressed; remembered
 	// underlined; walk bold inverse.
@@ -937,12 +963,16 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 
 // exploreRowState is one EXPLORE row's element state.
 func (m pagerModel) exploreRowState(row int, n *exploreNode) gramState {
+	inert := n.kind == exploreInfo ||
+		(n.kind == exploreParent && n.path == "")
 	return gramState{
-		disabled: n.kind == exploreInfo,
+		disabled: inert,
 		report:   n.report || n.unsupported || n.broken,
 		walk:     m.navFocus == navFocusExplore && row == m.tocSel,
-		hover:    row == m.tocHover && n.kind != exploreInfo,
+		hover:    row == m.tocHover && !inert,
 		current:  row == m.tocSel && m.navFocus != navFocusExplore,
+		faint: n.kind == exploreDir &&
+			n.section == sectionFiles,
 	}
 }
 

@@ -32,7 +32,8 @@ func TestNativeConversionH1(t *testing.T) {
 }
 
 // v2.7.4 B27: i opens PAGE INFO over the pager with the
-// fields; a file path shows root-relative only; Enter
+// fields; a file path shows in full (Consistency I,
+// ~ for home; root-relative only in shell mode); Enter
 // copies with confirmation; Esc and i close.
 func TestPageInfoDialogPager(t *testing.T) {
 	m := exitFixture(t, false)
@@ -70,8 +71,9 @@ func TestPageInfoDialogPager(t *testing.T) {
 			t.Errorf("dialog missing %q:\n%s", want, view)
 		}
 	}
-	if strings.Contains(view, root) {
-		t.Errorf("dialog leaks full path %q:\n%s", root, view)
+	if m.infoDlg.copyValue != displayPath(path) {
+		t.Errorf("copyValue = %q, want full path %q",
+			m.infoDlg.copyValue, displayPath(path))
 	}
 	// Enter copies the source row, confirmation shows.
 	m2, _ = m.Update(kEnter)
@@ -159,7 +161,11 @@ func TestPageInfoDialogListing(t *testing.T) {
 			t.Errorf("root info missing %q:\n%s", want, view)
 		}
 	}
-	if strings.Contains(view, root) {
-		t.Errorf("root info leaks full path:\n%s", view)
+	// The dialog itself shows no path (the FILES root
+	// line behind it legitimately does, Consistency I).
+	for _, r := range m.infoDlg.rows {
+		if strings.Contains(r.value, root) {
+			t.Errorf("root info row leaks full path: %+v", r)
+		}
 	}
 }

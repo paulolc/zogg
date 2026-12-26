@@ -588,7 +588,7 @@ Design (approved Dec 20, 2026):
   headers pinned, expanded rows scroll between rules.
   Root elements start at the leftmost column, indentation
   only below root. Glyphs are single-width text only:
-  `▸`/`▾` closed/open (sections and folders), `·` leaf,
+  `▶`/`▼` closed/open (sections and folders), `·` leaf,
   `●` current document, `★` bookmarked, `↗` web, `✎`
   has-docnote, `…` cut row. No emoji icons.
 - All panels (EXPLORE, TOC, docnote sidepanel) scroll

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -415,7 +414,7 @@ func (m *pagerModel) docnoteDirPath() string {
 		return "Zogg/Notes"
 	}
 	if np.doc != nil && np.doc.dir != "" {
-		return np.doc.dir + string(filepath.Separator)
+		return displayDirPath(np.doc.dir)
 	}
 	return ""
 }

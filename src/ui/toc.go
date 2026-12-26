@@ -875,7 +875,9 @@ func (m *pagerModel) tocReleaseAt(x, y int) (tea.Cmd, bool) {
 			if idx := m.tocEntryAtRow(row); idx >= 0 {
 				if m.navTab == navTabExplore {
 					node := m.explore.rows[idx]
-					if node.kind == exploreInfo {
+					if node.kind == exploreInfo ||
+						(node.kind == exploreParent &&
+							node.path == "") {
 						// Truly inert (v2.16.5 ruling
 						// 6): no focus or selection move.
 						return nil, true
@@ -1018,11 +1020,15 @@ func (m *pagerModel) tocHoverAt(x, y int) {
 	}
 	if m.navTab == navTabContents || m.navTab == navTabExplore {
 		idx := m.tocEntryAtRow(y)
-		// Info rows are hover-inert (ruling 6).
+		// Info rows and the empty reserved ".." row
+		// are hover-inert (ruling 6).
 		if m.navTab == navTabExplore && idx >= 0 &&
-			idx < len(m.explore.rows) &&
-			m.explore.rows[idx].kind == exploreInfo {
-			idx = -1
+			idx < len(m.explore.rows) {
+			n := m.explore.rows[idx]
+			if n.kind == exploreInfo ||
+				(n.kind == exploreParent && n.path == "") {
+				idx = -1
+			}
 		}
 		m.tocHover = idx
 	}
@@ -1111,7 +1117,7 @@ func (m pagerModel) tocBoxRow(row, h, pw int) string {
 		if row == h/2 {
 			// Handle in the last inner cell.
 			text = cellSlice(text, 0, max(0, inner-1))
-			pad := max(0, inner-1-runewidth.StringWidth(
+			pad := max(0, inner-1-uiCellWidth(
 				buildPlainMap(text).plain))
 			return "\x1b[0m│" + text + strings.Repeat(" ", pad) +
 				m.tocHandleCell(row, h, pw) + "│\x1b[0m"

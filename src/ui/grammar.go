@@ -18,11 +18,17 @@ import runewidth "github.com/mattn/go-runewidth"
 //	                    focus nor selection
 //	walk/keyboard focus BOLD inverse, exactly one element
 //	selected/current    underlined, never inverse (a fully
-//	(not focused)       underlined label; glyphs ●/[✓]/▸▾
+//	(not focused)       underlined label; glyphs ●/[✓]/▶▼
 //	                    are state marks and take no added
 //	                    underline for chosen/enabled/
 //	                    expanded, ruling 3)
 //	hover + current     bold + underline
+//
+// Directory rows in FILES (Consistency I, Paulo
+// Dec 25, 2026) rest faint as a kind mark, files plain;
+// faint there is not disabled — hover bolds, walk is
+// bold inverse and remembered underlined, exactly as
+// the grammar above, and only the resting state dims.
 //
 // Enabled-with-report elements (ruling 6: broken
 // references, unsupported/broken EXPLORE rows, disabled-
@@ -74,6 +80,7 @@ type gramState struct {
 	walk     bool // keyboard focus stands here
 	hover    bool // mouse over
 	current  bool // selected/current/remembered, not focused
+	faint    bool // resting kind mark (FILES directories)
 }
 
 // gramStyle returns the SGR on/off pair for a state.
@@ -104,6 +111,8 @@ func gramStyle(s gramState) (on, off string) {
 		return gramUnderOn, gramUnderOff
 	case s.report:
 		return gramReportOn, "\x1b[22;29m"
+	case s.faint:
+		return gramDimOn, gramDimOff
 	}
 	return "", ""
 }

@@ -127,8 +127,8 @@ func TestAccordionPaintAndKeys(t *testing.T) {
 		t.Fatalf("B: tab=%v section=%q", m.navTab, m.explore.section)
 	}
 	view := plainOf(m.View())
-	for _, want := range []string{"│▾ BOOKMARKS", "│▾ Study", "│  · Republic ↗",
-		"│· Root Doc", "│▸ FILES", "│▸ HISTORY"} {
+	for _, want := range []string{"│▼ BOOKMARKS", "│▼ Study", "│  · Republic ↗",
+		"│· Root Doc", "│▶ FILES", "│▶ HISTORY"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("accordion missing %q:\n%s", want, view)
 		}
@@ -137,7 +137,7 @@ func TestAccordionPaintAndKeys(t *testing.T) {
 	// directly above its title.
 	lines := strings.Split(view, "\n")
 	for i, ln := range lines {
-		if strings.Contains(ln, "▾ BOOKMARKS") {
+		if strings.Contains(ln, "▼ BOOKMARKS") {
 			if strings.Contains(lines[i-1], "├") {
 				t.Errorf("rule above BOOKMARKS: %q", lines[i-1])
 			}
@@ -157,7 +157,7 @@ func TestAccordionPaintAndKeys(t *testing.T) {
 	if m.explore.section != sectionFiles {
 		t.Errorf("Enter on FILES header: section=%q", m.explore.section)
 	}
-	if !strings.Contains(plainOf(m.View()), "▸ BOOKMARKS") {
+	if !strings.Contains(plainOf(m.View()), "▶ BOOKMARKS") {
 		t.Error("BOOKMARKS did not collapse")
 	}
 	// e reopens at last-used section; h at HISTORY.

@@ -390,11 +390,18 @@ func (m *pagerModel) selectExploreContext(section string) {
 	}
 	for i, row := range m.explore.rows {
 		if row.kind == exploreSection && row.section == section {
-			// Land on the first content row when there is one.
-			if i+1 < len(m.explore.rows) &&
-				m.explore.rows[i+1].kind != exploreSection &&
-				m.exploreWalkable(i+1) {
-				m.tocSel = i + 1
+			// Land on the first content row when there is
+			// one — the root path line in FILES, not the
+			// ".." line above it.
+			land := i + 1
+			if land < len(m.explore.rows) &&
+				m.explore.rows[land].kind == exploreParent {
+				land++
+			}
+			if land < len(m.explore.rows) &&
+				m.explore.rows[land].kind != exploreSection &&
+				m.exploreWalkable(land) {
+				m.tocSel = land
 			} else {
 				m.tocSel = i
 			}
@@ -469,6 +476,12 @@ func (m *pagerModel) startExploreFind() tea.Cmd {
 func (m *pagerModel) filesFindScope() string {
 	if n := m.exploreSelected(); n != nil && n.provider == "files" {
 		switch n.kind {
+		case exploreParent:
+			// ".." searches from the current root, not
+			// the parent it would re-root to.
+			if n.rootPath != "" {
+				return n.rootPath
+			}
 		case exploreRoot, exploreDir:
 			if n.path != "" {
 				return n.path

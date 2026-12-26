@@ -3302,7 +3302,7 @@ func truncateRunes(s string, n int) string {
 
 // annotationNodes builds the section: Default always
 // exists and is first, other layers alphabetical;
-// [✓]/[ ] enable checkboxes, ▸/▾ expansion (rendered
+// [✓]/[ ] enable checkboxes, ▶/▼ expansion (rendered
 // in nav.go), counts only when collapsed; the
 // expanded layer lists its annotated snippets in
 // document order, ↗ beside hyperlinked ones.

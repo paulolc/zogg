@@ -40,6 +40,7 @@ const (
 	exploreHistory
 	exploreAnnLayer   // ANNOTATIONS layer row (B29)
 	exploreAnnotation // ANNOTATIONS annotation row (B29)
+	exploreParent     // ".." above the main Files root (Consistency I)
 )
 
 type exploreNode struct {
@@ -94,6 +95,10 @@ type exploreNode struct {
 	// rootPath is the confinement/search root for a Files
 	// root and everything under it.
 	rootPath string
+	// mainRoot marks the one Files root that shows its
+	// path as its row, with a ".." line above it;
+	// configured extra roots keep their names.
+	mainRoot bool
 	// hiddenCount/unsupportedCount describe entries the
 	// listing withheld, shown as a dimmed count row.
 	hiddenCount      int
@@ -181,6 +186,10 @@ type explorerState struct {
 	// and selected (v2.12.2); async children loads
 	// advance it.
 	pendingReveal bool
+	// pendingSelectPath: after a ".." re-root, select
+	// this previous directory once the new root's
+	// children land.
+	pendingSelectPath string
 }
 
 type exploreChildrenMsg struct {
@@ -225,6 +234,9 @@ func (m *pagerModel) ensureExplorer() tea.Cmd {
 	m.explore.byID = map[string]*exploreNode{}
 
 	start := m.explorerStartDir()
+	if abs, err := filepath.Abs(start); err == nil {
+		start = abs
+	}
 	if m.explore.section == "" && m.explore.lastSection == "" {
 		m.explore.section = sectionFiles
 		m.explore.lastSection = sectionFiles
@@ -233,7 +245,7 @@ func (m *pagerModel) ensureExplorer() tea.Cmd {
 		id: "files:" + start, provider: "files", section: sectionFiles,
 		kind:  exploreRoot,
 		label: "Files", detail: start, path: start, rootPath: start,
-		expandable: true, expanded: true,
+		mainRoot: true, expandable: true, expanded: true,
 	}
 	m.explore.roots = append(m.explore.roots, files)
 
@@ -287,6 +299,85 @@ func (m *pagerModel) ensureExplorer() tea.Cmd {
 	}
 	m.rebuildExploreRows()
 	return m.loadExploreNode(files)
+}
+
+// mainFilesRoot is the Files root that carries the
+// path line and ".." row, or nil before ensureExplorer.
+func (m *pagerModel) mainFilesRoot() *exploreNode {
+	for _, root := range m.explore.roots {
+		if root.mainRoot {
+			return root
+		}
+	}
+	return nil
+}
+
+// filesParentNode builds the ".." row above the main
+// root (Consistency I): active when a parent directory
+// exists the tree may re-root to — never above the
+// filesystem root, never above the shell root. At a
+// root the row is empty and inert, reserved so the
+// layout does not jump.
+func (m *pagerModel) filesParentNode(root *exploreNode) *exploreNode {
+	n := &exploreNode{
+		id: "files:..:" + root.path, provider: "files",
+		section: sectionFiles, kind: exploreParent,
+		parent: root, rootPath: root.path, context: "Files",
+		loaded: true,
+	}
+	abs, err := filepath.Abs(root.path)
+	if err != nil {
+		return n
+	}
+	parent := filepath.Dir(abs)
+	if parent == abs {
+		return n
+	}
+	if m.common.cfg.ShellMode && !m.common.cfg.servedPath(parent) {
+		return n
+	}
+	n.label = ".."
+	n.path = parent
+	return n
+}
+
+// rerootFilesParent is Enter/click on "..": the main
+// Files tree re-roots at the parent directory, rebuilt
+// expanded with the previous directory among its
+// children; the walk lands on that previous directory
+// once the children load (pendingSelectPath), or stays
+// on the root line when it is withheld (hidden).
+func (m *pagerModel) rerootFilesParent(n *exploreNode) tea.Cmd {
+	root := m.mainFilesRoot()
+	if root == nil || n.path == "" {
+		return nil
+	}
+	prev, err := filepath.Abs(root.path)
+	if err != nil {
+		prev = filepath.Clean(root.path)
+	}
+	parent := n.path
+	root.id = "files:" + parent
+	root.detail = parent
+	root.path = parent
+	root.rootPath = parent
+	root.children = nil
+	root.loaded = false
+	root.loading = false
+	root.loadErr = ""
+	root.expanded = true
+	root.ancestors = nil
+	m.explore.pendingSelectPath = prev
+	m.explore.pan = 0
+	m.rebuildExploreRows()
+	for i, row := range m.explore.rows {
+		if row == root {
+			m.tocSel = i
+			break
+		}
+	}
+	m.clampExploreOffset()
+	return m.loadExploreNode(root)
 }
 
 func (m *pagerModel) explorerStartDir() string {
@@ -378,7 +469,19 @@ func (m *pagerModel) rebuildExploreRows() {
 			}
 			continue
 		}
-		for _, n := range m.sectionContent(sec) {
+		content := m.sectionContent(sec)
+		if sec == sectionFiles {
+			// The ".." line stands above the main root's
+			// path line (Consistency I): walkable when a
+			// parent exists, an empty reserved row at
+			// the filesystem/shell root.
+			if root := m.mainFilesRoot(); root != nil {
+				parent := m.filesParentNode(root)
+				m.explore.byID[parent.id] = parent
+				rows = append(rows, parent)
+			}
+		}
+		for _, n := range content {
 			// The NOTES collections sit directly under the
 			// header (root elements leftmost); their parent
 			// is the hidden Joplin root.
@@ -454,6 +557,16 @@ func (m *pagerModel) onExploreChildren(msg exploreChildrenMsg) tea.Cmd {
 		}
 	}
 	m.rebuildExploreRows()
+	if m.explore.pendingSelectPath != "" && n.mainRoot {
+		prev := m.explore.pendingSelectPath
+		m.explore.pendingSelectPath = ""
+		for _, c := range n.children {
+			if filepath.Clean(c.path) == prev {
+				m.selectExploreNode(c)
+				break
+			}
+		}
+	}
 	return m.advanceReveal()
 }
 
@@ -497,6 +610,8 @@ func (m *pagerModel) loadExploreSelection() tea.Cmd {
 		return m.toggleExploreNode(n)
 	case exploreInfo:
 		return nil
+	case exploreParent:
+		return m.rerootFilesParent(n)
 	case exploreHistory:
 		m.markExploreArrival()
 		m.finishExploreFind()
@@ -637,10 +752,15 @@ func (m *pagerModel) toggleExploreNode(n *exploreNode) tea.Cmd {
 }
 
 // exploreWalkable reports whether a walk row can hold
-// the walk: info rows cannot (v2.16.5 ruling 6).
+// the walk: info rows cannot (v2.16.5 ruling 6), and
+// neither can the empty reserved ".." row at a root.
 func (m pagerModel) exploreWalkable(i int) bool {
-	return i >= 0 && i < len(m.explore.rows) &&
-		m.explore.rows[i].kind != exploreInfo
+	if i < 0 || i >= len(m.explore.rows) {
+		return false
+	}
+	n := m.explore.rows[i]
+	return n.kind != exploreInfo &&
+		!(n.kind == exploreParent && n.path == "")
 }
 
 // nearestExploreWalkable finds the nearest walkable row
@@ -1128,7 +1248,12 @@ func (m *pagerModel) exploreStatusLine() string {
 		parts = append(parts, "Joplin "+m.explore.joplinStatus)
 	}
 	if n := m.exploreSelected(); n != nil && n.context != "" {
-		parts = append(parts, n.context)
+		ctx := n.context
+		if rest, ok := strings.CutPrefix(ctx, "Files/"); ok &&
+			filepath.IsAbs(rest) {
+			ctx = "Files/" + displayPath(rest)
+		}
+		parts = append(parts, ctx)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -1240,13 +1365,12 @@ func (m *pagerModel) revealCurrentInExplore() tea.Cmd {
 	_ = m.setExploreSection(sectionFiles)
 	// Filesystem document: it must live under a Files
 	// root. When it does not (loaded via Open/history
-	// from elsewhere), the Files root retargets to the
-	// document's directory — the root is the top of its
-	// tree and there is no going up (v2.12.2).
+	// from elsewhere), the main Files root retargets to
+	// the document's directory.
 	if m.filesRootFor(doc) == nil && !m.common.cfg.ShellMode {
 		dir := filepath.Dir(doc)
 		for _, root := range m.explore.roots {
-			if root.provider == "files" && root.label == "Files" {
+			if root.mainRoot {
 				root.id = "files:" + dir
 				root.detail = dir
 				root.path = dir

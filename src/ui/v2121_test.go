@@ -176,9 +176,14 @@ func TestStartupExploreEmptyBody(t *testing.T) {
 	if !m.pager.tocOpen() {
 		t.Error("resize collapsed EXPLORE at startup")
 	}
+	// The main root row is its path line under a ".."
+	// line (Consistency I), not "Files" + path.
 	if view := plainOf(m.View().Content); !strings.Contains(view, "HISTORY") ||
-		!strings.Contains(view, "Files") {
-		t.Errorf("startup view missing tabs/Files:\n%s", view)
+		!strings.Contains(view, "FILES") ||
+		!strings.Contains(view, "..") ||
+		!strings.Contains(view, "▼ ") ||
+		!strings.Contains(view, filepath.Base(dir)+"/") {
+		t.Errorf("startup view missing tabs/FILES path line:\n%s", view)
 	}
 }
 
