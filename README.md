@@ -311,6 +311,36 @@ The design record is [docs/glowex-design.md](docs/glowex-design.md)
 (historical sections keep the old name); planned work is in
 [docs/backlog.md](docs/backlog.md).
 
+## HTML prerender
+
+`zogg --prerender -o DIR document.md` renders the document — and,
+recursively, every internal Markdown document it links to — to
+static HTML under `DIR`, mirroring the source tree, with no
+JavaScript in the output. Each page is the full document exactly
+as zogg shows it in the terminal (the pager's rendered column with
+resting link styling, wide lines at full extent scrolling
+horizontally), not a viewport snapshot: cell runs carry explicit
+widths, internal links rewrite to the prerendered `.html`
+siblings, headings carry their anchor `id`s, and a sticky
+table-of-contents sidebar links to them (hidden on narrow
+screens). Colours are the tty phosphor themes — ANSI colours map
+to the theme normal/bold, truecolour and 256-colour reduce to
+luminance on the theme ramp, bold is brighter, not heavier —
+quantized into CSS-variable classes per theme, so setting
+`data-theme` (amber by default, green, white, pink, purple)
+recolours the page. `--width`/`--style` select the column and
+stylesheet exactly as in the terminal; `--theme` picks the
+initial theme; `--font-url` sets the `@font-face` source
+(default `fonts/berkeley-mono-variable.woff2` under the output
+directory — the font file itself is the site's to supply).
+Headings are unscaled and images are link text, matching the
+guest terminal; sidenotes render as endnotes and folds are all
+unfolded, so nothing hides in the fallback. Output is
+deterministic and no terminal is probed, which makes the mode
+suitable as a site build step: a terminal-first site serves the
+prerender as its no-JavaScript/crawler fallback, a static-first
+site serves it as the page and summons the terminal on demand.
+
 ## Installation
 
 Build from source (Go 1.26.7 or later):

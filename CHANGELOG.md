@@ -8,6 +8,38 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.17.0 — 2026-12-26
+
+- B49 HTML prerender: `zogg --prerender -o DIR document.md`
+  renders the document and, recursively, every internal
+  Markdown document it links to, to static HTML with no
+  JavaScript — the full page exactly as zogg shows it in
+  the terminal, not the visible viewport. The source is
+  the pager's rendered document with resting link styling;
+  wide code and table lines keep their full extent and
+  scroll horizontally. Colour truth is the tty phosphor
+  terminal: ANSI colours map to the theme normal/bold,
+  truecolour and 256-colour reduce to luminance on the
+  theme ramp (amberscale), bold is brighter, not heavier;
+  luminance quantizes into CSS-variable classes per theme
+  (amber default, green, white, pink, purple via
+  `--theme`/`data-theme`), so a picker recolours the page
+  and amber needs no JavaScript. Internal links rewrite to
+  prerendered `.html` siblings with fragments kept,
+  heading `id`s come from the anchor map, a sticky TOC
+  sidebar carries anchor links (hidden on narrow screens),
+  and title/meta/Open Graph come from frontmatter or the
+  H1. The text column renders at the configured
+  `--width`/`--style`, CSS-centred, font scaling with the
+  viewport on narrow screens instead of reflowing;
+  `--font-url` sets the `@font-face` source (default
+  `fonts/berkeley-mono-variable.woff2` under the output
+  directory). Headings are unscaled and images are link
+  text, matching the guest terminal; sidenotes render as
+  endnotes and folds are all unfolded, so nothing hides in
+  the fallback. Output is deterministic; no terminal is
+  probed.
+
 ## v2.16.8 — 2026-12-25
 
 - Consistency I: walking up via the `..` line now

@@ -26,6 +26,20 @@ const (
 
 var textSizingDetected = sync.OnceValue(detectTextSizing)
 
+// textSizingSuppressed forces TextSizingEnabled false while
+// set: the HTML prerender (design B49) renders headings
+// unscaled, as the guest terminal shows them, and must not
+// probe the terminal a build happens to run in.
+var textSizingSuppressed bool
+
+// SuppressTextSizing disables text sizing until the returned
+// function is called.
+func SuppressTextSizing() func() {
+	prev := textSizingSuppressed
+	textSizingSuppressed = true
+	return func() { textSizingSuppressed = prev }
+}
+
 // TextSizingEnabled reports whether the terminal supports kitty's text
 // sizing protocol (OSC 66), auto-detecting support on first call and caching
 // the result. Set ZOGG_TEXT_SIZING to on/off to override detection; the
@@ -33,6 +47,9 @@ var textSizingDetected = sync.OnceValue(detectTextSizing)
 // auto-detection has been cached. (The pre-rename GLOW_ spelling was
 // honoured in 2.0.0 and dropped in 2.1.0.)
 func TextSizingEnabled() bool {
+	if textSizingSuppressed {
+		return false
+	}
 	override := os.Getenv("ZOGG_TEXT_SIZING")
 	switch strings.ToLower(strings.TrimSpace(override)) {
 	case "0", "false", "off", "no":

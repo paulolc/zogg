@@ -31,7 +31,7 @@ var (
 	// Version as provided by goreleaser; the source default identifies a
 	// build from source (semantic versioning — release
 	// tooling may override this via ldflags).
-	Version = "2.16.8"
+	Version = "2.17.0"
 	// CommitSHA as provided by goreleaser.
 	CommitSHA = ""
 
@@ -86,6 +86,10 @@ var (
 	showLineNumbers  bool
 	preserveNewLines bool
 	mouse            bool
+	prerender        bool
+	prerenderOut     string
+	prerenderFont    string
+	prerenderTheme   string
 
 	rootCmd = &cobra.Command{
 		Use:   "zogg [SOURCE|DIR]",
@@ -263,6 +267,9 @@ func validateOptions(cmd *cobra.Command) error {
 	if pager && tui {
 		return errors.New("cannot use both pager and tui")
 	}
+	if prerender && (pager || tui) {
+		return errors.New("cannot use prerender with pager or tui")
+	}
 
 	// validate the glamour style
 	style = viper.GetString("style")
@@ -272,13 +279,16 @@ func validateOptions(cmd *cobra.Command) error {
 
 	isTerminal := term.IsTerminal(int(os.Stdout.Fd()))
 	// We want to use a special no-TTY style, when stdout is not a terminal
-	// and there was no specific style passed by arg
-	if !isTerminal && !cmd.Flags().Changed("style") {
+	// and there was no specific style passed by arg. The
+	// prerender (design B49) is exempt: it renders with the
+	// configured style and width exactly, whatever terminal
+	// the build runs in, so its output is deterministic.
+	if !prerender && !isTerminal && !cmd.Flags().Changed("style") {
 		style = "notty"
 	}
 
 	// Detect terminal width
-	if !cmd.Flags().Changed("width") { //nolint:nestif
+	if !prerender && !cmd.Flags().Changed("width") { //nolint:nestif
 		if isTerminal && width == 0 {
 			w, _, err := term.GetSize(int(os.Stdout.Fd()))
 			if err == nil {
@@ -307,7 +317,51 @@ func stdinIsPipe() (bool, error) {
 	return false, nil
 }
 
+// runPrerender is the headless HTML prerender (design B49):
+// the entry document and its recursively linked internal
+// Markdown documents become static, JavaScript-free HTML
+// pages under the output directory, mirroring the source
+// tree. It renders with the configured style and width —
+// the same stylesheet and column the guest terminal uses —
+// and prints each written path.
+func runPrerender(entry string) error {
+	cfg := ui.Config{
+		GlamourStyle:           style,
+		ImplicitLinks:          implicitLinks,
+		PreserveNewLines:       preserveNewLines,
+		MermaidRenderer:        mermaidRenderer,
+		MermaidRendererTimeout: mermaidTimeout,
+		Version:                Version,
+	}
+	if configuredWidth > 0 {
+		cfg.GlamourMaxWidth = configuredWidth
+	} else {
+		cfg.GlamourMaxWidth = 80
+	}
+	if cacheBase, err := os.UserCacheDir(); err == nil {
+		cfg.MermaidCacheDir = filepath.Join(cacheBase, "zogg", "zogg-mermaid")
+	}
+	written, err := ui.Prerender(cfg, entry, ui.PrerenderOptions{
+		OutputDir: prerenderOut,
+		FontURL:   prerenderFont,
+		Theme:     prerenderTheme,
+	})
+	for _, path := range written {
+		fmt.Println(path)
+	}
+	return err
+}
+
 func execute(cmd *cobra.Command, args []string) error {
+	if prerender {
+		if shellMode {
+			return errors.New("cannot prerender in shell mode")
+		}
+		if len(args) != 1 {
+			return errors.New("prerender takes exactly one Markdown document (or a directory holding index.md/README.md)")
+		}
+		return runPrerender(args[0])
+	}
 	// Login-shell mode (design B17): sshd execs zogg with a
 	// PTY and no arguments; the session is the browser over
 	// the confined root, whatever was passed.
@@ -780,6 +834,10 @@ func init() {
 	rootCmd.Flags().BoolVarP(&preserveNewLines, "preserve-new-lines", "n", false, "preserve newlines in the output")
 	rootCmd.Flags().BoolVarP(&mouse, "mouse", "m", true, "mouse support (TUI-mode only)")
 	rootCmd.Flags().BoolVar(&noCache, "no-cache", false, "run with no cache: web, diagram and image caches are neither read nor written")
+	rootCmd.Flags().BoolVar(&prerender, "prerender", false, "render the document and its linked Markdown documents to static HTML (no JavaScript), exactly as shown in the terminal")
+	rootCmd.Flags().StringVarP(&prerenderOut, "output", "o", ".", "prerender output directory")
+	rootCmd.Flags().StringVar(&prerenderFont, "font-url", "fonts/berkeley-mono-variable.woff2", "prerender @font-face URL (relative paths resolve against the output directory)")
+	rootCmd.Flags().StringVar(&prerenderTheme, "theme", "amber", "prerender phosphor theme: amber, green, white, pink or purple")
 	rootCmd.Flags().BoolVar(&shellMode, "shell", false, "login-shell mode: browse-only over a confined root (for sshd; -c takes a single URL or in-root path deep link)")
 	rootCmd.Flags().StringVar(&shellRootFlag, "shell-root", "", "confinement root for login-shell mode (default: home directory)")
 	_ = rootCmd.Flags().MarkHidden("mouse")

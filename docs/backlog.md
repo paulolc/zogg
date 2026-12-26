@@ -72,6 +72,10 @@ Still to be implemented:
 
 Already implemented:
 
+- **B49 — HTML prerender** (v2.17.0): full document and
+  its linked Markdown set rendered to static
+  no-JavaScript HTML exactly as in the terminal, phosphor
+  colours, sticky TOC; designed Dec 26, 2026.
 - **B41 — Docnotes and passage references** (v2.13.0):
   one docnote per document identity, snapshot-pinned
   text-fragment references replacing citation capture;
@@ -1094,6 +1098,70 @@ full account and what carries over; expiry behaviour
 and multiple-trial prevention; relation to payment, if
 any; relation to B47 ephemeral anonymous storage and to
 personalised shell accounts.
+
+### B49 — HTML prerender
+
+Status: done, delivered v2.17.0 (designed Dec 26, 2026;
+Paulo approved the design points, with point 2 replaced by
+the two-mode shell, tty backlog item 19, and ordered the
+build as 2.17 the same day; B43 slips). A headless
+prerender mode (name open, `--prerender` proposed) that
+renders a Markdown document to static HTML exactly as zogg
+shows it in the terminal — full page, not the visible
+viewport — with no JavaScript in the output. Purpose: the
+unkernel homepage in two modes, terminal-first
+(tty.paulolc.pt, static page as fallback for crawlers,
+no-JS and boot failure) and static-first (blog/personal
+page, static page primary, terminal summoned on demand).
+
+Settled design:
+
+- Source is the full rendered document (`cleanContent` plus
+  resting link styling), never the `View()` frame: every
+  line, canonical and unclipped, wide code/table lines at
+  full extent (horizontal scroll in the page, as panning
+  does in the terminal). No terminal chrome (status bar,
+  breadcrumb, BACK/FORWARD); a sticky TOC sidebar from the
+  TOC entries, anchor links, hidden on narrow screens.
+- Cells via ultraviolet `StyledString` (already a Bubble
+  Tea dependency): grapheme, width, fg/bg, underline,
+  attributes, OSC 8 target. Adjacent same-style cells merge
+  into runs; one row element per line; explicit run widths
+  in cells so fallback glyphs cannot shift a row. Font is
+  the site's embedded Berkeley Mono; 16px, line-height 1.0.
+- Colour truth is the tty phosphor terminal, not full
+  colour: port `amberscale` (tty-site `src/main.js`) into
+  the emitter — ANSI colours to theme normal/bold,
+  truecolour/256-colour reduced to luminance on the theme
+  ramp, bold brighter not heavier. Luminance quantized
+  into classes driven by CSS variables per theme (amber
+  default, green/white/pink/purple), so the theme picker
+  recolours the static page and amber needs no JavaScript.
+  Default fg/bg and palette are explicit inputs; no
+  terminal probing, output reproducible and diffable.
+- Whole linked set in one build pass: internal Markdown
+  links rewrite to prerendered `.html` siblings, heading
+  `id`s from the anchor map, real `<a href>`, title/meta/
+  Open Graph from frontmatter or H1, link hover and text
+  selection in CSS matching zogg hover and theme selection
+  colour. No hidden semantic duplicate of the body.
+- Geometry: column only, at the width the guest zogg will
+  use; CSS centres it and scales the font with `vw` on
+  narrow screens instead of reflowing (reflow would break
+  tables, code and box-drawing).
+- Capability matching with the guest terminal (xterm.js
+  5.5.0, FitAddon only): headings unscaled (no OSC 66),
+  images as link text (no sixel). Diverge where hiding
+  content would defeat the fallback: sidenotes as endnotes,
+  folds all unfolded.
+- Dedicated homepage stylesheet and zogg config in
+  tty-site, consumed by both the guest image and the
+  prerender step in the site build, so wrap and contrast
+  structure cannot drift. Generated HTML committed or
+  produced at deploy: open, diff noise only.
+- The summon-to-zogg half depends on zogg in the guest
+  (tty backlog item 9, aarch64 build); the prerender and
+  static shells can ship before that lands.
 
 ### B7 — Form widgets
 
