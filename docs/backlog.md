@@ -20,7 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. The Dec 26, 2026 prerender patch — triangles
+- (Empty. The Dec 26, 2026 untinted-default-foreground
+  fix — page default #d0d0d0 instead of xterm.js #ffffff,
+  restoring the normal/brightest-white hierarchy —
+  shipped in v2.17.2.)
+- (The Dec 26, 2026 prerender patch — triangles
   ⏵/⏷→▶/▼ in HTML, `--theme` renamed `--tint` with
   untinted full colour as the no-tint default, JetBrains
   Mono symbol fallback — shipped in v2.17.1.)

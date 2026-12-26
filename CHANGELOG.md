@@ -8,6 +8,18 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.17.2 — 2026-12-26
+
+- Prerender untinted default foreground is #d0d0d0, not
+  xterm.js's #ffffff. Body text carries no stylesheet
+  colour, so it inherited pure white — identical to
+  headings' explicit brightest white, killing the
+  normal/brightest hierarchy. #d0d0d0 is the stylesheet's
+  own normal-text grey, as a real terminal's softer
+  default foreground behaves. Background, palette,
+  selection, hover and tinted modes unchanged; reverse
+  video of the default is now #000000 on #d0d0d0.
+
 ## v2.17.1 — 2026-12-26
 
 - Prerender `--tint` replaces `--theme`: `--tint amber`

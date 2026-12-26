@@ -331,9 +331,10 @@ ramp, bold is brighter, not heavier, quantized into
 CSS-variable classes per tint, so setting `data-tint`
 recolours the page. With no `--tint` the page is untinted
 full colour, as in a regular terminal: truecolour and
-256-colour pass through exact, the default
-foreground/background and ANSI palette are xterm.js's
-defaults, and bold is font-weight bold. The font stack is
+256-colour pass through exact, the background and ANSI
+palette are xterm.js's defaults, the default foreground
+is #d0d0d0 (so uncoloured body text stays distinct from
+explicit brightest white), and bold is font-weight bold. The font stack is
 Berkeley Mono with JetBrains Mono as symbol fallback (both
 advance 0.6em, so the cell grid holds; `--font-url` and
 `--font-url-jetbrains` set the `@font-face` sources,

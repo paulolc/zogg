@@ -256,7 +256,7 @@ func TestPrerenderTint(t *testing.T) {
 	}
 }
 
-// v2.17.1: untinted colour resolution — xterm.js default
+// v2.17.1/v2.17.2: untinted colour resolution — xterm.js
 // palette, exact indexed/truecolour passthrough, bold as
 // font-weight (brightening basic foregrounds), reverse
 // swaps resolved defaults.
@@ -273,7 +273,10 @@ func TestPrerenderUntinted(t *testing.T) {
 		{uv.Style{Fg: ansi.BrightRed}, "", "color:#ef2929;"},
 		{uv.Style{Fg: ansi.Black}, "", "color:#2e3436;"},
 		{uv.Style{Bg: ansi.Blue}, "", "background:#3465a4;"},
-		{uv.Style{Attrs: uv.AttrReverse}, "", "color:#000000;background:#ffffff;"},
+		{uv.Style{Attrs: uv.AttrReverse}, "", "color:#000000;background:#d0d0d0;"},
+		// Explicit brightest white is not the page default
+		// (#d0d0d0), so it is always declared (v2.17.2).
+		{uv.Style{Fg: ansi.RGBColor{R: 0xff, G: 0xff, B: 0xff}}, "", "color:#ffffff;"},
 		{uv.Style{Fg: ansi.IndexedColor(196)}, "", "color:#ff0000;"},
 		{uv.Style{Fg: ansi.IndexedColor(240)}, "", "color:#585858;"},
 		{uv.Style{Fg: ansi.RGBColor{R: 0x12, G: 0x34, B: 0x56}}, "", "color:#123456;"},

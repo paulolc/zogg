@@ -660,9 +660,15 @@ func cellClass(st uv.Style) string {
 // --- untinted full colour (xterm.js defaults) ---
 
 // The xterm.js default theme (ThemeService.ts in
-// @xterm/xterm 5.5.0): foreground #ffffff, background
-// #000000, selection rgba(255,255,255,0.3), and the ANSI
-// palette below. Indexed colours 16-231 use the cube steps
+// @xterm/xterm 5.5.0): background #000000, selection
+// rgba(255,255,255,0.3), and the ANSI palette below.
+// The default foreground is deliberately not xterm.js's
+// #ffffff: body text carries no stylesheet colour, so it
+// would collide with headings' explicit brightest white
+// and kill the normal/brightest hierarchy (Paulo,
+// Dec 26, 2026). #d0d0d0 is the stylesheet's own
+// normal-text grey, as a real terminal's softer default
+// foreground behaves. Indexed colours 16-231 use the cube steps
 // 0,95,135,175,215,255 and 232-255 greys 8+10n, as
 // xterm.js generates them.
 var xtermANSI16 = [16]string{
@@ -673,9 +679,9 @@ var xtermANSI16 = [16]string{
 }
 
 const (
-	xtermDefaultFg = "#ffffff"
-	xtermDefaultBg = "#000000"
-	xtermSelection = "rgba(255,255,255,0.3)"
+	untintedDefaultFg = "#d0d0d0"
+	xtermDefaultBg    = "#000000"
+	xtermSelection    = "rgba(255,255,255,0.3)"
 )
 
 func xtermIndexedHex(n int) string {
@@ -724,7 +730,7 @@ func cellStyleUntinted(st uv.Style) (string, string) {
 	bold := st.Attrs&uv.AttrBold != 0
 	fg, fgSet := colourHex(st.Fg, false, bold)
 	if !fgSet {
-		fg = xtermDefaultFg
+		fg = untintedDefaultFg
 	}
 	bg, bgSet := colourHex(st.Bg, true, false)
 	if !bgSet {
@@ -734,7 +740,7 @@ func cellStyleUntinted(st uv.Style) (string, string) {
 		fg, bg = bg, fg
 	}
 	var style strings.Builder
-	if fg != xtermDefaultFg {
+	if fg != untintedDefaultFg {
 		style.WriteString("color:" + fg + ";")
 	}
 	if bg != xtermDefaultBg {
@@ -998,8 +1004,8 @@ func prerenderCSS(cols int, fontURL, fontURLJetBrains, tint string) string {
 			b.WriteString("}\n")
 		}
 	}
-	pageBg, pageFg, tocFg, tocHover, hover, selection := xtermDefaultBg, xtermDefaultFg,
-		xtermDefaultFg, xtermDefaultFg, "", xtermSelection
+	pageBg, pageFg, tocFg, tocHover, hover, selection := xtermDefaultBg, untintedDefaultFg,
+		untintedDefaultFg, untintedDefaultFg, "", xtermSelection
 	if tinted {
 		pageBg, pageFg = "var(--p0)", fmt.Sprintf("var(--p%d)", levelNormal)
 		tocFg, tocHover = pageFg, fmt.Sprintf("var(--p%d)", levelBold)
