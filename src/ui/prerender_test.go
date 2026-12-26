@@ -14,7 +14,7 @@ import (
 // runs with explicit cell widths, escapes HTML, and keeps
 // wide graphemes at their terminal width.
 func TestPrerenderRowRuns(t *testing.T) {
-	runs := rowRuns("ab \x1b[38;5;196mcd\x1b[0m <&> コン😀", nil)
+	runs := rowRuns("ab \x1b[38;5;196mcd\x1b[0m <&> コン😀", nil, true)
 	var texts []string
 	total := 0
 	for _, r := range runs {
@@ -178,12 +178,17 @@ func TestPrerenderLinkedSet(t *testing.T) {
 		`id="fixture-home"`,                        // heading id from anchor map
 		`<a href="#fixture-home">Fixture Home</a>`, // TOC anchor
 		"&amp; ampersand",                          // escaped
-		`data-theme="amber"`,
 		`src:url("fonts/berkeley-mono-variable.woff2")`,
+		`src:url("fonts/jetbrains-mono-variable.woff2")`,
+		`font-family:"Berkeley Mono","JetBrains Mono"`,
+		`background:#000000`, // untinted default: xterm.js background
 	} {
 		if !strings.Contains(index, want) {
 			t.Errorf("index.html missing %q", want)
 		}
+	}
+	if strings.Contains(index, "data-tint") {
+		t.Error("untinted index.html carries a data-tint")
 	}
 	if strings.Contains(index, "<script") {
 		t.Error("index.html contains JavaScript")
@@ -195,6 +200,7 @@ func TestPrerenderLinkedSet(t *testing.T) {
 		`href="../index.html"`, // relative path preserved upward
 		`id="details"`,
 		`src:url("../fonts/berkeley-mono-variable.woff2")`, // font resolves from subdir
+		`src:url("../fonts/jetbrains-mono-variable.woff2")`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("sub/page.html missing %q", want)
@@ -224,24 +230,89 @@ func TestPrerenderDeterministic(t *testing.T) {
 	}
 }
 
-// B49: theme selection and validation.
-func TestPrerenderTheme(t *testing.T) {
+// v2.17.1: tint selection and validation. No tint is
+// untinted full colour; an unknown tint errors.
+func TestPrerenderTint(t *testing.T) {
 	src := writePrerenderFixture(t)
 	cfg := Config{GlamourStyle: "dark", GlamourMaxWidth: 80}
 	out := filepath.Join(t.TempDir(), "out")
 	if _, err := Prerender(cfg, filepath.Join(src, "index.md"),
-		PrerenderOptions{OutputDir: out, Theme: "green"}); err != nil {
+		PrerenderOptions{OutputDir: out, Tint: "green"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(out, "index.html"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), `data-theme="green"`) {
-		t.Error("green theme not selected")
+	if !strings.Contains(string(data), `data-tint="green"`) {
+		t.Error("green tint not selected")
+	}
+	if !strings.Contains(string(data), "--p11:#00c853") {
+		t.Error("green tint variables not on :root")
 	}
 	if _, err := Prerender(cfg, filepath.Join(src, "index.md"),
-		PrerenderOptions{OutputDir: out, Theme: "chartreuse"}); err == nil {
-		t.Error("unknown theme accepted")
+		PrerenderOptions{OutputDir: out, Tint: "chartreuse"}); err == nil {
+		t.Error("unknown tint accepted")
+	}
+}
+
+// v2.17.1: untinted colour resolution — xterm.js default
+// palette, exact indexed/truecolour passthrough, bold as
+// font-weight (brightening basic foregrounds), reverse
+// swaps resolved defaults.
+func TestPrerenderUntinted(t *testing.T) {
+	cases := []struct {
+		style     uv.Style
+		wantClass string
+		wantStyle string
+	}{
+		{uv.Style{}, "", ""}, // defaults need no declarations
+		{uv.Style{Attrs: uv.AttrBold}, "bold", ""},
+		{uv.Style{Fg: ansi.Red}, "", "color:#cc0000;"},
+		{uv.Style{Fg: ansi.Red, Attrs: uv.AttrBold}, "bold", "color:#ef2929;"},
+		{uv.Style{Fg: ansi.BrightRed}, "", "color:#ef2929;"},
+		{uv.Style{Fg: ansi.Black}, "", "color:#2e3436;"},
+		{uv.Style{Bg: ansi.Blue}, "", "background:#3465a4;"},
+		{uv.Style{Attrs: uv.AttrReverse}, "", "color:#000000;background:#ffffff;"},
+		{uv.Style{Fg: ansi.IndexedColor(196)}, "", "color:#ff0000;"},
+		{uv.Style{Fg: ansi.IndexedColor(240)}, "", "color:#585858;"},
+		{uv.Style{Fg: ansi.RGBColor{R: 0x12, G: 0x34, B: 0x56}}, "", "color:#123456;"},
+		{uv.Style{Underline: uv.UnderlineSingle, UnderlineColor: ansi.Green}, "ul1", "--tdc:#4e9a06;"},
+		{uv.Style{Attrs: uv.AttrItalic | uv.AttrFaint}, "it dim", ""},
+	}
+	for _, tc := range cases {
+		class, style := cellStyleUntinted(tc.style)
+		if class != tc.wantClass || style != tc.wantStyle {
+			t.Errorf("cellStyleUntinted(%+v) = %q, %q; want %q, %q",
+				tc.style, class, style, tc.wantClass, tc.wantStyle)
+		}
+	}
+	if got := xtermIndexedHex(16); got != "#000000" {
+		t.Errorf("xtermIndexedHex(16) = %q, want #000000", got)
+	}
+	if got := xtermIndexedHex(231); got != "#ffffff" {
+		t.Errorf("xtermIndexedHex(231) = %q, want #ffffff", got)
+	}
+}
+
+// v2.17.1: the medium triangles substitute to the black
+// triangles in HTML only, at the same one-cell width, in
+// both colour modes; block chars beside them keep their
+// columns.
+func TestPrerenderTriangles(t *testing.T) {
+	for _, tinted := range []bool{true, false} {
+		runs := rowRuns("⏵─⏷│▶▼", nil, tinted)
+		var text strings.Builder
+		total := 0
+		for _, r := range runs {
+			text.WriteString(r.text)
+			total += r.width
+		}
+		if text.String() != "▶─▼│▶▼" {
+			t.Errorf("tinted=%v triangles = %q, want ▶─▼│▶▼", tinted, text.String())
+		}
+		if total != 6 {
+			t.Errorf("tinted=%v width = %d, want 6", tinted, total)
+		}
 	}
 }

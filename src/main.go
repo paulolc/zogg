@@ -31,7 +31,7 @@ var (
 	// Version as provided by goreleaser; the source default identifies a
 	// build from source (semantic versioning — release
 	// tooling may override this via ldflags).
-	Version = "2.17.0"
+	Version = "2.17.1"
 	// CommitSHA as provided by goreleaser.
 	CommitSHA = ""
 
@@ -89,7 +89,8 @@ var (
 	prerender        bool
 	prerenderOut     string
 	prerenderFont    string
-	prerenderTheme   string
+	prerenderFontJB  string
+	prerenderTint    string
 
 	rootCmd = &cobra.Command{
 		Use:   "zogg [SOURCE|DIR]",
@@ -342,9 +343,10 @@ func runPrerender(entry string) error {
 		cfg.MermaidCacheDir = filepath.Join(cacheBase, "zogg", "zogg-mermaid")
 	}
 	written, err := ui.Prerender(cfg, entry, ui.PrerenderOptions{
-		OutputDir: prerenderOut,
-		FontURL:   prerenderFont,
-		Theme:     prerenderTheme,
+		OutputDir:        prerenderOut,
+		FontURL:          prerenderFont,
+		FontURLJetBrains: prerenderFontJB,
+		Tint:             prerenderTint,
 	})
 	for _, path := range written {
 		fmt.Println(path)
@@ -836,8 +838,9 @@ func init() {
 	rootCmd.Flags().BoolVar(&noCache, "no-cache", false, "run with no cache: web, diagram and image caches are neither read nor written")
 	rootCmd.Flags().BoolVar(&prerender, "prerender", false, "render the document and its linked Markdown documents to static HTML (no JavaScript), exactly as shown in the terminal")
 	rootCmd.Flags().StringVarP(&prerenderOut, "output", "o", ".", "prerender output directory")
-	rootCmd.Flags().StringVar(&prerenderFont, "font-url", "fonts/berkeley-mono-variable.woff2", "prerender @font-face URL (relative paths resolve against the output directory)")
-	rootCmd.Flags().StringVar(&prerenderTheme, "theme", "amber", "prerender phosphor theme: amber, green, white, pink or purple")
+	rootCmd.Flags().StringVar(&prerenderFont, "font-url", "fonts/berkeley-mono-variable.woff2", "prerender Berkeley Mono @font-face URL (relative paths resolve against the output directory)")
+	rootCmd.Flags().StringVar(&prerenderFontJB, "font-url-jetbrains", "fonts/jetbrains-mono-variable.woff2", "prerender JetBrains Mono fallback @font-face URL (relative paths resolve against the output directory)")
+	rootCmd.Flags().StringVar(&prerenderTint, "tint", "", "prerender phosphor tint: amber, green, white, pink or purple (omit for untinted full colour, xterm.js default palette)")
 	rootCmd.Flags().BoolVar(&shellMode, "shell", false, "login-shell mode: browse-only over a confined root (for sshd; -c takes a single URL or in-root path deep link)")
 	rootCmd.Flags().StringVar(&shellRootFlag, "shell-root", "", "confinement root for login-shell mode (default: home directory)")
 	_ = rootCmd.Flags().MarkHidden("mouse")

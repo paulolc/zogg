@@ -28,16 +28,30 @@ import (
 // wide code and table lines at full extent, scrolling
 // horizontally in the page as panning does in the terminal.
 //
-// Colour truth is the tty phosphor terminal, not full
-// colour: amberscale (tty-site src/main.js) is ported here —
-// ANSI colours map to the theme normal/bold, truecolour and
-// 256-colour reduce to luminance on the theme ramp, bold is
-// brighter, not heavier. Luminance is quantized into classes
-// driven by CSS variables per theme (amber default, green,
-// white, pink, purple), so a theme picker recolours the
-// static page by setting data-theme and amber needs no
-// JavaScript at all. No terminal is probed; the output is
+// Colour has two modes. With a tint (--tint amber, green,
+// white, pink or purple) the page matches the tty phosphor
+// terminal: amberscale (tty-site src/main.js) is ported
+// here — ANSI colours map to the tint normal/bold,
+// truecolour and 256-colour reduce to luminance on the tint
+// ramp, bold is brighter, not heavier. Luminance is
+// quantized into classes driven by CSS variables per tint,
+// so a picker recolours the static page by setting
+// data-tint and the initial tint needs no JavaScript.
+// Without a tint the page is a regular terminal in full
+// colour: truecolour and 256-colour pass through exact,
+// default foreground/background and the ANSI palette are
+// xterm.js's defaults, and bold is font-weight bold. No
+// terminal is probed in either mode; the output is
 // deterministic and diffable.
+//
+// The font stack is Berkeley Mono primary with JetBrains
+// Mono second: Berkeley lacks much of the symbol range
+// (box-drawing corners, geometric shapes), JetBrains
+// covers it, and both advance 0.6em, so per-glyph fallback
+// keeps the one-cell grid. Neither has ⏵/⏷, which
+// browsers would fall back to a double-width emoji glyph
+// for, so the emitter substitutes ▶/▼ (present in both
+// fonts at one cell); terminal rendering is unchanged.
 //
 // Capability matching with the guest terminal (xterm.js, fit
 // addon only): headings unscaled (no OSC 66), images as link
@@ -48,8 +62,8 @@ import (
 // defaults are unchanged.
 
 // PrerenderOptions selects the output directory, the font
-// URL the emitted @font-face references, and the initial
-// phosphor theme.
+// URLs the emitted @font-face rules reference, and the
+// phosphor tint.
 type PrerenderOptions struct {
 	// OutputDir receives the generated .html files, mirroring
 	// the source tree relative to the linked set's common
@@ -62,12 +76,20 @@ type PrerenderOptions struct {
 	// fonts/berkeley-mono-variable.woff2, the tty site's
 	// layout — the font file itself is supplied by the site.
 	FontURL string
-	// Theme is the initial data-theme: amber (default),
-	// green, white, pink or purple.
-	Theme string
+	// FontURLJetBrains is the JetBrains Mono fallback font,
+	// resolved like FontURL. Empty selects
+	// fonts/jetbrains-mono-variable.woff2.
+	FontURLJetBrains string
+	// Tint is the phosphor tint: amber, green, white, pink
+	// or purple. Empty (the default) is untinted full
+	// colour with the xterm.js default palette.
+	Tint string
 }
 
-const prerenderDefaultFont = "fonts/berkeley-mono-variable.woff2"
+const (
+	prerenderDefaultFont          = "fonts/berkeley-mono-variable.woff2"
+	prerenderDefaultFontJetBrains = "fonts/jetbrains-mono-variable.woff2"
+)
 
 // prerenderVirtualWidth is the width of the virtual terminal
 // the document renders for: wide enough that wide tables
@@ -101,11 +123,13 @@ func Prerender(cfg Config, entry string, opts PrerenderOptions) ([]string, error
 	if opts.FontURL == "" {
 		opts.FontURL = prerenderDefaultFont
 	}
-	if opts.Theme == "" {
-		opts.Theme = "amber"
+	if opts.FontURLJetBrains == "" {
+		opts.FontURLJetBrains = prerenderDefaultFontJetBrains
 	}
-	if _, ok := phosphorThemes[opts.Theme]; !ok {
-		return nil, fmt.Errorf("prerender: unknown theme %q (amber, green, white, pink, purple)", opts.Theme)
+	if opts.Tint != "" {
+		if _, ok := phosphorThemes[opts.Tint]; !ok {
+			return nil, fmt.Errorf("prerender: unknown tint %q (amber, green, white, pink, purple; omit --tint for full colour)", opts.Tint)
+		}
 	}
 	entryPath, err := prerenderEntryPath(entry)
 	if err != nil {
@@ -579,6 +603,7 @@ type cellRun struct {
 	text  string
 	width int
 	class string
+	style string // extra inline declarations (untinted colours)
 	href  string
 }
 
@@ -632,10 +657,132 @@ func cellClass(st uv.Style) string {
 	return strings.Join(classes, " ")
 }
 
+// --- untinted full colour (xterm.js defaults) ---
+
+// The xterm.js default theme (ThemeService.ts in
+// @xterm/xterm 5.5.0): foreground #ffffff, background
+// #000000, selection rgba(255,255,255,0.3), and the ANSI
+// palette below. Indexed colours 16-231 use the cube steps
+// 0,95,135,175,215,255 and 232-255 greys 8+10n, as
+// xterm.js generates them.
+var xtermANSI16 = [16]string{
+	"#2e3436", "#cc0000", "#4e9a06", "#c4a000",
+	"#3465a4", "#75507b", "#06989a", "#d3d7cf",
+	"#555753", "#ef2929", "#8ae234", "#fce94f",
+	"#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
+}
+
+const (
+	xtermDefaultFg = "#ffffff"
+	xtermDefaultBg = "#000000"
+	xtermSelection = "rgba(255,255,255,0.3)"
+)
+
+func xtermIndexedHex(n int) string {
+	if n < 16 {
+		return xtermANSI16[n]
+	}
+	if n >= 232 {
+		v := 8 + (n-232)*10
+		return fmt.Sprintf("#%02x%02x%02x", v, v, v)
+	}
+	steps := [6]int{0, 95, 135, 175, 215, 255}
+	n -= 16
+	return fmt.Sprintf("#%02x%02x%02x",
+		steps[n/36], steps[(n/6)%6], steps[n%6])
+}
+
+// colourHex resolves one cell colour to an exact hex value
+// for the untinted page. Bold brightens a basic foreground
+// (xterm.js drawBoldTextInBrightColors, its default);
+// indexed and true colours pass through exact.
+func colourHex(c color.Color, isBg, bold bool) (string, bool) {
+	if c == nil {
+		return "", false
+	}
+	switch col := c.(type) {
+	case ansi.BasicColor:
+		n := int(col)
+		if bold && !isBg && n < 8 {
+			n += 8
+		}
+		return xtermANSI16[n], true
+	case ansi.IndexedColor:
+		return xtermIndexedHex(int(col)), true
+	default:
+		r, g, b, _ := c.RGBA()
+		return fmt.Sprintf("#%02x%02x%02x", uint8(r>>8), uint8(g>>8), uint8(b>>8)), true
+	}
+}
+
+// cellStyleUntinted resolves a cell's style for the
+// untinted page: colours as inline declarations (omitted
+// when they are the page defaults), bold as font-weight
+// via the bold class, the attribute classes shared with
+// the tinted page.
+func cellStyleUntinted(st uv.Style) (string, string) {
+	bold := st.Attrs&uv.AttrBold != 0
+	fg, fgSet := colourHex(st.Fg, false, bold)
+	if !fgSet {
+		fg = xtermDefaultFg
+	}
+	bg, bgSet := colourHex(st.Bg, true, false)
+	if !bgSet {
+		bg = xtermDefaultBg
+	}
+	if st.Attrs&uv.AttrReverse != 0 {
+		fg, bg = bg, fg
+	}
+	var style strings.Builder
+	if fg != xtermDefaultFg {
+		style.WriteString("color:" + fg + ";")
+	}
+	if bg != xtermDefaultBg {
+		style.WriteString("background:" + bg + ";")
+	}
+	var classes []string
+	if bold {
+		classes = append(classes, "bold")
+	}
+	strike := st.Attrs&uv.AttrStrikethrough != 0
+	if st.Underline != uv.UnderlineNone || strike {
+		ul := "ul" + strconv.Itoa(int(st.Underline))
+		if strike {
+			ul += "st"
+		}
+		classes = append(classes, ul)
+		if uc, ok := colourHex(st.UnderlineColor, false, false); ok {
+			style.WriteString("--tdc:" + uc + ";")
+		}
+	}
+	if st.Attrs&uv.AttrItalic != 0 {
+		classes = append(classes, "it")
+	}
+	if st.Attrs&uv.AttrFaint != 0 {
+		classes = append(classes, "dim")
+	}
+	if st.Attrs&(uv.AttrBlink|uv.AttrRapidBlink) != 0 {
+		classes = append(classes, "blink")
+	}
+	if st.Attrs&uv.AttrConceal != 0 {
+		classes = append(classes, "conceal")
+	}
+	return strings.Join(classes, " "), style.String()
+}
+
+// triangleSubstitute maps the medium triangles to the
+// black triangles for HTML only: neither embedded font
+// has ⏵/⏷, so browsers render them double-width from an
+// emoji fallback and break the cell grid; ▶/▼ are in both
+// fonts at exactly one cell.
+var triangleSubstitute = strings.NewReplacer("⏵", "▶", "⏷", "▼")
+
 // rowRuns decomposes one rendered line into merged runs.
 // hrefAt maps cell columns to link hrefs (the link map's
 // fragments); an OSC 8 target on the cell is the fallback.
-func rowRuns(line string, hrefAt map[int]string) []cellRun {
+// tinted selects phosphor classes; untinted resolves exact
+// colours inline.
+func rowRuns(line string, hrefAt map[int]string, tinted bool) []cellRun {
 	// StyledString.Lines clips against its empty bounds in
 	// this ultraviolet version (one cell survives), so draw
 	// into an exact-width buffer instead — same cells, same
@@ -652,7 +799,7 @@ func rowRuns(line string, hrefAt map[int]string) []cellRun {
 		if cell.Width == 0 && cell.Content == "" {
 			continue // wide-cell placeholder; the wide cell carries the width
 		}
-		text := cell.Content
+		text := triangleSubstitute.Replace(cell.Content)
 		width := cell.Width
 		if text == "\t" {
 			width = 8 - col%8
@@ -662,12 +809,17 @@ func rowRuns(line string, hrefAt map[int]string) []cellRun {
 		if href == "" {
 			href = cell.Link.URL
 		}
-		class := cellClass(cell.Style)
-		if n := len(runs); n > 0 && runs[n-1].class == class && runs[n-1].href == href {
+		var class, style string
+		if tinted {
+			class = cellClass(cell.Style)
+		} else {
+			class, style = cellStyleUntinted(cell.Style)
+		}
+		if n := len(runs); n > 0 && runs[n-1].class == class && runs[n-1].style == style && runs[n-1].href == href {
 			runs[n-1].text += text
 			runs[n-1].width += width
 		} else {
-			runs = append(runs, cellRun{text: text, width: width, class: class, href: href})
+			runs = append(runs, cellRun{text: text, width: width, class: class, style: style, href: href})
 		}
 		col += width
 	}
@@ -709,15 +861,24 @@ func emitPrerenderPage(cfg Config, doc *prerenderDoc, set map[string]*prerenderD
 	}
 	tocSlugs := tocHeadingSlugs(doc)
 
-	fontURL := opts.FontURL
-	if !schemeRe.MatchString(fontURL) && !strings.HasPrefix(fontURL, "/") {
-		if depth := strings.Count(doc.outRel, "/"); depth > 0 {
-			fontURL = strings.Repeat("../", depth) + fontURL
+	resolveFont := func(u string) string {
+		if !schemeRe.MatchString(u) && !strings.HasPrefix(u, "/") {
+			if depth := strings.Count(doc.outRel, "/"); depth > 0 {
+				return strings.Repeat("../", depth) + u
+			}
 		}
+		return u
 	}
+	fontURL := resolveFont(opts.FontURL)
+	fontURLJetBrains := resolveFont(opts.FontURLJetBrains)
 
 	var b strings.Builder
-	b.WriteString("<!DOCTYPE html>\n<html lang=\"en\" data-theme=\"" + html.EscapeString(opts.Theme) + "\">\n<head>\n")
+	tinted := opts.Tint != ""
+	b.WriteString("<!DOCTYPE html>\n<html lang=\"en\"")
+	if tinted {
+		b.WriteString(" data-tint=\"" + html.EscapeString(opts.Tint) + "\"")
+	}
+	b.WriteString(">\n<head>\n")
 	b.WriteString("<meta charset=\"utf-8\">\n")
 	b.WriteString("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
 	b.WriteString("<title>" + html.EscapeString(doc.title) + "</title>\n")
@@ -735,7 +896,7 @@ func emitPrerenderPage(cfg Config, doc *prerenderDoc, set map[string]*prerenderD
 	if cfg.Version != "" {
 		b.WriteString("<meta name=\"generator\" content=\"zogg " + html.EscapeString(cfg.Version) + " (prerender)\">\n")
 	}
-	b.WriteString("<style>\n" + prerenderCSS(doc.width+textGutter, fontURL) + "</style>\n")
+	b.WriteString("<style>\n" + prerenderCSS(doc.width+textGutter, fontURL, fontURLJetBrains, opts.Tint) + "</style>\n")
 	b.WriteString("</head>\n<body>\n<div class=\"zogg-layout\">\n")
 
 	if len(doc.toc) > 0 {
@@ -763,14 +924,18 @@ func emitPrerenderPage(cfg Config, doc *prerenderDoc, set map[string]*prerenderD
 		for _, extra := range ids[min(1, len(ids)):] {
 			b.WriteString("<span id=\"" + html.EscapeString(extra) + "\"></span>")
 		}
-		for _, run := range rowRuns(line, hrefs[i]) {
-			style := fmt.Sprintf("width:calc(%d*1ch)", run.width)
+		for _, run := range rowRuns(line, hrefs[i], tinted) {
+			style := fmt.Sprintf("width:calc(%d*1ch);%s", run.width, run.style)
+			class := "s"
+			if run.class != "" {
+				class += " " + run.class
+			}
 			if run.href != "" {
-				fmt.Fprintf(&b, "<a class=\"s %s\" style=\"%s\" href=\"%s\">%s</a>",
-					run.class, style, html.EscapeString(run.href), html.EscapeString(run.text))
+				fmt.Fprintf(&b, "<a class=\"%s\" style=\"%s\" href=\"%s\">%s</a>",
+					class, style, html.EscapeString(run.href), html.EscapeString(run.text))
 			} else {
-				fmt.Fprintf(&b, "<span class=\"s %s\" style=\"%s\">%s</span>",
-					run.class, style, html.EscapeString(run.text))
+				fmt.Fprintf(&b, "<span class=\"%s\" style=\"%s\">%s</span>",
+					class, style, html.EscapeString(run.text))
 			}
 		}
 		b.WriteString("</div>\n")
@@ -802,33 +967,53 @@ func tocHeadingSlugs(doc *prerenderDoc) []string {
 	return out
 }
 
-// prerenderCSS is the whole stylesheet: theme variables,
-// phosphor level classes, the centred column with vw font
-// scaling on narrow screens, the sticky TOC, hover and
-// selection in theme colours. cols is the row width in
+// prerenderCSS is the whole stylesheet: the two @font-face
+// rules and the font stack (Berkeley Mono primary,
+// JetBrains Mono symbol fallback, then the tty fallbacks),
+// the centred column with vw font scaling on narrow
+// screens, the sticky TOC, and the colour mode — tint
+// variables and phosphor level classes when tinted, the
+// xterm.js defaults when not. cols is the row width in
 // cells (text column plus the fold gutter).
-func prerenderCSS(cols int, fontURL string) string {
+func prerenderCSS(cols int, fontURL, fontURLJetBrains, tint string) string {
+	tinted := tint != ""
 	var b strings.Builder
-	fmt.Fprintf(&b, "@font-face{font-family:\"Berkeley Mono\";src:url(\"%s\") format(\"woff2\");font-weight:100 900;font-style:normal;font-display:swap}\n",
-		strings.ReplaceAll(fontURL, "\"", "%22"))
-	for _, name := range phosphorThemeOrder {
-		theme := phosphorThemes[name]
-		selector := ":root"
-		if name != "amber" {
-			selector = fmt.Sprintf(":root[data-theme=\"%s\"]", name)
+	esc := func(u string) string { return strings.ReplaceAll(u, "\"", "%22") }
+	fmt.Fprintf(&b, "@font-face{font-family:\"Berkeley Mono\";src:url(\"%s\") format(\"woff2\");font-weight:100 900;font-style:normal;font-display:swap}\n", esc(fontURL))
+	fmt.Fprintf(&b, "@font-face{font-family:\"JetBrains Mono\";src:url(\"%s\") format(\"woff2\");font-weight:100 800;font-style:normal;font-display:swap}\n", esc(fontURLJetBrains))
+	if tinted {
+		// The initial tint's variables sit on :root so the
+		// page is correct with no JavaScript; the other
+		// tints are data-tint overrides for a picker.
+		for _, name := range phosphorThemeOrder {
+			theme := phosphorThemes[name]
+			selector := ":root"
+			if name != tint {
+				selector = fmt.Sprintf(":root[data-tint=\"%s\"]", name)
+			}
+			b.WriteString(selector + "{")
+			for level := 0; level <= phosphorLevels; level++ {
+				fmt.Fprintf(&b, "--p%d:%s;", level, rampColor(theme, level))
+			}
+			b.WriteString("}\n")
 		}
-		b.WriteString(selector + "{")
-		for level := 0; level <= phosphorLevels; level++ {
-			fmt.Fprintf(&b, "--p%d:%s;", level, rampColor(theme, level))
-		}
-		b.WriteString("}\n")
 	}
-	// Berkeley Mono's advance is 0.6em; the narrow-screen
+	pageBg, pageFg, tocFg, tocHover, hover, selection := xtermDefaultBg, xtermDefaultFg,
+		xtermDefaultFg, xtermDefaultFg, "", xtermSelection
+	if tinted {
+		pageBg, pageFg = "var(--p0)", fmt.Sprintf("var(--p%d)", levelNormal)
+		tocFg, tocHover = pageFg, fmt.Sprintf("var(--p%d)", levelBold)
+		hover = fmt.Sprintf("color:var(--p%d)", levelBold)
+		selection = fmt.Sprintf("color-mix(in srgb,var(--p%d) 28%%,transparent)", levelNormal)
+	} else {
+		hover = "background:" + xtermSelection
+	}
+	// Both embedded fonts advance 0.6em; the narrow-screen
 	// font size fits the whole column to the viewport width
 	// instead of reflowing it.
 	fmt.Fprintf(&b, `*{box-sizing:border-box}
-html{background:var(--p0)}
-body{margin:0;background:var(--p0);color:var(--p%d);font-family:"Berkeley Mono","Terminus (TTF)","WebPlus IBM VGA 8x16","Glass TTY VT220",ui-monospace,Menlo,Consolas,monospace;font-size:16px;font-weight:normal;line-height:1}
+html{background:%s}
+body{margin:0;background:%s;color:%s;font-family:"Berkeley Mono","JetBrains Mono","Terminus (TTF)","WebPlus IBM VGA 8x16","Glass TTY VT220",ui-monospace,Menlo,Consolas,monospace;font-size:16px;font-weight:normal;line-height:1}
 @media (max-width:%dpx){body{font-size:min(16px,calc(100vw/%.1f))}}
 .zogg-layout{display:flex;justify-content:center;align-items:flex-start;gap:4ch;padding:1em 0}
 .zogg-toc{position:sticky;top:1em;width:32ch;max-height:calc(100vh - 2em);overflow:auto;flex:none}
@@ -836,26 +1021,29 @@ body{margin:0;background:var(--p0);color:var(--p%d);font-family:"Berkeley Mono",
 .zogg-toc li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zogg-toc .lvl2{padding-left:2ch}.zogg-toc .lvl3{padding-left:4ch}
 .zogg-toc .lvl4{padding-left:6ch}.zogg-toc .lvl5{padding-left:8ch}.zogg-toc .lvl6{padding-left:10ch}
-.zogg-toc a{color:var(--p%d);text-decoration:none}
-.zogg-toc a:hover{color:var(--p%d)}
+.zogg-toc a{color:%s;text-decoration:none}
+.zogg-toc a:hover{color:%s}
 @media (max-width:%dpx){.zogg-toc{display:none}}
 .zogg-scroll{overflow-x:auto;min-width:0}
 .zogg-doc{width:max-content;min-width:calc(%d*1ch);margin-inline:auto}
 .r{display:block;height:1em;white-space:pre}
 .s{display:inline-block;height:1em;vertical-align:top;overflow:visible;font-weight:normal;text-decoration-line:var(--tdl,none);text-decoration-style:var(--tds,solid);text-decoration-color:var(--tdc,currentColor)}
+.s.bold{font-weight:bold}
 a.s{color:inherit}
-a.s:hover{color:var(--p%d)}
-a.s:focus-visible{outline:1px solid var(--p%d);outline-offset:-1px}
-::selection{background:color-mix(in srgb,var(--p%d) 28%%,transparent)}
+a.s:hover{%s}
+a.s:focus-visible{outline:1px solid %s;outline-offset:-1px}
+::selection{background:%s}
 `,
-		levelNormal,
+		pageBg, pageBg, pageFg,
 		int(float64(cols)*0.6*16), float64(cols)*0.6,
-		levelNormal, levelBold,
+		tocFg, tocHover,
 		int(float64(cols+36)*0.6*16),
-		cols, levelBold, levelBold, levelNormal)
-	for level := 0; level <= phosphorLevels; level++ {
-		fmt.Fprintf(&b, ".f%d{color:var(--p%d)}.b%d{background:var(--p%d)}.u%d{--tdc:var(--p%d)}\n",
-			level, level, level, level, level, level)
+		cols, hover, tocHover, selection)
+	if tinted {
+		for level := 0; level <= phosphorLevels; level++ {
+			fmt.Fprintf(&b, ".f%d{color:var(--p%d)}.b%d{background:var(--p%d)}.u%d{--tdc:var(--p%d)}\n",
+				level, level, level, level, level, level)
+		}
 	}
 	underlines := []string{"none", "solid", "double", "wavy", "dotted", "dashed"}
 	for i, style := range underlines {

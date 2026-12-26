@@ -8,6 +8,31 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.17.1 — 2026-12-26
+
+- Prerender `--tint` replaces `--theme`: `--tint amber`
+  (green, white, pink, purple) keeps the phosphor page
+  exactly as v2.17.0, selected with `data-tint`. With no
+  `--tint` — now the standalone default — the prerender is
+  untinted full colour, as in a regular terminal:
+  truecolour and 256-colour pass through exact, default
+  foreground/background, the ANSI palette, hover and
+  selection are xterm.js's defaults, and bold is
+  font-weight bold (brightening basic foregrounds). The
+  tty shell passes `--tint` explicitly.
+- Prerender triangles: ⏵/⏷ substitute to ▶/▼ in the HTML
+  only. Neither embedded font carries the medium
+  triangles, so browsers rendered them double-width from
+  an emoji fallback and broke block-char alignment; the
+  black triangles are in both fonts at one cell. Terminal
+  rendering unchanged.
+- Prerender font stack: JetBrains Mono joins as symbol
+  fallback after Berkeley Mono (both advance 0.6em, so
+  per-glyph fallback keeps the cell grid; Berkeley lacks
+  box-drawing corners and geometric shapes JetBrains
+  covers). `--font-url-jetbrains` sets its `@font-face`
+  source, default `fonts/jetbrains-mono-variable.woff2`.
+
 ## v2.17.0 — 2026-12-26
 
 - B49 HTML prerender: `zogg --prerender -o DIR document.md`

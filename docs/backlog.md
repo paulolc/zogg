@@ -20,7 +20,11 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. UX robustness R1–R29, grilled and approved
+- (Empty. The Dec 26, 2026 prerender patch — triangles
+  ⏵/⏷→▶/▼ in HTML, `--theme` renamed `--tint` with
+  untinted full colour as the no-tint default, JetBrains
+  Mono symbol fallback — shipped in v2.17.1.)
+- (UX robustness R1–R29, grilled and approved
   Dec 21, 2026, shipped in v2.16.0. The Dec 21, 2026
   combined patch — B29
   annotation surface (dialog grammar, single layer,

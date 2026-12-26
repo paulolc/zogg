@@ -323,17 +323,27 @@ horizontally), not a viewport snapshot: cell runs carry explicit
 widths, internal links rewrite to the prerendered `.html`
 siblings, headings carry their anchor `id`s, and a sticky
 table-of-contents sidebar links to them (hidden on narrow
-screens). Colours are the tty phosphor themes — ANSI colours map
-to the theme normal/bold, truecolour and 256-colour reduce to
-luminance on the theme ramp, bold is brighter, not heavier —
-quantized into CSS-variable classes per theme, so setting
-`data-theme` (amber by default, green, white, pink, purple)
-recolours the page. `--width`/`--style` select the column and
-stylesheet exactly as in the terminal; `--theme` picks the
-initial theme; `--font-url` sets the `@font-face` source
-(default `fonts/berkeley-mono-variable.woff2` under the output
-directory — the font file itself is the site's to supply).
-Headings are unscaled and images are link text, matching the
+screens). Colours come in two modes. With `--tint amber` (or green,
+white, pink, purple) the page matches the tty phosphor
+terminal: ANSI colours map to the tint normal/bold,
+truecolour and 256-colour reduce to luminance on the tint
+ramp, bold is brighter, not heavier, quantized into
+CSS-variable classes per tint, so setting `data-tint`
+recolours the page. With no `--tint` the page is untinted
+full colour, as in a regular terminal: truecolour and
+256-colour pass through exact, the default
+foreground/background and ANSI palette are xterm.js's
+defaults, and bold is font-weight bold. The font stack is
+Berkeley Mono with JetBrains Mono as symbol fallback (both
+advance 0.6em, so the cell grid holds; `--font-url` and
+`--font-url-jetbrains` set the `@font-face` sources,
+defaulting to `fonts/berkeley-mono-variable.woff2` and
+`fonts/jetbrains-mono-variable.woff2` under the output
+directory — the font files are the site's to supply).
+`--width`/`--style` select the column and stylesheet
+exactly as in the terminal. The medium triangles ⏵/⏷,
+which neither font carries, are substituted with ▶/▼ in
+the HTML only. Headings are unscaled and images are link text, matching the
 guest terminal; sidenotes render as endnotes and folds are all
 unfolded, so nothing hides in the fallback. Output is
 deterministic and no terminal is probed, which makes the mode
