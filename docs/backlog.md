@@ -20,7 +20,10 @@ or released without Paulo's explicit notice.
 Fixes and small adjustments awaiting Paulo's explicit notice
 to build the next patch release:
 
-- (Empty. The Dec 26, 2026 untinted-default-foreground
+- (Empty. The Dec 26, 2026 prerender nested-scrollbars
+  fix — one scroller, the page; inner overflow container
+  removed, TOC sticky top and left — shipped in v2.17.3.)
+- (The Dec 26, 2026 untinted-default-foreground
   fix — page default #d0d0d0 instead of xterm.js #ffffff,
   restoring the normal/brightest-white hierarchy —
   shipped in v2.17.2.)

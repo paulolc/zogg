@@ -918,7 +918,7 @@ func emitPrerenderPage(cfg Config, doc *prerenderDoc, set map[string]*prerenderD
 		b.WriteString("</ul>\n</nav>\n")
 	}
 
-	b.WriteString("<main class=\"zogg-scroll\"><div class=\"zogg-doc\">\n")
+	b.WriteString("<main><div class=\"zogg-doc\">\n")
 	lines := strings.Split(doc.content, "\n")
 	for i, line := range lines {
 		b.WriteString("<div class=\"r\"")
@@ -1016,13 +1016,20 @@ func prerenderCSS(cols int, fontURL, fontURLJetBrains, tint string) string {
 	}
 	// Both embedded fonts advance 0.6em; the narrow-screen
 	// font size fits the whole column to the viewport width
-	// instead of reflowing it.
+	// instead of reflowing it. One scroller, the page: no
+	// overflow container around the document (overflow-x
+	// alone makes overflow-y compute to auto, nesting a
+	// second scrollbar that captures the wheel). The layout
+	// is max-content wide with min-width:100%, so it centres
+	// when it fits and its left edge stays reachable when
+	// wide lines extend the page; the TOC sticks top and
+	// left, over the panned text, on the page background.
 	fmt.Fprintf(&b, `*{box-sizing:border-box}
 html{background:%s}
 body{margin:0;background:%s;color:%s;font-family:"Berkeley Mono","JetBrains Mono","Terminus (TTF)","WebPlus IBM VGA 8x16","Glass TTY VT220",ui-monospace,Menlo,Consolas,monospace;font-size:16px;font-weight:normal;line-height:1}
 @media (max-width:%dpx){body{font-size:min(16px,calc(100vw/%.1f))}}
-.zogg-layout{display:flex;justify-content:center;align-items:flex-start;gap:4ch;padding:1em 0}
-.zogg-toc{position:sticky;top:1em;width:32ch;max-height:calc(100vh - 2em);overflow:auto;flex:none}
+.zogg-layout{display:flex;justify-content:center;align-items:flex-start;gap:4ch;padding:1em 0;width:max-content;min-width:100%%;margin-inline:auto}
+.zogg-toc{position:sticky;top:1em;left:0;z-index:1;background:%s;width:32ch;max-height:calc(100vh - 2em);overflow:auto;flex:none}
 .zogg-toc ul{list-style:none;margin:0;padding:0}
 .zogg-toc li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zogg-toc .lvl2{padding-left:2ch}.zogg-toc .lvl3{padding-left:4ch}
@@ -1030,9 +1037,9 @@ body{margin:0;background:%s;color:%s;font-family:"Berkeley Mono","JetBrains Mono
 .zogg-toc a{color:%s;text-decoration:none}
 .zogg-toc a:hover{color:%s}
 @media (max-width:%dpx){.zogg-toc{display:none}}
-.zogg-scroll{overflow-x:auto;min-width:0}
-.zogg-doc{width:max-content;min-width:calc(%d*1ch);margin-inline:auto}
-.r{display:block;height:1em;white-space:pre}
+.zogg-doc{width:max-content;min-width:calc(%d*1ch)}
+.r{display:block;height:1em;white-space:pre;scroll-margin-top:1em}
+@media print{.zogg-toc{display:none}.zogg-layout{width:auto;min-width:0}}
 .s{display:inline-block;height:1em;vertical-align:top;overflow:visible;font-weight:normal;text-decoration-line:var(--tdl,none);text-decoration-style:var(--tds,solid);text-decoration-color:var(--tdc,currentColor)}
 .s.bold{font-weight:bold}
 a.s{color:inherit}
@@ -1042,7 +1049,7 @@ a.s:focus-visible{outline:1px solid %s;outline-offset:-1px}
 `,
 		pageBg, pageBg, pageFg,
 		int(float64(cols)*0.6*16), float64(cols)*0.6,
-		tocFg, tocHover,
+		pageBg, tocFg, tocHover,
 		int(float64(cols+36)*0.6*16),
 		cols, hover, tocHover, selection)
 	if tinted {

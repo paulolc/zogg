@@ -8,6 +8,18 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.17.3 — 2026-12-26
+
+- Prerender pages have one scrollbar, the page's. The
+  document column sat in an `overflow-x:auto` container;
+  overflow-y computes to auto with it, nesting a second
+  scrollbar inside the page's and capturing the mouse
+  wheel, which then scrolled nothing. The inner container
+  is gone: the body scrolls both axes, wide lines extend
+  the page and pan, the layout centres when it fits with
+  its left edge always reachable, and the TOC sticks to
+  the top and left so it survives the pan.
+
 ## v2.17.2 — 2026-12-26
 
 - Prerender untinted default foreground is #d0d0d0, not

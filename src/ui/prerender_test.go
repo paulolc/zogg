@@ -319,3 +319,27 @@ func TestPrerenderTriangles(t *testing.T) {
 		}
 	}
 }
+
+// v2.17.3: one scroller, the page. No overflow container
+// around the document (nested scrollbars captured the
+// wheel); layout max-content centred with a reachable left
+// edge; TOC sticky top and left.
+func TestPrerenderOneScroller(t *testing.T) {
+	_, index, _ := prerenderFixture(t)
+	for _, want := range []string{
+		".zogg-layout{display:flex;justify-content:center;align-items:flex-start;gap:4ch;padding:1em 0;width:max-content;min-width:100%;margin-inline:auto}",
+		".zogg-toc{position:sticky;top:1em;left:0;z-index:1;background:#000000;",
+		".zogg-doc{width:max-content;",
+		"scroll-margin-top:1em",
+		"<main><div class=\"zogg-doc\">",
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index.html missing %q", want)
+		}
+	}
+	for _, banned := range []string{"zogg-scroll", "overflow-x:auto"} {
+		if strings.Contains(index, banned) {
+			t.Errorf("index.html still contains %q (nested scroller)", banned)
+		}
+	}
+}
