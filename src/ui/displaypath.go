@@ -49,14 +49,16 @@ func displayDirPath(path string) string {
 }
 
 // uiRuneWidth is the cell width budgeted for UI chrome:
-// the medium expander triangles ▶/▼ and the ellipsis …
-// measure one cell in runewidth but two in Windows
-// Terminal (the v2.13.4 ▸/▾ finding, carried over), so
-// panel rows budget them wide and pad short elsewhere
+// the ellipsis … measures one cell in runewidth but
+// two in Windows Terminal (the v2.13.4 finding), so
+// panel rows budget it wide and pad short elsewhere
 // rather than pushing the border in Paulo's terminal.
+// The medium expander triangles ⏵/⏷ (U+23F5/U+23F7,
+// East Asian Neutral) budget one cell, unlike the
+// Ambiguous ▶/▼ they replaced (Consistency I).
 func uiRuneWidth(r rune) int {
 	switch r {
-	case '▶', '▼', '…':
+	case '…':
 		return 2
 	}
 	return runewidth.RuneWidth(r)

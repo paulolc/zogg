@@ -18,7 +18,7 @@ import runewidth "github.com/mattn/go-runewidth"
 //	                    focus nor selection
 //	walk/keyboard focus BOLD inverse, exactly one element
 //	selected/current    underlined, never inverse (a fully
-//	(not focused)       underlined label; glyphs ●/[✓]/▶▼
+//	(not focused)       underlined label; glyphs ●/[✓]/⏵⏷
 //	                    are state marks and take no added
 //	                    underline for chosen/enabled/
 //	                    expanded, ruling 3)

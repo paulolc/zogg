@@ -345,7 +345,7 @@ func TestAnnTooltipMinimal2151(t *testing.T) {
 		t.Fatal("no tooltip")
 	}
 	plain := plainOf(strings.Join(lay.rows, "\n"))
-	for _, banned := range []string{"▼", "↗", "◀", "▶", "Default", "[",
+	for _, banned := range []string{"⏷", "↗", "◀", "▶", "Default", "[",
 		"(*)", "( )"} {
 		if strings.Contains(plain, banned) {
 			t.Errorf("minimal tooltip has chrome %q:\n%s", banned, plain)
@@ -401,7 +401,7 @@ func TestAnnTooltipPaging2151(t *testing.T) {
 	}
 	// R29: one annotation from one layer — no layer
 	// selector or indicator at all, paging included.
-	if strings.Contains(plain, "▼") || strings.Contains(plain, "Default") {
+	if strings.Contains(plain, "⏷") || strings.Contains(plain, "Default") {
 		t.Errorf("single layer shows layer chrome while paging:\n%s", plain)
 	}
 	firstLast := plainOf(lay.rows[lay.boxH-2])
@@ -455,7 +455,7 @@ func TestAnnTooltipLayersHyperlink2151(t *testing.T) {
 		t.Fatalf("shown = %s, want specific Glossary first", lay.shown.ID)
 	}
 	plain := plainOf(strings.Join(lay.rows, "\n"))
-	if !strings.Contains(plain, "↗") || !strings.Contains(plain, "▼ Glossary") {
+	if !strings.Contains(plain, "↗") || !strings.Contains(plain, "⏷ Glossary") {
 		t.Errorf("hyperlink tab / selector missing:\n%s", plain)
 	}
 	for i, r := range lay.rows {
@@ -478,7 +478,7 @@ func TestAnnTooltipLayersHyperlink2151(t *testing.T) {
 	if lay.shown.ID != "d1" {
 		t.Fatalf("after cycle shown = %s, want Default", lay.shown.ID)
 	}
-	if plain = plainOf(strings.Join(lay.rows, "\n")); !strings.Contains(plain, "▼ Default") {
+	if plain = plainOf(strings.Join(lay.rows, "\n")); !strings.Contains(plain, "⏷ Default") {
 		t.Errorf("selector label after cycle:\n%s", plain)
 	}
 	// Walk Right into controls, to the layer selector,
@@ -531,7 +531,7 @@ func TestAnnTooltipLayersHyperlink2151(t *testing.T) {
 		map[string]bool{"Glossary": true})
 	lay2, _ := m2.annTooltip()
 	plain2 := plainOf(strings.Join(lay2.rows, "\n"))
-	if strings.Contains(plain2, "▼") || strings.Contains(plain2, "Glossary") {
+	if strings.Contains(plain2, "⏷") || strings.Contains(plain2, "Glossary") {
 		t.Errorf("single-layer layer chrome shown:\n%s", plain2)
 	}
 	if !strings.Contains(plain2, "↗") {

@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // Consistency I, second queue (Paulo, Dec 25, 2026):
 // FILES directories faint, full path in Page Info,
-// medium triangles ▶/▼, ~ for home, middle-truncated
+// medium triangles ⏵/⏷, ~ for home, middle-truncated
 // root path line, and the ".." re-root line.
 
 func TestConsistency1DisplayPathHome(t *testing.T) {
@@ -81,7 +83,7 @@ func TestConsistency1FaintDirectories(t *testing.T) {
 	}
 	// Directory rests faint, exact SGR; file plain.
 	dir := m.exploreEntryText(0, 30)
-	wantDir := gramDimOn + panelPanSlice("  ▼ sub", 0, 30) + gramDimOff
+	wantDir := gramDimOn + panelPanSlice("  ⏷ sub", 0, 30) + gramDimOff
 	if dir != wantDir {
 		t.Errorf("directory rest = %q, want %q", dir, wantDir)
 	}
@@ -125,16 +127,16 @@ func TestConsistency1MediumTriangles(t *testing.T) {
 			section: sectionAnnotations, expandable: true,
 			expanded: true},
 	}
-	for i, want := range []string{"▼ FILES", "▶ HISTORY",
-		"▶ sub", "[✓] ▼ layer"} {
+	for i, want := range []string{"⏷ FILES", "⏵ HISTORY",
+		"⏵ sub", "[✓] ⏷ layer"} {
 		got := plainOf(m.exploreEntryText(i, 30))
 		if !strings.Contains(got, want) {
 			t.Errorf("row %d = %q, want %q", i, got, want)
 		}
-		if strings.ContainsAny(got, "▸▾") {
-			t.Errorf("row %d keeps small triangle: %q", i, got)
+		if strings.ContainsAny(got, "▸▾▶▼") {
+			t.Errorf("row %d keeps an old triangle: %q", i, got)
 		}
-		// Width budgeted in UI cells (▶/▼ two cells):
+		// Width budgeted in UI cells (⏵/⏷ one cell):
 		// the plain row fills exactly the panel width.
 		if uiCellWidth(got) != 30 {
 			t.Errorf("row %d ui width = %d, want 30 (%q)",
@@ -144,20 +146,26 @@ func TestConsistency1MediumTriangles(t *testing.T) {
 	// DOCNOTE frame title arrow, both states, budgeted.
 	m.notes.title = "Title"
 	m.notes.infoExpanded = false
-	if got := m.docnoteFrameTitle(40); !strings.Contains(got, "▶ DOCNOTE:") ||
-		strings.ContainsAny(got, "▸▾") {
+	if got := m.docnoteFrameTitle(40); !strings.Contains(got, "⏵ DOCNOTE:") ||
+		strings.ContainsAny(got, "▸▾▶▼") {
 		t.Errorf("collapsed docnote title = %q", got)
 	}
 	m.notes.infoExpanded = true
-	if got := m.docnoteFrameTitle(40); !strings.Contains(got, "▼ DOCNOTE:") {
+	if got := m.docnoteFrameTitle(40); !strings.Contains(got, "⏷ DOCNOTE:") {
 		t.Errorf("expanded docnote title = %q", got)
 	}
-	if frameTitleWidth("─ ▼ DOCNOTE: x ") !=
-		len([]rune("─ ▼ DOCNOTE: x "))+1 {
-		t.Errorf("frameTitleWidth does not budget ▼ wide")
+	// ⏵/⏷ budget one cell; … alone budgets two.
+	if uiRuneWidth('⏵') != 1 || uiRuneWidth('⏷') != 1 ||
+		uiRuneWidth('…') != 2 {
+		t.Errorf("uiRuneWidth ⏵=%d ⏷=%d …=%d, want 1/1/2",
+			uiRuneWidth('⏵'), uiRuneWidth('⏷'), uiRuneWidth('…'))
 	}
-	// Pan slice budgets ▶/… wide and stays in width.
-	if got := panelPanSlice("▼ abcdefghijklmnop", 0, 8); uiCellWidth(got) != 8 ||
+	if frameTitleWidth("─ ⏷ DOCNOTE: x ") !=
+		len([]rune("─ ⏷ DOCNOTE: x ")) {
+		t.Errorf("frameTitleWidth does not budget ⏷ one cell")
+	}
+	// Pan slice budgets … wide, ⏷ one cell, stays in width.
+	if got := panelPanSlice("⏷ abcdefghijklmnop", 0, 8); uiCellWidth(got) != 8 ||
 		!strings.HasSuffix(got, "…") {
 		t.Errorf("panelPanSlice = %q (ui width %d)", got, uiCellWidth(got))
 	}
@@ -217,6 +225,7 @@ func filesPager(t *testing.T) (pagerModel, string, string) {
 	m := renderTocPager(t, "# T\n\nText.\n", 200, 40)
 	m.common.cwd = child
 	m.currentDocument.localPath = filepath.Join(child, "a.md")
+	m.renderedPath = m.currentDocument.localPath
 	m.navTab = navTabExplore
 	m.navFocus = navFocusExplore
 	m.explore.section = sectionFiles
@@ -240,6 +249,20 @@ func exploreRowOf(m pagerModel, pred func(*exploreNode) bool) int {
 	return -1
 }
 
+// pumpExploreCmd runs explorer load commands to
+// completion, feeding children messages back in (the
+// async chain a reveal walks).
+func pumpExploreCmd(m *pagerModel, cmd tea.Cmd) {
+	for i := 0; i < 32 && cmd != nil; i++ {
+		msg := cmd()
+		children, ok := msg.(exploreChildrenMsg)
+		if !ok {
+			return
+		}
+		cmd = m.onExploreChildren(children)
+	}
+}
+
 func TestConsistency1ParentRowAndRerootEnter(t *testing.T) {
 	m, parent, child := filesPager(t)
 	pi := exploreRowOf(m, func(n *exploreNode) bool {
@@ -259,7 +282,7 @@ func TestConsistency1ParentRowAndRerootEnter(t *testing.T) {
 		t.Errorf(".. row = %q", got)
 	}
 	rootText := plainOf(m.exploreEntryText(pi+1, 200))
-	if !strings.Contains(rootText, "▼ "+displayDirPath(child)) ||
+	if !strings.Contains(rootText, "⏷ "+displayDirPath(child)) ||
 		strings.Contains(rootText, "Files") {
 		t.Errorf("root path line = %q", rootText)
 	}
@@ -268,21 +291,25 @@ func TestConsistency1ParentRowAndRerootEnter(t *testing.T) {
 	if scope := m.filesFindScope(); scope != child {
 		t.Errorf("find scope from .. = %q, want %q", scope, child)
 	}
-	// Enter re-roots at the parent; selection lands on
-	// the previous directory once children load.
+	// Enter re-roots at the parent; the chain expands
+	// to the opened file and selection lands on it.
 	cmd := m.loadExploreSelection()
 	if root.path != parent || !root.expanded {
 		t.Fatalf("after ..: root path %q expanded %v",
 			root.path, root.expanded)
 	}
-	if cmd != nil {
-		if msg, ok := cmd().(exploreChildrenMsg); ok {
-			m.onExploreChildren(msg)
-		}
-	}
+	pumpExploreCmd(&m, cmd)
 	sel := m.exploreSelected()
-	if sel == nil || sel.path != child || sel.kind != exploreDir {
-		t.Fatalf("selection after re-root = %+v, want child dir", sel)
+	wantFile := filepath.Join(child, "a.md")
+	if sel == nil || sel.path != wantFile || sel.kind != exploreFile {
+		t.Fatalf("selection after re-root = %+v, want opened file", sel)
+	}
+	// The previous directory is expanded on the way.
+	ci := exploreRowOf(m, func(n *exploreNode) bool {
+		return n.kind == exploreDir && n.path == child
+	})
+	if ci < 0 || !m.explore.rows[ci].expanded {
+		t.Errorf("previous directory not expanded after ..")
 	}
 	// The new .. points one level further up.
 	pi = exploreRowOf(m, func(n *exploreNode) bool {
@@ -326,17 +353,14 @@ func TestConsistency1ParentRowClick(t *testing.T) {
 	if !claimed {
 		t.Fatal("release on .. not claimed")
 	}
-	if cmd != nil {
-		if msg, ok := cmd().(exploreChildrenMsg); ok {
-			m.onExploreChildren(msg)
-		}
-	}
+	pumpExploreCmd(&m, cmd)
 	if m.mainFilesRoot().path != parent {
 		t.Errorf("click re-root: root = %q, want %q",
 			m.mainFilesRoot().path, parent)
 	}
-	if sel := m.exploreSelected(); sel == nil || sel.path != child {
-		t.Errorf("selection after click = %+v, want child", sel)
+	if sel := m.exploreSelected(); sel == nil ||
+		sel.path != filepath.Join(child, "a.md") {
+		t.Errorf("selection after click = %+v, want opened file", sel)
 	}
 }
 
@@ -397,9 +421,151 @@ func TestConsistency1ExtraRootsKeepNames(t *testing.T) {
 	if ei < 0 {
 		t.Fatal("extra root row missing")
 	}
-	if got := plainOf(m.exploreEntryText(ei, 80)); !strings.Contains(got, "▶ Docs") ||
+	if got := plainOf(m.exploreEntryText(ei, 80)); !strings.Contains(got, "⏵ Docs") ||
 		!strings.Contains(got, displayPath(extra)) {
 		t.Errorf("extra root row = %q", got)
 	}
 	_ = child
+}
+
+// deepFilesPager roots FILES at grand/parent/child with
+// the opened file nested child/deep/deeper/note.md, so
+// a ".." reveal must expand several async levels.
+func deepFilesPager(t *testing.T) (pagerModel, string, string) {
+	t.Helper()
+	grand := t.TempDir()
+	child := filepath.Join(grand, "parent", "child")
+	deep := filepath.Join(child, "deep", "deeper")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	note := filepath.Join(deep, "note.md")
+	if err := os.WriteFile(note, []byte("# N\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Siblings so the revealed file is not trivially at
+	// the top of its directory.
+	for _, name := range []string{"a.md", "b.md", "c.md"} {
+		if err := os.WriteFile(filepath.Join(deep, name),
+			[]byte("# S\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := renderTocPager(t, "# T\n\nText.\n", 200, 40)
+	m.common.cwd = child
+	// Root the tree at child, then open the deep file.
+	m.currentDocument.localPath = ""
+	m.renderedPath = ""
+	m.navTab = navTabExplore
+	m.navFocus = navFocusExplore
+	m.explore.section = sectionFiles
+	m.explore.lastSection = sectionFiles
+	pumpExploreCmd(&m, m.ensureExplorer())
+	m.currentDocument.localPath = note
+	m.renderedPath = note
+	m.rebuildExploreRows()
+	return m, grand, note
+}
+
+// walkUpParent selects the ".." row and activates it.
+func walkUpParent(t *testing.T, m *pagerModel) {
+	t.Helper()
+	pi := exploreRowOf(*m, func(n *exploreNode) bool {
+		return n.kind == exploreParent
+	})
+	if pi < 0 || m.explore.rows[pi].path == "" {
+		t.Fatal("no active .. row")
+	}
+	m.tocSel = pi
+	pumpExploreCmd(m, m.loadExploreSelection())
+}
+
+func TestConsistency1ParentRevealDeepAndRepeated(t *testing.T) {
+	m, grand, note := deepFilesPager(t)
+	// First .. : root parent/, chain child/deep/deeper
+	// expanded, opened file selected and visible.
+	walkUpParent(t, &m)
+	if got := m.mainFilesRoot().path; got != filepath.Join(grand, "parent") {
+		t.Fatalf("root after .. = %q", got)
+	}
+	sel := m.exploreSelected()
+	if sel == nil || sel.path != note || sel.kind != exploreFile {
+		t.Fatalf("selection = %+v, want opened file %s", sel, note)
+	}
+	for _, dir := range []string{
+		filepath.Join(grand, "parent", "child"),
+		filepath.Join(grand, "parent", "child", "deep"),
+		filepath.Join(grand, "parent", "child", "deep", "deeper"),
+	} {
+		i := exploreRowOf(m, func(n *exploreNode) bool {
+			return n.kind == exploreDir && n.path == dir
+		})
+		if i < 0 || !m.explore.rows[i].expanded {
+			t.Errorf("chain directory %s not expanded/visible", dir)
+		}
+	}
+	// Visible: selection inside the content window.
+	ci := m.exploreContentIndex(m.tocSel)
+	if ci < m.tocOffset ||
+		ci >= m.tocOffset+m.exploreContentVisibleRows() {
+		t.Errorf("opened file not visible: content index %d, offset %d, visible %d",
+			ci, m.tocOffset, m.exploreContentVisibleRows())
+	}
+	// Repeated .. keeps revealing it from grand/.
+	walkUpParent(t, &m)
+	if got := m.mainFilesRoot().path; got != grand {
+		t.Fatalf("root after second .. = %q, want %q", got, grand)
+	}
+	if sel := m.exploreSelected(); sel == nil || sel.path != note {
+		t.Fatalf("selection after second .. = %+v, want opened file", sel)
+	}
+	if m.explore.pendingReveal || m.explore.pendingRevealMain {
+		t.Error("reveal flags left set")
+	}
+}
+
+func TestConsistency1ParentRevealOutsideRootFallback(t *testing.T) {
+	m, parent, child := filesPager(t)
+	// Opened document elsewhere (web page): selection
+	// lands on the previous directory, as in v2.16.7.
+	m.renderedPath = "https://example.com/page"
+	m.currentDocument.localPath = ""
+	pi := exploreRowOf(m, func(n *exploreNode) bool {
+		return n.kind == exploreParent
+	})
+	m.tocSel = pi
+	pumpExploreCmd(&m, m.loadExploreSelection())
+	if m.mainFilesRoot().path != parent {
+		t.Fatalf("root = %q, want %q", m.mainFilesRoot().path, parent)
+	}
+	if sel := m.exploreSelected(); sel == nil ||
+		sel.path != child || sel.kind != exploreDir {
+		t.Fatalf("selection = %+v, want previous directory", sel)
+	}
+}
+
+func TestConsistency1ParentRevealHiddenChain(t *testing.T) {
+	m, grand, note := deepFilesPager(t)
+	// Hide the chain: rename deep to a hidden directory
+	// and point the opened file inside it. With hidden
+	// withheld, selection lands on the deepest visible
+	// ancestor (child), not on nothing.
+	child := filepath.Join(grand, "parent", "child")
+	hidden := filepath.Join(child, ".deep")
+	if err := os.Rename(filepath.Join(child, "deep"), hidden); err != nil {
+		t.Fatal(err)
+	}
+	note = filepath.Join(hidden, "deeper", "note.md")
+	m.currentDocument.localPath = note
+	m.renderedPath = note
+	m.explore.showHidden = false
+	walkUpParent(t, &m)
+	sel := m.exploreSelected()
+	if sel == nil || sel.path != child || sel.kind != exploreDir {
+		t.Fatalf("selection = %+v, want deepest visible ancestor %s",
+			sel, child)
+	}
+	if m.explore.pendingReveal {
+		t.Error("reveal left pending on hidden chain")
+	}
 }

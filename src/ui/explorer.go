@@ -184,11 +184,20 @@ type explorerState struct {
 	// pendingReveal: returning from the body, expand
 	// the tree until the current document is visible
 	// and selected (v2.12.2); async children loads
-	// advance it.
+	// advance it. Also set by a ".." re-root when the
+	// opened file lives under the new root
+	// (Consistency I): the chain down to it expands
+	// and selection lands on the file itself.
 	pendingReveal bool
-	// pendingSelectPath: after a ".." re-root, select
-	// this previous directory once the new root's
-	// children land.
+	// pendingRevealMain constrains a pending reveal to
+	// the main Files root (the ".." re-root case), so
+	// an extra root that also contains the document
+	// does not steal the reveal.
+	pendingRevealMain bool
+	// pendingSelectPath: after a ".." re-root with no
+	// opened file under the new root, select this
+	// previous directory once the new root's children
+	// land.
 	pendingSelectPath string
 }
 
@@ -344,9 +353,16 @@ func (m *pagerModel) filesParentNode(root *exploreNode) *exploreNode {
 // rerootFilesParent is Enter/click on "..": the main
 // Files tree re-roots at the parent directory, rebuilt
 // expanded with the previous directory among its
-// children; the walk lands on that previous directory
+// children. When the opened file lives under the new
+// root, the reveal machinery expands the chain down
+// to it and the walk lands on the file itself, visible
+// (Consistency I; repeated ".." keeps revealing it).
+// Otherwise the walk lands on the previous directory
 // once the children load (pendingSelectPath), or stays
-// on the root line when it is withheld (hidden).
+// on the root line when it is withheld (hidden). A
+// withheld link in the reveal chain (hidden or
+// unsupported) lands selection on the deepest visible
+// ancestor directory, the root line at worst.
 func (m *pagerModel) rerootFilesParent(n *exploreNode) tea.Cmd {
 	root := m.mainFilesRoot()
 	if root == nil || n.path == "" {
@@ -368,6 +384,16 @@ func (m *pagerModel) rerootFilesParent(n *exploreNode) tea.Cmd {
 	root.expanded = true
 	root.ancestors = nil
 	m.explore.pendingSelectPath = prev
+	m.explore.pendingReveal = false
+	m.explore.pendingRevealMain = false
+	if doc := m.openedLocalFile(); doc != "" &&
+		strings.HasPrefix(doc, parent+string(filepath.Separator)) {
+		// Reveal the opened file in the re-rooted tree
+		// instead of landing on the previous directory.
+		m.explore.pendingSelectPath = ""
+		m.explore.pendingReveal = true
+		m.explore.pendingRevealMain = true
+	}
 	m.explore.pan = 0
 	m.rebuildExploreRows()
 	for i, row := range m.explore.rows {
@@ -1334,6 +1360,30 @@ func (m *pagerModel) selectJoplinNotesNode() bool {
 	return false
 }
 
+// openedLocalFile is the opened document's absolute
+// filesystem path, or "" when the opened document is
+// not a local file (web page, Joplin note, none).
+func (m *pagerModel) openedLocalFile() string {
+	doc := m.renderedPath
+	if doc == "" {
+		doc = m.currentDocument.localPath
+	}
+	if doc == "" || isRemoteURL(doc) || isJoplinURI(doc) {
+		return ""
+	}
+	if abs, err := filepath.Abs(doc); err == nil {
+		return abs
+	}
+	return filepath.Clean(doc)
+}
+
+// clearPendingReveal ends a pending reveal, main-root
+// constraint included.
+func (m *pagerModel) clearPendingReveal() {
+	m.explore.pendingReveal = false
+	m.explore.pendingRevealMain = false
+}
+
 // --- reveal current document (v2.12.2) ---
 
 // revealCurrentInExplore expands the tree until the
@@ -1347,6 +1397,7 @@ func (m *pagerModel) revealCurrentInExplore() tea.Cmd {
 		return nil
 	}
 	m.explore.find = nil
+	m.explore.pendingRevealMain = false
 	doc := m.renderedPath
 	if doc == "" {
 		doc = m.currentDocument.localPath
@@ -1438,9 +1489,21 @@ func (m *pagerModel) advanceReveal() tea.Cmd {
 	if id, ok := parseJoplinNoteURI(doc); ok {
 		return m.advanceRevealJoplin(id)
 	}
+	if local := m.openedLocalFile(); local != "" {
+		doc = local
+	}
 	root := m.filesRootFor(doc)
+	if m.explore.pendingRevealMain {
+		// ".." re-root reveal: stay in the re-rooted
+		// main tree even when an extra root also
+		// contains the document.
+		if main := m.mainFilesRoot(); main != nil &&
+			strings.HasPrefix(doc, main.path+string(filepath.Separator)) {
+			root = main
+		}
+	}
 	if root == nil {
-		m.explore.pendingReveal = false
+		m.clearPendingReveal()
 		return nil
 	}
 	// Already in the tree?
@@ -1466,7 +1529,7 @@ func (m *pagerModel) advanceReveal() tea.Cmd {
 	}
 	walk(root)
 	if found != nil {
-		m.explore.pendingReveal = false
+		m.clearPendingReveal()
 		m.selectExploreNode(found)
 		return nil
 	}
@@ -1477,7 +1540,7 @@ func (m *pagerModel) advanceReveal() tea.Cmd {
 	}
 	rel, err := filepath.Rel(root.path, doc)
 	if err != nil {
-		m.explore.pendingReveal = false
+		m.clearPendingReveal()
 		return nil
 	}
 	cur := root
@@ -1494,12 +1557,12 @@ func (m *pagerModel) advanceReveal() tea.Cmd {
 		if next == nil {
 			// Hidden/unsupported/withheld: land on the
 			// deepest visible ancestor directory.
-			m.explore.pendingReveal = false
+			m.clearPendingReveal()
 			m.selectExploreNode(cur)
 			return nil
 		}
 		if i == len(parts)-1 {
-			m.explore.pendingReveal = false
+			m.clearPendingReveal()
 			m.selectExploreNode(next)
 			return nil
 		}
@@ -1510,7 +1573,7 @@ func (m *pagerModel) advanceReveal() tea.Cmd {
 		}
 		cur = next
 	}
-	m.explore.pendingReveal = false
+	m.clearPendingReveal()
 	return nil
 }
 
@@ -1522,7 +1585,7 @@ func (m *pagerModel) advanceRevealJoplin(noteID string) tea.Cmd {
 		}
 	}
 	if joplinRoot == nil {
-		m.explore.pendingReveal = false
+		m.clearPendingReveal()
 		return nil
 	}
 	joplinRoot.expanded = true
@@ -1532,7 +1595,7 @@ func (m *pagerModel) advanceRevealJoplin(noteID string) tea.Cmd {
 		}
 	}
 	if notebooks == nil {
-		m.explore.pendingReveal = false
+		m.clearPendingReveal()
 		return nil
 	}
 	notebooks.expanded = true
@@ -1545,7 +1608,7 @@ func (m *pagerModel) advanceRevealJoplin(noteID string) tea.Cmd {
 	// expand (the note may sit in Recent/Search).
 	notebook := m.currentDocument.joplinNotebook
 	if notebook == "" {
-		m.explore.pendingReveal = false
+		m.clearPendingReveal()
 		m.rebuildExploreRows()
 		return nil
 	}
@@ -1559,7 +1622,7 @@ func (m *pagerModel) advanceRevealJoplin(noteID string) tea.Cmd {
 			}
 		}
 		if next == nil {
-			m.explore.pendingReveal = false
+			m.clearPendingReveal()
 			m.selectExploreNode(cur)
 			return nil
 		}
@@ -1572,14 +1635,14 @@ func (m *pagerModel) advanceRevealJoplin(noteID string) tea.Cmd {
 	}
 	for _, c := range cur.children {
 		if c.kind == exploreNote && c.joplinID == noteID {
-			m.explore.pendingReveal = false
+			m.clearPendingReveal()
 			m.selectExploreNode(c)
 			return nil
 		}
 	}
 	// Notebook loaded but the note is not in it (moved,
 	// trashed): land on the notebook.
-	m.explore.pendingReveal = false
+	m.clearPendingReveal()
 	m.selectExploreNode(cur)
 	return nil
 }

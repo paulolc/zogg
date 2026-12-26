@@ -656,7 +656,7 @@ func (m pagerModel) annShownCandidate(cands []annCandidate, key string) int {
 // ◀ ▶ bottom right, unavailable arrow dimmed). A
 // hyperlink gets a ↗ tab in the top-right corner; the
 // layer selector is a tab in the bottom-right corner
-// (▼ <layer>, or the bare label for a single layer),
+// (⏷ <layer>, or the bare label for a single layer),
 // its open list unboxed below. Text reflows around
 // both tabs. The box hovers above-right of the
 // segment, flipping below/left at the edges rather
@@ -1063,7 +1063,7 @@ func (m pagerModel) annTooltip() (annTipLayout, bool) {
 			area := boxTextW - selW + 1
 			label := cands[shownIdx].layer
 			if multiLayer {
-				label = "▼ " + label
+				label = "⏷ " + label
 			}
 			label = annTruncate(label, max(selW-2, 1))
 			styledLabel := label
@@ -1164,7 +1164,7 @@ func annSelectorWidth(cands []annCandidate, shownIdx int,
 				label = c.layer
 			}
 		}
-		label = "▼ " + label
+		label = "⏷ " + label
 	}
 	w := runewidth.StringWidth(label) + 2
 	return min(max(w, 12), max(min(22, boxW-14), 8))
@@ -3043,7 +3043,7 @@ func (m pagerModel) annDialogBody(inner int) annDialogLayout {
 
 // annLayerPillRows renders the closed layer dropdown
 // as a pill field on the input background (v2.16.5
-// ruling 2): selected layer and ▼, hover bold, the
+// ruling 2): selected layer and ⏷, hover bold, the
 // focused label above it bold.
 func (m pagerModel) annLayerPillRows(inner int) []modalRow {
 	d := m.annDlg
@@ -3051,7 +3051,7 @@ func (m pagerModel) annLayerPillRows(inner int) []modalRow {
 	bot := "╰" + strings.Repeat("─", max(inner-2, 0)) + "╯"
 	area := max(inner-4, 1)
 	text := annTruncate(d.layer, max(area-2, 1))
-	text = annPad(text, max(area-2, 0)) + " ▼"
+	text = annPad(text, max(area-2, 0)) + " ⏷"
 	if runewidth.StringWidth(text) > area {
 		text = annTruncate(text, area)
 	}
@@ -3302,7 +3302,7 @@ func truncateRunes(s string, n int) string {
 
 // annotationNodes builds the section: Default always
 // exists and is first, other layers alphabetical;
-// [✓]/[ ] enable checkboxes, ▶/▼ expansion (rendered
+// [✓]/[ ] enable checkboxes, ⏵/⏷ expansion (rendered
 // in nav.go), counts only when collapsed; the
 // expanded layer lists its annotated snippets in
 // document order, ↗ beside hyperlinked ones.

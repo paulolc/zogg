@@ -18,7 +18,7 @@ func TestInfoFrameTitle2133(t *testing.T) {
 	m = typeNotesKeys(m, "m")
 	m = typeNotesKeys(m, "a thought")
 	view := plainOf(m.View())
-	if !strings.Contains(view, "╭─ ▶ DOCNOTE: The Republic") {
+	if !strings.Contains(view, "╭─ ⏵ DOCNOTE: The Republic") {
 		t.Errorf("collapsed frame title wrong:\n%s", view)
 	}
 	if strings.Contains(view, "DOCNOTE Info:") ||
@@ -38,7 +38,7 @@ func TestInfoFrameTitle2133(t *testing.T) {
 	if !m.notes.infoSelected {
 		t.Fatal("Up from first line did not select frame title")
 	}
-	if !strings.Contains(m.View(), gramWalkOn+"─ ▶ DOCNOTE:") {
+	if !strings.Contains(m.View(), gramWalkOn+"─ ⏵ DOCNOTE:") {
 		t.Error("selected frame title not bold inverse")
 	}
 	m, _ = m.update(tea.KeyPressMsg{Code: ' ', Text: " "})
@@ -46,7 +46,7 @@ func TestInfoFrameTitle2133(t *testing.T) {
 		t.Fatal("Space did not expand Info")
 	}
 	view = plainOf(m.View())
-	if !strings.Contains(view, "╭─ ▼ DOCNOTE: The Republic") ||
+	if !strings.Contains(view, "╭─ ⏷ DOCNOTE: The Republic") ||
 		!strings.Contains(view, "Document:") ||
 		!strings.Contains(view, "Location:") {
 		t.Errorf("expanded Info wrong:\n%s", view)

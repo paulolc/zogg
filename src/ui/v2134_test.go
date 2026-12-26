@@ -220,7 +220,7 @@ func TestPanelTitleTruncation2134(t *testing.T) {
 	for _, ln := range strings.Split(view, "\n") {
 		if strings.Contains(ln, "DOCNOTE:") {
 			found = true
-			if !strings.Contains(ln, "▶ DOCNOTE: A Very") ||
+			if !strings.Contains(ln, "⏵ DOCNOTE: A Very") ||
 				!strings.Contains(ln, "…") ||
 				!strings.HasSuffix(strings.TrimSpace(ln), "╮") {
 				t.Errorf("frame title line wrong: %q", ln)
@@ -236,7 +236,7 @@ func TestPanelTitleTruncation2134(t *testing.T) {
 		if w := runewidth.StringWidth(got); w > inner {
 			t.Errorf("frame title width %d > inner %d: %q", w, inner, got)
 		}
-		if !strings.Contains(got, "▶") {
+		if !strings.Contains(got, "⏵") {
 			t.Errorf("frame title lost arrow at inner %d: %q", inner, got)
 		}
 	}

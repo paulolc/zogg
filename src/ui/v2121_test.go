@@ -181,7 +181,7 @@ func TestStartupExploreEmptyBody(t *testing.T) {
 	if view := plainOf(m.View().Content); !strings.Contains(view, "HISTORY") ||
 		!strings.Contains(view, "FILES") ||
 		!strings.Contains(view, "..") ||
-		!strings.Contains(view, "▼ ") ||
+		!strings.Contains(view, "⏷ ") ||
 		!strings.Contains(view, filepath.Base(dir)+"/") {
 		t.Errorf("startup view missing tabs/FILES path line:\n%s", view)
 	}

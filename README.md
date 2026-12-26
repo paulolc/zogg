@@ -74,7 +74,7 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   HISTORY and ANNOTATIONS sections, one expanded at a time, titles boxed
   between rules with no top line over BOOKMARKS, headers pinned
   while the expanded section scrolls; root elements sit in the
-  leftmost column, glyphs are text (`▶`/`▼`, `·`,
+  leftmost column, glyphs are text (`⏵`/`⏷`, `·`,
   `●` current, `★` bookmarked, `↗` web). All panels (EXPLORE,
   TOC, docnote) scroll vertically and horizontally with no
   scrollbars: wheel over the region under the pointer,
@@ -149,7 +149,7 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   highlight clears when the cursor leaves the reference) —
   the live document only when its hash still matches,
   otherwise the marked snapshot view. The
-  panel frame is titled `─ ▶ DOCNOTE: <title>`; the arrow
+  panel frame is titled `─ ⏵ DOCNOTE: <title>`; the arrow
   on the frame title collapses/expands the generated Info
   fields (associated document, its hash, created and
   updated dates and the note's own location; not stored,
@@ -157,7 +157,7 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   or Up from the first note line and Enter/Space; the bottom
   bar shows the docnote's directory path (Joplin: notebook
   and note ID); a long title truncates with `…` inside the
-  frame, the `▶/▼ DOCNOTE:` prefix preserved. An empty
+  frame, the `⏵/⏷ DOCNOTE:` prefix preserved. An empty
   note shows `...`. Left inside the editor never exits,
   wrapping to the previous line's end; Esc is the way out. Snapshot
   files are read-only `SNAPSHOT-<16HEX>`, no extension. `M` opens the generated
@@ -201,11 +201,14 @@ fork of [glamour](https://github.com/charmbracelet/glamour), vendored in
   expands or collapses it in place (`l`/`h` walk the tree),
   single click opens (Enter's semantics); keyboard j/k only
   select, Enter commits. The main Files root shows its path
-  as its row (`▼ ~/dev/docs/`, home as `~`, middle-truncated
+  as its row (`⏷ ~/dev/docs/`, home as `~`, middle-truncated
   with `…` when the panel is narrow, the opened directory
   kept), with a `..` line above it: Enter/click re-roots
-  the tree at the parent directory, landing on the previous
-  directory; at the filesystem root (or the shell root) the
+  the tree at the parent directory, expanding the chain
+  down to the opened file with the file selected and
+  visible (landing on the previous directory when the
+  opened document is not under the new root); at the
+  filesystem root (or the shell root) the
   line is empty. Named roots keep their names and stay tops
   of their trees. Directories in FILES rest faint, files
   plain. Leaving the

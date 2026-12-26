@@ -1066,13 +1066,13 @@ func (np *notesPanel) renderEditorLines(m *pagerModel) []string {
 
 // docnoteFrameTitle is the panel frame's top title
 // segment (v2.13.3): the Info collapse arrow rides on
-// it — ╭─ ▶ DOCNOTE: <title> ─...╮ collapsed, ▼
+// it — ╭─ ⏵ DOCNOTE: <title> ─...╮ collapsed, ⏷
 // expanded — and clicking the arrow or title toggles
 // the Info fields. inner is the width between corners.
 func (m pagerModel) docnoteFrameTitle(inner int) string {
-	arrow := "▶"
+	arrow := "⏵"
 	if m.notes.infoExpanded {
-		arrow = "▼"
+		arrow = "⏷"
 	}
 	// The title is one line, always (v2.13.4): control
 	// characters and tabs from a heading or frontmatter
@@ -1088,9 +1088,10 @@ func (m pagerModel) docnoteFrameTitle(inner int) string {
 	docTitle = strings.Join(strings.Fields(docTitle), " ")
 	prefix := "─ " + arrow + " DOCNOTE: "
 	title := prefix + docTitle + " "
-	// ▶/▼ and … measure one cell in runewidth but two
-	// in Windows Terminal; budget them wide so the
-	// frame top stays one line there too. The prefix is
+	// … measures one cell in runewidth but two in
+	// Windows Terminal; budget it wide so the frame
+	// top stays one line there too. ⏵/⏷ budget one
+	// cell. The prefix is
 	// preserved, the title absorbs the truncation.
 	if frameTitleWidth(title) > inner {
 		budget := inner - frameTitleWidth(prefix) - 2 // "…"
@@ -1109,8 +1110,9 @@ func (m pagerModel) docnoteFrameTitle(inner int) string {
 }
 
 // frameTitleWidth measures a frame-title segment with
-// ▶/▼/… counted two cells wide (v2.13.4, Windows
-// Terminal renders them wide; runewidth counts one).
+// … counted two cells wide (v2.13.4, Windows Terminal
+// renders it wide; runewidth counts one) and the
+// medium triangles ⏵/⏷ one cell.
 func frameTitleWidth(s string) int {
 	return uiCellWidth(s)
 }

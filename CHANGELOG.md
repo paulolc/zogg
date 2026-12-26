@@ -8,6 +8,23 @@ exist. Entries before v2.7.0 were reconstructed retroactively
 (Dec 16, 2026) from `docs/backlog.md`, `docs/glowex-design.md`
 and the git history.
 
+## v2.16.8 — 2026-12-25
+
+- Consistency I: walking up via the `..` line now
+  expands the re-rooted FILES tree down to the opened
+  file, with the file selected and scrolled into view;
+  repeated `..` keeps revealing it. When the opened
+  document is not under the new root, selection lands
+  on the previous directory as before; a hidden or
+  unsupported link in the chain lands on the deepest
+  visible ancestor directory.
+- Consistency I: single-cell medium triangles `⏵`/`⏷`
+  (U+23F5/U+23F7) replace `▶`/`▼` on every UI expander
+  (EXPLORE sections, directories and collections,
+  ANNOTATIONS layers, DOCNOTE title, root path line),
+  budgeted one cell wide. Tooltip paging arrows stay
+  `◀`/`▶`.
+
 ## v2.16.7 — 2026-12-25
 
 - Consistency I: directories in the FILES explorer rest

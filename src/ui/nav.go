@@ -628,8 +628,9 @@ func (m *pagerModel) navTabAtX(x, pw int) int {
 
 // panelPanSlice windows a panel row at the pan offset,
 // marking cut ends with … (B37: no scrollbars, no other
-// edge indicators). Widths are UI cells: ▶/▼/… budget
-// two cells (Windows Terminal), so a row never pushes
+// edge indicators). Widths are UI cells: … budgets
+// two cells (Windows Terminal) and the single-cell
+// medium triangles ⏵/⏷ one, so a row never pushes
 // the panel border there.
 func panelPanSlice(text string, pan, w int) string {
 	if w <= 0 {
@@ -860,7 +861,7 @@ func (m pagerModel) navEntryText(erow, w int) string {
 }
 
 // exploreEntryText renders one EXPLORE walk row: root
-// elements leftmost, indent below root, glyphs (▶/▼
+// elements leftmost, indent below root, glyphs (⏵/⏷
 // folders and sections, · leaf, ● current, ★
 // bookmarked, ↗ web, ✎ has-docnote); the main Files
 // root shows its path (~/…, middle-truncated) under a
@@ -872,9 +873,9 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 	}
 	n := m.explore.rows[row]
 	if n.kind == exploreSection {
-		glyph := "▶ "
+		glyph := "⏵ "
 		if n.expanded {
-			glyph = "▼ "
+			glyph = "⏷ "
 		}
 		plain := panelPanSlice(glyph+n.label, 0, w)
 		// Section header per grammar+glyph (v2.16.5):
@@ -895,14 +896,14 @@ func (m pagerModel) exploreEntryText(row, w int) string {
 	case n.loading:
 		glyph = "… "
 	case n.expandable && n.expanded:
-		glyph = "▼ "
+		glyph = "⏷ "
 	case n.expandable:
-		glyph = "▶ "
+		glyph = "⏵ "
 	case current:
 		glyph = "● "
 	}
 	if n.mainRoot {
-		// The root row is its path line: ▼ ~/dev/docs/,
+		// The root row is its path line: ⏷ ~/dev/docs/,
 		// middle-truncated to the panel, rightmost
 		// (opened) directory prioritised. It does not
 		// pan; truncation already fits it.
