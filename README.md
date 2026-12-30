@@ -14,7 +14,7 @@ Remote-only by design: local use is `zoggt` itself.
 
 ## Usage
 
-    zogg [--user NAME] [path]
+    zogg [-l NAME] [path]
 
 An existing SSH key (`~/.ssh/id_ed25519` and friends) is
 used if present. Otherwise zogg generates its own key in
@@ -24,5 +24,5 @@ issued in an authenticated session:
     ssh <name>@zogg.io pair-code
     zogg --user <name> --pair CODE
 
-Version 3.0.0-alpha.1. Protocol version 1, negotiated
+Version 3.0.0-alpha.2. Protocol version 1, negotiated
 independently of release numbers.

@@ -15,7 +15,6 @@
 package main
 
 import (
-	"bufio"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
@@ -27,6 +26,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -37,8 +37,9 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "3.0.0-alpha.1"
+const version = "3.0.0-alpha.2"
 const protocolVersion = 1
+
 // host is fixed by ruling: thin zogg knows zogg.io.
 // ZOGG_HOST exists only so integration tests can point at
 // a local server; it is not a user profile mechanism.
@@ -47,10 +48,6 @@ func host() string {
 		return h
 	}
 	return "zogg.io:22"
-}
-
-type config struct {
-	User string `json:"user"`
 }
 
 func configDir() string {
@@ -63,22 +60,6 @@ func configDir() string {
 		base = filepath.Join(home, ".config")
 	}
 	return filepath.Join(base, "zogg")
-}
-
-func loadConfig() config {
-	var cfg config
-	data, err := os.ReadFile(filepath.Join(configDir(), "config.json"))
-	if err == nil {
-		_ = json.Unmarshal(data, &cfg)
-	}
-	return cfg
-}
-
-func saveConfig(cfg config) {
-	dir := configDir()
-	_ = os.MkdirAll(dir, 0o700)
-	data, _ := json.MarshalIndent(cfg, "", "  ")
-	_ = os.WriteFile(filepath.Join(dir, "config.json"), append(data, '\n'), 0o600)
 }
 
 // signer returns an SSH signer: an existing default key if
@@ -313,8 +294,31 @@ func runSession(client *ssh.Client, token string) error {
 	return sess.Run("zoggt-share " + token)
 }
 
+// runningUser is the OS account running zogg, stripped
+// of any Windows domain prefix or UPN suffix.
+func runningUser() string {
+	name := ""
+	if u, err := user.Current(); err == nil {
+		name = u.Username
+	}
+	if name == "" {
+		name = os.Getenv("USER")
+	}
+	if name == "" {
+		name = os.Getenv("USERNAME")
+	}
+	if i := strings.LastIndex(name, "\\"); i >= 0 {
+		name = name[i+1:]
+	}
+	if i := strings.Index(name, "@"); i >= 0 {
+		name = name[:i]
+	}
+	return strings.TrimSpace(name)
+}
+
 func main() {
-	userFlag := flag.String("user", "", "zogg.io username")
+	userFlag := flag.String("user", "", "zogg.io username (default: running user, as ssh)")
+	loginFlag := flag.String("l", "", "zogg.io username (ssh spelling)")
 	pairFlag := flag.String("pair", "", "pairing code to register this client's key")
 	versionFlag := flag.Bool("version", false, "print version")
 	flag.Parse()
@@ -323,23 +327,19 @@ func main() {
 		return
 	}
 
-	cfg := loadConfig()
+	// ssh semantics: the login name defaults to the
+	// running user; -l/--user overrides. No prompt, no
+	// stored config.
 	user := *userFlag
 	if user == "" {
-		user = cfg.User
+		user = *loginFlag
 	}
 	if user == "" {
-		fmt.Fprint(os.Stderr, "zogg.io username: ")
-		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-		user = strings.TrimSpace(line)
-		if user == "" {
-			fmt.Fprintln(os.Stderr, "zogg: username required")
-			os.Exit(2)
-		}
+		user = runningUser()
 	}
-	if user != cfg.User {
-		cfg.User = user
-		saveConfig(cfg)
+	if user == "" {
+		fmt.Fprintln(os.Stderr, "zogg: cannot determine running user; pass -l USER")
+		os.Exit(2)
 	}
 
 	s, generated, err := signer()
