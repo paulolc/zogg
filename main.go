@@ -31,13 +31,12 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 	"golang.org/x/term"
 )
 
-const version = "3.0.0-alpha.2"
+const version = "3.0.0-alpha.3"
 const protocolVersion = 1
 
 // host is fixed by ruling: thin zogg knows zogg.io.
@@ -240,11 +239,7 @@ func serveShare(client *ssh.Client, hello shareHello) (string, error) {
 	}
 	go func() {
 		defer ch.Close()
-		srv, err := sftp.NewServer(ch)
-		if err != nil {
-			return
-		}
-		_ = srv.Serve()
+		_ = serveSFTP(ch)
 	}()
 	return reply.Token, nil
 }
