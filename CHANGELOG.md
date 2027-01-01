@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.0.0-alpha.4 — 2027-01-01
+
+- Session command renamed to `zogg-share`. Clients
+  before alpha.4 no longer connect to zogg.io.
+- Install script: `curl -fsSL https://zogg.io/install.sh | sh`
+  installs the latest release to `~/.local/bin/zogg`,
+  checksum verified.
+
 ## v3.0.0-alpha.3 — 2026-12-30
 
 - Windows paths: custom SFTP handlers convert wire

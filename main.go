@@ -1,16 +1,16 @@
 // zogg is the thin client for zogg.io. It does two local
 // jobs over one SSH connection: it serves the local
-// filesystem to the remote zoggt over a reversed SFTP
-// channel (subsystem "zogg-share"), and it proxies the
-// terminal to the zoggt session. It contains no Markdown
-// parser, renderer, or editor; that is zoggt, server-side.
+// filesystem to zogg.io over a reversed SFTP channel
+// (subsystem "zogg-share"), and it proxies the terminal
+// to the zogg.io session. It contains no Markdown parser
+// or editor; that all lives on zogg.io.
 //
 // Usage: zogg [--user NAME] [path]
 //
-// With a file path, zoggt opens that file with its
+// With a file path, zogg.io opens that file with its
 // directory as the walk root. With a directory or no
 // argument, the walk starts there / at the current
-// directory. Wherever the user walks in zoggt, this
+// directory. Wherever the user walks on zogg.io, this
 // client reads and writes there.
 package main
 
@@ -36,7 +36,7 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "3.0.0-alpha.3"
+const version = "3.0.0-alpha.4"
 const protocolVersion = 1
 
 // host is fixed by ruling: thin zogg knows zogg.io.
@@ -212,7 +212,7 @@ func readFramed(r io.Reader, v any) error {
 // exchanges the hello/token handshake, then serves SFTP
 // over the channel for the life of the session. The SFTP
 // server is rooted at the local filesystem: seamless walk
-// means zoggt may request wherever the user navigates.
+// means zogg.io may request wherever the user navigates.
 func serveShare(client *ssh.Client, hello shareHello) (string, error) {
 	ch, reqs, err := client.OpenChannel("session", nil)
 	if err != nil {
@@ -286,7 +286,7 @@ func runSession(client *ssh.Client, token string) error {
 	}
 	defer term.Restore(fd, oldState)
 
-	return sess.Run("zoggt-share " + token)
+	return sess.Run("zogg-share " + token)
 }
 
 // runningUser is the OS account running zogg, stripped
@@ -396,7 +396,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	fmt.Fprintf(os.Stderr, "zogg: sharing %s with zoggt on zogg.io (walk anywhere; Ctrl-C in zoggt to exit)\n", startDir)
+	fmt.Fprintf(os.Stderr, "zogg: sharing %s with zogg.io (walk anywhere; Ctrl-C to exit)\n", startDir)
 	if err := runSession(client, token); err != nil {
 		if exitErr, ok := err.(*ssh.ExitError); ok {
 			os.Exit(exitErr.ExitStatus())

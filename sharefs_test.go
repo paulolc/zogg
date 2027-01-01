@@ -11,7 +11,7 @@ import (
 )
 
 // TestShareFSRoundTrip serves a temp directory over the
-// share handlers and reads/writes it as zoggt does.
+// share handlers and reads/writes it as zogg.io does.
 func TestShareFSRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "note.md"), []byte("# Hi\n"), 0o644); err != nil {
@@ -42,7 +42,7 @@ func TestShareFSRoundTrip(t *testing.T) {
 		t.Fatalf("data = %q", data)
 	}
 	// PosixRename overwrite, as outbox save does.
-	tmp := filepath.ToSlash(filepath.Join(dir, ".zoggt-tmp-x"))
+	tmp := filepath.ToSlash(filepath.Join(dir, ".zogg-tmp-x"))
 	w, err := client.Create(tmp)
 	if err != nil {
 		t.Fatal(err)
